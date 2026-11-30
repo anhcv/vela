@@ -133,6 +133,13 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 - [ ] Đo lại tỷ lệ này sau khi sửa `email_pending` và bảng ánh xạ nhãn category.
 - [ ] Bổ sung bảng ánh xạ nhãn UI ↔ CSV cho Collabs và Instagram (bằng chứng: `0013` in "0 matched CSV preferences").
 
+## Bài học vận hành (30/11/2026)
+
+- [x] Gom toàn bộ lỗi đã gặp vào [playbook sự cố](troubleshooting-playbook.md), kèm triệu chứng, nguyên nhân và cách phòng ngừa.
+- [x] Sửa các lỗi lặp lại thành code: `retry-trial`, `account_form_ready`, `unused_accounts_entry`, `settle_bot_check`, nhận diện `connection_check`, nhận diện "professional account"/"creator account is ready", cookie consent, parking tab treo, fallback click checkbox.
+- [x] Nâng giới hạn mua lại token lên 3 và thêm `scripts/ig_recover.py` cho tài khoản bị treo/đăng xuất.
+- [ ] Watchdog 60s/màn + worker pool có khoá profile: chưa làm, đang nằm trong phiên tối ưu.
+
 ## Quyết định cần Anh review
 
 1. Quy tắc tên email và hậu tố khi trùng cụ thể là gì? Lô đầu đã chốt 1.000; lô bổ sung tạm mặc định 1.000.

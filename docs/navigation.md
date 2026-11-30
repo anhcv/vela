@@ -12,6 +12,7 @@ Bắt đầu ở [AGENTS.md](../AGENTS.md), xem [trạng thái](status.md), rồ
 | [operations.md](operations.md) | Quy trình Windows, điều kiện chạy/dừng, lệnh, phục hồi, form brand, Ads và Telegram | Chốt hoặc đổi một bước thao tác. Đây là chỗ Anh sửa trình tự và lệnh chuẩn |
 | [PLAN.md](../PLAN.md) | Mục tiêu, thứ tự triển khai, quyết định và giới hạn của thử nghiệm | Anh đổi ưu tiên, phạm vi hoặc ngân sách đã chốt |
 | [vela-checklist.md](vela-checklist.md) | Tiêu chí nghiệm thu và bằng chứng theo giai đoạn | Thêm tiêu chí hoặc có bằng chứng để đánh dấu đạt |
+| [troubleshooting-playbook.md](troubleshooting-playbook.md) | Triệu chứng → nguyên nhân → cách xử lý cho mọi lỗi đã gặp khi chạy dải identity | Gặp lỗi mới hoặc đổi cách xử lý một lỗi cũ |
 | [vela-system-map.md](vela-system-map.md) | Sơ đồ luồng, đầu vào/đầu ra của tác vụ, model và effort đề xuất | Đổi cách ghép tác vụ, giao diện gọi hoặc cách chọn model |
 | [vela-design.md](vela-design.md) | Lý do thiết kế, rủi ro, giới hạn và quyết định mở rộng | Thay đổi lựa chọn kiến trúc hoặc giả định kinh doanh |
 | [signup-troubleshooting.md](signup-troubleshooting.md) | Cách khoanh vùng lỗi đăng ký Shopify | Có triệu chứng, chẩn đoán hoặc cách phục hồi đã kiểm tra |

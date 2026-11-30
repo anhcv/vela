@@ -32,10 +32,10 @@ def main():
         command = actions.add_parser(name)
         command.add_argument("--identity", type=int, required=True)
         if name == "run":
-            command.add_argument("--max-repurchase", type=int, default=2, choices=range(0, 3))
+            command.add_argument("--max-repurchase", type=int, default=3, choices=range(0, 4))
     batch = actions.add_parser("batch")
     batch.add_argument("--identities", default="2-5")
-    batch.add_argument("--max-repurchase", type=int, default=2, choices=range(0, 3))
+    batch.add_argument("--max-repurchase", type=int, default=3, choices=range(0, 4))
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
 

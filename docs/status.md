@@ -66,6 +66,10 @@ Tính tới 30/11 19:20: **cả 8 ID của lô này đã đạt `waitlist_inelig
 
 Chạy lại/kiểm tra bằng `python scripts/ig_status.py --identity N`; chạy cả lô bằng `python scripts/ig_run.py --identities 2-5 --json` (exit 2 kèm incident nếu có identity dừng). Checkpoint nằm ở bảng `instagram_run` trong `.local/vela-identities.sqlite3`, token ở `.local/instagram-tokens.json` (git-ignore). Chi tiết và bài học live ở [handoff tự động Instagram](../handoffs/2026-11-30-instagram-automation.md), thiết kế ở [instagram-automation.md](instagram-automation.md).
 
+## Tra cứu khi gặp lỗi
+
+Mọi lỗi đã gặp khi chạy thật (Shopify trial 405, bot-check, Create account không bật, link xác minh đã dùng, Collabs quay lại bước đầu, Instagram đổi chữ, cookie consent, tài khoản bị treo, token chết) đã được gom thành bảng triệu chứng → xử lý ở [troubleshooting-playbook.md](troubleshooting-playbook.md). Đọc mục 0 trước: cùng một lỗi lặp ở nhiều ID gần như luôn là lỗi tool.
+
 ## Nhận việc tiếp theo
 
 ### Lô `0006`–`0010` ngày 30/11/2026

@@ -147,7 +147,8 @@ Mã lý do: `gpm_unavailable`, `tabs_ambiguous`, `account_form_missing`, `accoun
 
 - Runtime đã chạy thử trọn lô `0011`–`0020` ngày 30/11: 8/10 tới `waiting_social`, nhưng **chưa ID nào xác thực được email** (xem mục 9).
 - Chưa có khóa profile, scheduler, cảnh báo Telegram và policy cho email pending.
-- Bộ kiểm thử hiện **72 bài**; các test mới nằm ở [tests/test_sp_runtime.py](../tests/test_sp_runtime.py).
+- Bộ kiểm thử hiện **102 bài**; các test mới nằm ở [tests/test_sp_runtime.py](../tests/test_sp_runtime.py).
+- Khi gặp lỗi mới, tra [playbook sự cố](troubleshooting-playbook.md) trước khi chẩn đoán lại từ đầu.
 - Lô `0006`–`0010` là bằng chứng cho các nhánh passkey, Cloudflare, retry account và badge email; xem [handoff](../handoffs/2026-11-30-shopify-collabs-0006-0010.md).
 ## 9. Kết quả lô `0011`–`0020` (30/11/2026)
 
