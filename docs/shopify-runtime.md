@@ -129,7 +129,7 @@ Mã lý do: `gpm_unavailable`, `tabs_ambiguous`, `account_form_missing`, `accoun
 | 7 | **Một mật khẩu dùng chung** | `SHOPIFY_SHOP_PW` áp cho mọi tài khoản; rủi ro và dễ lộ | Kho mật khẩu theo identity hoặc sinh mật khẩu riêng, lưu ngoài Git |
 | 8 | **Đọc `.env` theo thư mục hiện tại** | `load_config` đọc `.env` tương đối; chạy sai thư mục sẽ thiếu bí mật | Neo đường dẫn theo gốc repo hoặc kiểm tra sớm |
 | 9 | **Chứng cứ chứa PII** | Ảnh chụp có email, tên; lưu local là đúng nhưng cần chính sách xóa | Xoay vòng/xóa ảnh cũ, chỉ giữ ảnh mốc |
-| 10 | **Nghiệm thu live của runner** | Lô `0006`–`0010` hoàn tất trước khi runner ra đời; `sp_run` mới được kiểm thử trên identity đã xong và unit test | Chạy một lô mới từ đầu bằng `sp_run`, ghi thời gian và incident thực tế |
+| 10 | **Nghiệm thu live của runner** | Đã chạy lô mới `0011`–`0020` từ đầu; xem mục 9 để biết chỗ còn hỏng | Chạy lại sau khi sửa `email_pending` và nhãn category |
 
 ## 7. So với luồng Instagram
 
@@ -145,7 +145,25 @@ Mã lý do: `gpm_unavailable`, `tabs_ambiguous`, `account_form_missing`, `accoun
 
 ## 8. Giới hạn và nghiệm thu
 
-- Runtime chưa chạy trọn một lô **chưa hoàn tất** từ đầu đến cuối; cần một dải mới để nghiệm thu live.
+- Runtime đã chạy thử trọn lô `0011`–`0020` ngày 30/11: 8/10 tới `waiting_social`, nhưng **chưa ID nào xác thực được email** (xem mục 9).
 - Chưa có khóa profile, scheduler, cảnh báo Telegram và policy cho email pending.
-- Bộ kiểm thử hiện **69 bài**; các test mới nằm ở [tests/test_sp_runtime.py](../tests/test_sp_runtime.py).
+- Bộ kiểm thử hiện **72 bài**; các test mới nằm ở [tests/test_sp_runtime.py](../tests/test_sp_runtime.py).
 - Lô `0006`–`0010` là bằng chứng cho các nhánh passkey, Cloudflare, retry account và badge email; xem [handoff](../handoffs/2026-11-30-shopify-collabs-0006-0010.md).
+## 9. Kết quả lô `0011`–`0020` (30/11/2026)
+
+Lần đầu `sp_run` chạy trọn một lô chưa hoàn tất, từ `ready_to_fill`:
+
+| Kết quả | Số ID | Ghi chú |
+|---|---|---|
+| `waiting_social` | 8 | `0011`, `0013`–`0019`; email còn `email_verify_pending` |
+| `account_click_pending` | 1 | `0012` — Shopify trả 403 khi bấm **Create account**; dừng, cần người |
+| `trial_click_pending` | 1 | `0020` — chưa qua trial click |
+
+Các lỗ hổng đã vá trong phiên:
+
+- `retry-trial` + cột `signup_run.trial_retries` (tối đa 2): trial click bị "Method Not Allowed" không còn làm chết identity; runner mở lại entry trong tab cũ và bấm lại một lần.
+- `account_form_ready`: nút **Create account** chưa bật thì blur ô mật khẩu, chờ, rồi reload một lần.
+- Nhận `/signup/<uuid>/subscribe/checkout` (trial checkout) là `submitted`, và bắt `TimeoutError` khi click đã điều hướng thay vì coi là thất bại.
+- `unused_accounts_entry`: tab `accounts.shopify.com/signup` còn trống email là entry chưa dùng, mở lại được.
+
+Còn mở: **email**. Stage `email_verify_pending` không nằm trong `MAIL_STAGES` nên lượt sau bỏ qua việc chờ thư; 8 ID đã mở link nhưng không đọc được badge **Verified**. Cần đưa stage vào luồng chờ thư và thêm cách đọc badge chịu được giao diện mới trước khi coi `waiting_social` là hoàn tất.

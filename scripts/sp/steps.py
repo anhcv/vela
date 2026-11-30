@@ -61,6 +61,10 @@ def start_trial(db, identity_id, accept_bundled_marketing=True):
     return _action(db, identity_id, "start-trial", accept_bundled_marketing=accept_bundled_marketing)
 
 
+def retry_trial(db, identity_id):
+    return _action(db, identity_id, "retry-trial")
+
+
 def create_account(db, identity_id):
     return _action(db, identity_id, "create-account")
 

@@ -20,13 +20,24 @@ CHALLENGE_MARKERS = (
 )
 
 
+def _metadata(page, selector, attribute):
+    """Read one optional head tag; Instagram sometimes ships the profile without it."""
+    try:
+        item = page.locator(selector).first
+        if not item.count():
+            return ""
+        return item.get_attribute(attribute, timeout=4000) or ""
+    except Exception:
+        return ""
+
+
 def handle_from_page(page):
     """Read the logged-in handle from the profile metadata, not the SPA title."""
-    og_title = page.locator('meta[property="og:title"]').first.get_attribute("content") or ""
+    og_title = _metadata(page, 'meta[property="og:title"]', "content")
     match = re.search(r"\(@([A-Za-z0-9._]{1,30})\)", og_title)
     if match:
         return match[1]
-    canonical = page.locator('link[rel="canonical"]').first.get_attribute("href") or ""
+    canonical = _metadata(page, 'link[rel="canonical"]', "href")
     first = urlsplit(canonical).path.strip("/").split("/")[0]
     return first if USERNAME.fullmatch(first or "") else None
 

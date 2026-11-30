@@ -28,7 +28,10 @@ class SpRuntimeTests(unittest.TestCase):
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.execute("INSERT INTO identity VALUES (6, 'a@example.test', 's', 'profile-6', 'profile_ready')")
-        self.db.execute("INSERT INTO signup_run VALUES (6, 'a@example.test', 'profile-6', 'verified', 0, 0, 'msg')")
+        self.db.execute(
+            "INSERT INTO signup_run (identity_id, alias, profile_id, stage, started_at, updated_at, message_id) "
+            "VALUES (6, 'a@example.test', 'profile-6', 'verified', 0, 0, 'msg')"
+        )
         self.db.execute("INSERT INTO collabs_run VALUES (6, 'a@example.test', 'profile-6', NULL, 'waiting_social')")
 
     def test_status_reads_both_checkpoints(self):
@@ -59,6 +62,13 @@ class SpRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(safe_path("/accounts/123/personal"), "/accounts/<id>/personal")
 
+    def test_trial_retry_counter_migrates_and_counts(self):
+        from shopify_signup import trial_retry_count
+        self.db.execute("ALTER TABLE signup_run ADD COLUMN trial_retries INTEGER NOT NULL DEFAULT 0")
+        self.db.execute("UPDATE signup_run SET trial_retries = 2 WHERE identity_id = 6")
+        run = self.db.execute("SELECT * FROM signup_run WHERE identity_id = 6").fetchone()
+        self.assertEqual(trial_retry_count(self.db, run), 2)
+
     def test_incident_round_trip(self):
         with tempfile.TemporaryDirectory() as folder, patch("sp.state.INCIDENTS_DIR", Path(folder)), \
                 patch("sp.state.EVIDENCE_DIR", Path(folder) / "evidence"):
@@ -87,6 +97,19 @@ class SpRunnerTests(unittest.TestCase):
                 pipeline.run_identity(None, 6, quiet=True)
         self.assertEqual(caught.exception.reason, "account_pending")
         self.assertEqual(reconcile.call_count, 1)
+        self.assertEqual(retry.call_count, 1)
+
+    def test_plan_retries_an_unconfirmed_trial_before_resubmitting_signup(self):
+        row = {"profile_ready": True, "shopify": "trial_click_pending", "collabs": "not_started"}
+        self.assertEqual(pipeline.plan(row), ["retry-trial", "collabs"])
+
+    def test_unconfirmed_trial_retry_stops_with_its_own_reason(self):
+        pending = {"identity_id": 6, "profile_ready": True, "shopify": "trial_click_pending", "collabs": "not_started"}
+        with patch("sp.pipeline.status", return_value=pending), \
+                patch("sp.pipeline.steps.retry_trial") as retry:
+            with self.assertRaises(Blocked) as caught:
+                pipeline.run_identity(None, 6, quiet=True)
+        self.assertEqual(caught.exception.reason, "trial_unconfirmed")
         self.assertEqual(retry.call_count, 1)
 
     def test_classify_keeps_gpm_and_collabs_separate(self):

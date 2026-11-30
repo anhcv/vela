@@ -109,6 +109,19 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 - [ ] Đo thời gian xử lý một hồ sơ, số lần xác minh/đăng nhập lại, proxy gián đoạn, chi phí proxy và AI, tỷ lệ duyệt có link, tỷ lệ đơn hợp lệ và lãi sau điều chỉnh.
 - [ ] Chỉ tăng số creator, profile, brand hoặc ngân sách sau khi có số đo thật, năng lực hỗ trợ và quyền tương ứng. Mốc 1.000 tài khoản/ngày và 10.000 hồ sơ/ngày hiện là giả thuyết, chưa phải năng lực đã kiểm chứng.
 
+## Nghiệm thu runtime bằng lô thật (30/11/2026)
+
+- [x] Lần đầu chạy `sp_run` từ đầu cho một lô **chưa hoàn tất** (`0011`–`0020`): 8/10 ID tới `waiting_social`, 4 lượt runner, tổng 15m08s.
+- [x] Runner tự mở trial sau khi bổ sung `retry-trial` (9/10 ID qua bước trial, trước đó 0/10).
+- [x] Runner tự tạo Shopify account cho 8/10 ID sau khi sửa nhận diện trial checkout và nút **Create account** chưa bật.
+- [ ] Xác thực email Shopify trên lô mới: **0/10**, 8 ID kẹt `email_verify_pending`. Đây là lỗ hổng còn mở, không phải mốc đã đạt.
+- [x] Chạy `ig_run` cho 8 ID đủ điều kiện: 6 ID `waitlist_ineligible`, mỗi ID mua 1 token, 0 lần mua lại.
+- [ ] Hoàn tất Instagram cho `0013`, `0019` (còn `ui_changed`; token đã có, chạy lại bằng `--max-repurchase 0`).
+- [ ] Gỡ chặn `0012` (Shopify 403 khi tạo account) và `0020` (chưa qua trial click). Hai ID này cần người.
+- [x] Đo tỷ lệ script/AI cho lô này: 75/100 stage-instance hoàn tất, 54 thuần script (54% tổng, 72% phần hoàn tất), 21 cần code-fix, 25 không hoàn tất.
+- [ ] Đo lại tỷ lệ này sau khi sửa `email_pending` và bảng ánh xạ nhãn category.
+- [ ] Bổ sung bảng ánh xạ nhãn UI ↔ CSV cho Collabs và Instagram (bằng chứng: `0013` in "0 matched CSV preferences").
+
 ## Quyết định cần Anh review
 
 1. Quy tắc tên email và hậu tố khi trùng cụ thể là gì? Lô đầu đã chốt 1.000; lô bổ sung tạm mặc định 1.000.

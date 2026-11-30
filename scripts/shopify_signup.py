@@ -242,50 +242,134 @@ def trial_tunnel_failed(page):
     )
 
 
+MAX_TRIAL_RETRIES = 2
+
+
+def trial_retry_count(db, run):
+    row = db.execute(
+        "SELECT trial_retries FROM signup_run WHERE identity_id = ?", (run["identity_id"],)
+    ).fetchone()
+    return int(row["trial_retries"] or 0) if row is not None else 0
+
+
+def unused_accounts_entry(page):
+    """An empty email field with no password is Shopify's unused email entry, not an account."""
+    if not official_host(page.url, "accounts.shopify.com"):
+        return False
+    if urlsplit(page.url).path.rstrip("/") != "/signup":
+        return False
+    email = page.locator('input[type="email"]:visible')
+    password = page.locator('input[type="password"]:visible')
+    if email.count() != 1 or password.count():
+        return False
+    try:
+        return not email.input_value(timeout=3000).strip()
+    except Exception:
+        return False
+
+
+def trial_entry_page(browser):
+    """Reuse the entry tab; refresh a dead Shopify tab instead of opening another one."""
+    pages = [page for context in browser.contexts for page in context.pages]
+    entries = [page for page in pages if signup_url(page.url)]
+    if len(entries) == 1:
+        return entries[0]
+    if len(entries) > 1:
+        raise CheckFailed("Several Shopify signup tabs are open. Leave one entry tab for this attempt.")
+    page = None
+    for candidate in pages:
+        host = urlsplit(candidate.url).hostname or ""
+        if host == "shopify.com" or host.endswith(".shopify.com"):
+            page = candidate
+            break
+    if page is None:
+        page = browser.contexts[0].new_page()
+    page.goto(SIGNUP, wait_until="domcontentloaded", timeout=25000)
+    page.wait_for_timeout(1500)
+    return page
+
+
+def retry_trial(db, identity, run):
+    """Resubmit the trial click only when the earlier attempt created nothing."""
+    if run["stage"] != "trial_click_pending":
+        raise CheckFailed("A trial retry only follows an unconfirmed trial click.")
+    with gpm_browser(load_config(), identity["profile_id"]) as browser:
+        pages = [page for context in browser.contexts for page in context.pages]
+        if any(shopify_admin_onboarding(page.url) for page in pages):
+            transition(db, run, "submitted")
+            print("Shopify store onboarding is open; the account already exists. The button was not clicked again.")
+            return
+        accounts = [page for page in pages if official_host(page.url, "accounts.shopify.com")]
+        if accounts:
+            if len(accounts) == 1 and account_form_matches(accounts[0], run["alias"]):
+                transition(db, run, "trial_opened")
+                print("Shopify account form confirmed for the assigned email.")
+                return
+            if not (len(accounts) == 1 and unused_accounts_entry(accounts[0])):
+                raise CheckFailed("A Shopify Accounts tab is open but does not match this identity. Reconcile before retrying.")
+            print("The Accounts tab is an unused email entry; reopening the signup entry in the same tab.")
+        if trial_retry_count(db, run) >= MAX_TRIAL_RETRIES:
+            raise CheckFailed("The trial click stayed unconfirmed after the allowed retries. Reconcile this profile by hand.")
+        page = trial_entry_page(browser)
+        with db:
+            db.execute(
+                "UPDATE signup_run SET trial_retries = trial_retries + 1, stage = 'prefilled', updated_at = ? "
+                "WHERE identity_id = ?",
+                (int(time.time()), run["identity_id"]),
+            )
+        run = current_run(db, run["identity_id"])[1]
+        submit_trial_click(db, run, page, True)
+
+
 def start_shopify_trial(db, identity, run, accept_bundled_marketing):
     with gpm_browser(load_config(), identity["profile_id"]) as browser:
-        from playwright.sync_api import Error, TimeoutError
-
         page = get_signup_page(browser)
-        page.bring_to_front()
-        email = fill_alias(page, run["alias"])
-        if decline_marketing(page) and not accept_bundled_marketing:
-            raise CheckFailed("This trial button includes marketing opt-in.")
-        agreement = re.compile(r"by (?:clicking|continuing|creating).{0,120}agree to.{0,100}(?:terms|agreement)", re.I)
-        if page.get_by_text(agreement).count():
-            raise CheckFailed("This screen asks to accept an agreement. Leave it for the account owner.")
-        form = email.locator("xpath=ancestor::form[1]")
-        button = form.get_by_role("button", name=re.compile(r"^start (?:for free|free trial)$", re.I)).filter(visible=True)
-        if button.count() != 1 or not button.is_visible() or not signup_url(page.url):
-            raise CheckFailed("Could not uniquely identify the Start for free button.")
-        button.click(trial=True, timeout=8000)
-        transition(db, run, "trial_click_pending")
-        try:
-            button.click(timeout=8000)
-            page.wait_for_url(
-                lambda url: any(official_host(url, host) for host in ("accounts.shopify.com", "admin.shopify.com"))
-                or (official_host(url, "www.shopify.com") and not signup_url(url)),
-                wait_until="domcontentloaded", timeout=20000,
-            )
-        except Error as error:
-            if "net::ERR_TUNNEL_CONNECTION_FAILED" in str(error) or trial_tunnel_failed(page):
-                raise CheckFailed("Chromium could not establish the proxy tunnel after the trial click (ERR_TUNNEL_CONNECTION_FAILED).") from None
-            if isinstance(error, TimeoutError):
-                print("Trial click pending. The next screen was not confirmed.")
-                return
-            raise
-        issue = signup_page_issue(page)
-        if issue:
-            raise CheckFailed(f"Signup diagnostic: {issue}. Trial outcome is unconfirmed; do not submit again without reconciliation.")
-        try:
-            page.locator('input[type="password"][autocomplete="new-password"]:visible').first.wait_for(state="visible", timeout=15000)
-        except TimeoutError:
-            print("Trial click pending. Account form not confirmed; inspect the existing tab before retrying.")
+        submit_trial_click(db, run, page, accept_bundled_marketing)
+
+
+def submit_trial_click(db, run, page, accept_bundled_marketing):
+    """Fill the entry form, click Start for free once, and confirm the next screen."""
+    from playwright.sync_api import Error, TimeoutError
+
+    page.bring_to_front()
+    email = fill_alias(page, run["alias"])
+    if decline_marketing(page) and not accept_bundled_marketing:
+        raise CheckFailed("This trial button includes marketing opt-in.")
+    agreement = re.compile(r"by (?:clicking|continuing|creating).{0,120}agree to.{0,100}(?:terms|agreement)", re.I)
+    if page.get_by_text(agreement).count():
+        raise CheckFailed("This screen asks to accept an agreement. Leave it for the account owner.")
+    form = email.locator("xpath=ancestor::form[1]")
+    button = form.get_by_role("button", name=re.compile(r"^start (?:for free|free trial)$", re.I)).filter(visible=True)
+    if button.count() != 1 or not button.is_visible() or not signup_url(page.url):
+        raise CheckFailed("Could not uniquely identify the Start for free button.")
+    button.click(trial=True, timeout=8000)
+    transition(db, run, "trial_click_pending")
+    try:
+        button.click(timeout=8000)
+        page.wait_for_url(
+            lambda url: any(official_host(url, host) for host in ("accounts.shopify.com", "admin.shopify.com"))
+            or (official_host(url, "www.shopify.com") and not signup_url(url)),
+            wait_until="domcontentloaded", timeout=20000,
+        )
+    except Error as error:
+        if "net::ERR_TUNNEL_CONNECTION_FAILED" in str(error) or trial_tunnel_failed(page):
+            raise CheckFailed("Chromium could not establish the proxy tunnel after the trial click (ERR_TUNNEL_CONNECTION_FAILED).") from None
+        if isinstance(error, TimeoutError):
+            print("Trial click pending. The next screen was not confirmed.")
             return
-        if not account_form_matches(page, run["alias"]):
-            raise CheckFailed("Account form does not match the assigned identity. Trial outcome remains pending.")
-        transition(db, current_run(db, run["identity_id"])[1], "trial_opened")
-        print("Shopify account form confirmed for the assigned email.")
+        raise
+    issue = signup_page_issue(page)
+    if issue:
+        raise CheckFailed(f"Signup diagnostic: {issue}. Trial outcome is unconfirmed; reconcile the tab before retrying.")
+    try:
+        page.locator('input[type="password"][autocomplete="new-password"]:visible').first.wait_for(state="visible", timeout=15000)
+    except TimeoutError:
+        print("Trial click pending. Account form not confirmed; inspect the existing tab before retrying.")
+        return
+    if not account_form_matches(page, run["alias"]):
+        raise CheckFailed("Account form does not match the assigned identity. Trial outcome remains pending.")
+    transition(db, current_run(db, run["identity_id"])[1], "trial_opened")
+    print("Shopify account form confirmed for the assigned email.")
 
 
 def reconcile_trial(db, identity, run):
@@ -296,10 +380,9 @@ def reconcile_trial(db, identity, run):
             transition(db, run, "trial_opened")
             print("Shopify account form confirmed for the assigned email.")
             return
-        for page in pages:
-            issue = signup_page_issue(page)
-            if issue:
-                raise CheckFailed(f"Signup diagnostic: {issue}. Trial outcome is unconfirmed; inspect the existing tab before retrying.")
+        issues = sorted({issue for page in pages if (issue := signup_page_issue(page))})
+        if issues:
+            print(f"Browser diagnostic: {', '.join(issues)}. No account form is open, so the retry path stays available.")
         if any(trial_tunnel_failed(page) for page in pages):
             raise CheckFailed("The browser is still on ERR_TUNNEL_CONNECTION_FAILED. Resume when Shopify's account form loads in this profile.")
 
@@ -333,6 +416,42 @@ def shopify_account_form(browser, alias, password):
     return page, create
 
 
+def account_form_ready(page, create, browser, identity, config, notice):
+    """Wait for Create account to enable; recover once by blurring or reloading the form."""
+    from playwright.sync_api import TimeoutError, expect
+
+    def enabled(timeout_ms):
+        try:
+            expect(create).to_be_enabled(timeout=timeout_ms)
+            return True
+        except AssertionError:
+            return False
+
+    if enabled(15000):
+        return page, create
+    field = page.locator('input[type="password"][autocomplete="new-password"]:visible')
+    if field.count() == 1:
+        try:
+            field.click(timeout=4000)
+            page.keyboard.press("Tab")
+        except TimeoutError:
+            pass
+        page.wait_for_timeout(1500)
+    if enabled(20000):
+        return page, create
+    page.reload(wait_until="domcontentloaded", timeout=25000)
+    form = shopify_account_form(browser, identity["alias"], config.get("SHOPIFY_SHOP_PW"))
+    if form is None:
+        raise CheckFailed("Shopify kept Create account disabled and the form did not survive a reload. Reconcile this profile.")
+    page, create = form
+    page.bring_to_front()
+    if not any(item.is_visible() for item in page.get_by_text(notice).all()):
+        raise CheckFailed("The Shopify account notice no longer matches the approved screen after a reload.")
+    if not enabled(20000):
+        raise CheckFailed("Shopify has not enabled Create account after a reload. Check for a pending verification or form error.")
+    return page, create
+
+
 def create_shopify_account(db, identity, run, config):
     with gpm_browser(config, identity["profile_id"]) as browser:
         from playwright.sync_api import TimeoutError, expect
@@ -354,10 +473,7 @@ def create_shopify_account(db, identity, run, config):
         )
         if not any(item.is_visible() for item in page.get_by_text(notice).all()):
             raise CheckFailed("The Shopify account notice no longer matches the approved screen.")
-        try:
-            expect(create).to_be_enabled(timeout=15000)
-        except AssertionError:
-            raise CheckFailed("Shopify has not enabled Create account. Check for a pending verification or form error.") from None
+        page, create = account_form_ready(page, create, browser, identity, config, notice)
         # Shopify can place its own signup control over the accessible
         # button to run the normal challenge flow. Click the visible control.
         interactive_signup = page.locator("form.signup-form signup-button.captcha__submit:visible")
@@ -375,6 +491,7 @@ def create_shopify_account(db, identity, run, config):
         elif not create.is_enabled():
             raise CheckFailed("The Shopify Create account button is disabled.")
         transition(db, run, "account_click_pending")
+        clicked = True
         try:
             if point is None:
                 create.click(timeout=8000)
@@ -387,13 +504,21 @@ def create_shopify_account(db, identity, run, config):
                 }""", point):
                     raise CheckFailed("Shopify's Create account control moved before the click.")
                 page.mouse.click(point["x"], point["y"])
+        except TimeoutError:
+            # A click that navigates the page surfaces as a timeout. Read the page
+            # Shopify opened before deciding anything; never submit twice.
+            clicked = False
+        try:
             page.wait_for_url(
                 shopify_account_created,
                 timeout=18000, wait_until="domcontentloaded",
             )
         except TimeoutError:
-            print("Create account was attempted. Inspect the browser or mailbox before retrying.")
-            return
+            if not shopify_account_created(page.url):
+                print("Create account was attempted. Inspect the browser or mailbox before retrying.")
+                return
+        if not clicked:
+            print("Create account navigated while the click was still settling; the result was read from the page.")
         # The first admin response can be a Cloudflare check. It clears on its
         # own and then continues to the trial checkout or the store.
         deadline = time.monotonic() + 150
@@ -564,9 +689,14 @@ def current_run(db, identity_id):
             stage TEXT NOT NULL,
             started_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
-            message_id TEXT UNIQUE
+            message_id TEXT UNIQUE,
+            trial_retries INTEGER NOT NULL DEFAULT 0
         )
     """)
+    columns = {column[1] for column in db.execute("PRAGMA table_info(signup_run)")}
+    if "trial_retries" not in columns:
+        with db:
+            db.execute("ALTER TABLE signup_run ADD COLUMN trial_retries INTEGER NOT NULL DEFAULT 0")
     row = db.execute("SELECT * FROM signup_run WHERE identity_id = ?", (identity_id,)).fetchone()
     if row is not None and (row["alias"], row["profile_id"]) != (identity["alias"], identity["profile_id"]):
         raise CheckFailed("The assigned alias or profile changed. Reconcile this signup before continuing.")
@@ -849,7 +979,8 @@ def run_action(db, args):
         if run is None:
             with db:
                 db.execute(
-                    "INSERT INTO signup_run VALUES (?, ?, ?, 'prefilled', ?, ?, NULL)",
+                    "INSERT INTO signup_run (identity_id, alias, profile_id, stage, started_at, updated_at, message_id) "
+                    "VALUES (?, ?, ?, 'prefilled', ?, ?, NULL)",
                     (args.identity, identity["alias"], identity["profile_id"], now, int(time.time())),
                 )
         elif stage == "ready_to_fill":
@@ -878,6 +1009,9 @@ def run_action(db, args):
             raise CheckFailed("Start the trial only from prefilled. Use status to resume an existing attempt.")
         start_shopify_trial(db, identity, run, args.accept_bundled_marketing)
         return
+    if args.action == "retry-trial":
+        retry_trial(db, identity, run)
+        return
     if args.action == "prefill-account":
         if stage != "trial_opened":
             raise CheckFailed("Open the trial before preparing the Shopify account form.")
@@ -898,7 +1032,7 @@ def run_action(db, args):
             return
         with gpm_browser(load_config(), identity["profile_id"]) as browser:
             reached = any(
-                shopify_admin_onboarding(page.url)
+                shopify_account_created(page.url)
                 for context in browser.contexts for page in context.pages
             )
             form_ready = shopify_account_form(
@@ -917,11 +1051,11 @@ def run_action(db, args):
             raise CheckFailed("A retry only follows an unconfirmed Create account attempt.")
         with gpm_browser(load_config(), identity["profile_id"]) as browser:
             if any(
-                shopify_admin_onboarding(page.url)
+                shopify_account_created(page.url)
                 for context in browser.contexts for page in context.pages
             ):
                 transition(db, run, "submitted")
-                print("Shopify store onboarding confirmed. The account already exists.")
+                print("The Shopify account already exists; the trial checkout or store onboarding is open.")
                 return
             if shopify_account_form(browser, identity["alias"], load_config().get("SHOPIFY_SHOP_PW")) is None:
                 raise CheckFailed("The matching Shopify account form is no longer open. Reconcile the tab before retrying.")
@@ -1009,7 +1143,8 @@ def resume_signup(db, identity_id, seconds, accept_bundled_marketing=False, crea
         run_action(db, SimpleNamespace(action="start-trial", identity=identity_id, accept_bundled_marketing=True))
         _, run = current_run(db, identity_id)
     if run["stage"] == "trial_click_pending":
-        raise CheckFailed("Trial click outcome remains unconfirmed. Run diagnose and reconcile before another submission.")
+        print("Trial click outcome is still unconfirmed. The runner reconciles it with retry-trial before any new submission.")
+        return
     stage = run["stage"]
     if stage == "trial_opened":
         action = "create-account" if create_account else "prefill-account"
@@ -1049,7 +1184,7 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     output = actions.add_parser("export")
     output.add_argument("file", type=Path, nargs="?", default=IDENTITY_EXPORT)
-    for action in ("run", "prefill", "start-trial", "prefill-account", "create-account", "retry-account", "submitted", "wait-email", "verify-email", "verified", "collabs", "diagnose",
+    for action in ("run", "prefill", "start-trial", "retry-trial", "prefill-account", "create-account", "retry-account", "submitted", "wait-email", "verify-email", "verified", "collabs", "diagnose",
                    "social", "status", "set-collabs-profile"):
         command = actions.add_parser(action)
         command.add_argument("--identity", type=int, default=1)

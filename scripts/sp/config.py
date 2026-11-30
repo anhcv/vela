@@ -21,6 +21,7 @@ NEXT_ACTION = {
     "tabs_ambiguous": "Mo profile, dong bot tab Shopify/Collabs trung lap, giu tab dang dung.",
     "account_form_missing": "Mo tab Accounts signup dung alias hoac doc lai tung buoc truoc khi retry.",
     "account_pending": "Doi soat form, Admin va thu; neu form dung alias con mo thi chay sp_account.py --retry.",
+    "trial_unconfirmed": "Doi soat tab signup/Accounts trong dung profile; doc anh evidence roi moi chay lai.",
     "email_state": "Mo hop thu va account profile de doi soat; khong mo lai link da dung.",
     "collabs_state": "Mo tab Collabs trong dung profile, doi chieu man hinh roi chay lai sp_collabs.py.",
     "unexpected": "Doc incident, xem anh evidence va log JSONL cua dung identity.",

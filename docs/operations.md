@@ -59,6 +59,12 @@ Bốn màn hình dưới đây từng làm lô `0006`–`0010` dừng lại. Scr
 python scripts/shopify_signup.py retry-account --identity 10
 ```
 
+5. **Trial bấm xong nhưng không xác nhận** (tab dừng ở `admin.shopify.com/signup` báo "Method Not Allowed", hoặc không có form Accounts): runner tự chạy bước `retry-trial` — chỉ bấm lại khi chưa có Admin, chưa có form Accounts đúng alias và chưa có thư; tối đa 2 lần cho mỗi ID (`signup_run.trial_retries`). Chạy tay khi cần:
+
+```powershell
+python scripts/shopify_signup.py retry-trial --identity 20
+```
+
 Với lô lớn, dùng runtime không gọi AI ở [shopify-runtime.md](shopify-runtime.md) thay vì chạy từng lệnh tay.
 
 ### Chạy luồng hỗ trợ đăng ký

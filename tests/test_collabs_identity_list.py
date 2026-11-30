@@ -77,7 +77,11 @@ class CollabsIdentityListTests(unittest.TestCase):
         db.execute("CREATE TABLE identity (id INTEGER, alias TEXT, profile_id TEXT)")
         db.execute("INSERT INTO identity VALUES (1, ?, 'test-profile')", (self.alias,))
         shopify_signup.current_run(db, 1)
-        db.execute("INSERT INTO signup_run VALUES (1, ?, 'test-profile', 'submitted', 1, 1, NULL)", (self.alias,))
+        db.execute(
+            "INSERT INTO signup_run (identity_id, alias, profile_id, stage, started_at, updated_at) "
+            "VALUES (1, ?, 'test-profile', 'submitted', 1, 1)",
+            (self.alias,),
+        )
 
         with (
             patch.object(shopify_signup, "FINAL_IDENTITY_LIST", self.final),

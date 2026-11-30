@@ -41,6 +41,8 @@ def plan(row):
         steps_.append("prepare")
     if row["shopify"] == "account_click_pending":
         steps_.extend(["reconcile-account", "retry-account"])
+    elif row["shopify"] == "trial_click_pending":
+        steps_.append("retry-trial")
     elif row["shopify"] != "verified":
         steps_.append("advance-signup")
     if row["shopify"] == "email_found":
@@ -101,6 +103,20 @@ def run_identity(db, identity_id, seconds=120, create_account=True, dry_run=Fals
                     "retry-account",
                 )
             _emit(events, identity_id, "account", "ok", row["shopify"], time.monotonic() - started, quiet=quiet)
+            continue
+
+        if row["shopify"] == "trial_click_pending":
+            started = time.monotonic()
+            _emit(events, identity_id, "retry-trial", "start", quiet=quiet)
+            steps.retry_trial(db, identity_id)
+            row = status(db, identity_id)
+            _emit(events, identity_id, "retry-trial", "ok", row["shopify"], time.monotonic() - started, quiet=quiet)
+            if row["shopify"] == "trial_click_pending":
+                raise Blocked(
+                    "trial_unconfirmed",
+                    "The trial click is still unconfirmed after a reconciled retry.",
+                    "retry-trial",
+                )
             continue
 
         if row["shopify"] != "verified":

@@ -263,7 +263,14 @@ def advance_instagram(ig, identity_id, categories, on_stage=None):
             choose_category(ig, categories, identity_id)
             taken.add("category")
         elif screen == "switch":
-            click_button(ig, "Continue", js=True) or _retry_click(ig, "Continue", js=True)
+            action = next((name for name in ("Continue", "Switch", "OK") if visible_button(ig, name)), None)
+            if action is None:
+                # The dialog copy came from the category screen underneath it, so
+                # finish that step instead of clicking a control that is not there.
+                choose_category(ig, categories, identity_id)
+                taken.add("category")
+            else:
+                click_button(ig, action, js=True) or _retry_click(ig, action, js=True)
         elif screen == "facebook":
             if "facebook" not in taken:
                 capture(ig, identity_id, "ig-connect-facebook")
@@ -277,6 +284,11 @@ def advance_instagram(ig, identity_id, categories, on_stage=None):
             click_button(ig, "Next", js=True) or click_button(ig, "Skip", js=True) or click_button(ig, "Done", js=True)
         ig.wait_for_timeout(2500)
     raise Blocked("ui_changed", "The Instagram onboarding did not reach the consent screen.")
+
+
+def visible_button(page, name):
+    button = page.get_by_role("button", name=re.compile(f"^{re.escape(name)}$", re.I)).filter(visible=True)
+    return button.count() > 0
 
 
 def _retry_click(page, name, js=False):
