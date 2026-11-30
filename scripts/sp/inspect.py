@@ -12,6 +12,12 @@ from .config import EVIDENCE_DIR
 from .state import status
 
 
+def safe_path(path):
+    path = re.sub(r"/\d+/", "/<id>/", path)
+    path = re.sub(r"/email-verifications/[^/]+", "/email-verifications/<token>", path)
+    return path
+
+
 def _screen(page, alias):
     issue = engine.signup_page_issue(page)
     if issue:
@@ -65,7 +71,7 @@ def inspect_identity(db, identity_id, screenshots=True):
             tabs.append({
                 "tab": index,
                 "host": parsed.netloc,
-                "path": re.sub(r"/\d+/", "/<id>/", parsed.path),
+                "path": safe_path(parsed.path),
                 "screen": screens[0],
                 "screenshot": shot,
             })

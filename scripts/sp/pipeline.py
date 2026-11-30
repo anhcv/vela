@@ -116,6 +116,8 @@ def run_identity(db, identity_id, seconds=120, create_account=True, dry_run=Fals
                 raise
             row = status(db, identity_id)
             _emit(events, identity_id, "advance-signup", "ok", row["shopify"], time.monotonic() - started, quiet=quiet)
+            if row["shopify"] == "account_click_pending":
+                continue
 
             if row["shopify"] == "email_found":
                 started = time.monotonic()

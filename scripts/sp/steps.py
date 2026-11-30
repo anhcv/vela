@@ -53,6 +53,18 @@ def advance_signup(db, identity_id, seconds=120, create_account=True):
     return output.getvalue().strip()
 
 
+def prefill_identity(db, identity_id):
+    return _action(db, identity_id, "prefill")
+
+
+def start_trial(db, identity_id, accept_bundled_marketing=True):
+    return _action(db, identity_id, "start-trial", accept_bundled_marketing=accept_bundled_marketing)
+
+
+def create_account(db, identity_id):
+    return _action(db, identity_id, "create-account")
+
+
 def reconcile_account(db, identity_id):
     return _action(db, identity_id, "reconcile-account")
 

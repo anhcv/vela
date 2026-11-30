@@ -37,7 +37,7 @@ Cả 5 ID đã hoàn tất **Shopify trial → xác thực email → onboarding 
 | `0006`–`0009` | `verified` | `waiting_social` | Link xác minh đã mở ở lượt trước; lần mở lại báo link đã dùng, Admin không còn nhắc xác minh. Collabs đi qua **Create a passkey** bằng **Not now** rồi vào onboarding. |
 | `0010` | `verified` | `waiting_social` | Lần bấm **Create account** đầu không mở Admin; form vẫn mở và chưa có thư nên đã bấm lại một lần bằng `retry-account`. Lượt sau qua thử thách Cloudflare rồi tới trial checkout; thư xác minh đến và account profile hiện **Verified**. |
 
-Lượt này sửa script để tự bấm **Not now** ở màn hình passkey, nhận diện trang account profile là xác minh thành công, tải lại một lần khi Collabs trả shell trắng và thêm `retry-account` cho trường hợp Create account chưa mở Admin. Chi tiết ở [handoff lô 0006–0010](../handoffs/2026-11-30-shopify-collabs-0006-0010.md).
+Lượt này sửa script để tự bấm **Not now** ở màn hình passkey, nhận diện trang account profile là xác minh thành công, tải lại một lần khi Collabs trả shell trắng và thêm `retry-account` cho trường hợp Create account chưa mở Admin. Luồng cũng được gói thành runtime không gọi AI: `python scripts/sp_run.py --identities 6-10 --json`; chi tiết ở [shopify-runtime.md](shopify-runtime.md) và [handoff lô 0006–0010](../handoffs/2026-11-30-shopify-collabs-0006-0010.md).
 
 Việc còn chờ: kết nối Instagram cho từng ID khi Anh giao, rồi nộp hồ sơ brand. Không đóng tab social, không reset profile.
 
@@ -45,7 +45,7 @@ Việc còn chờ: kết nối Instagram cho từng ID khi Anh giao, rồi nộp
 
 | Khi Anh giao | Đi tới | Mốc dừng |
 | --- | --- | --- |
-| Một dải identity | [Quy trình chuẩn cho lô identity](operations.md#quy-trình-chuẩn-cho-lô-identity) | Ghi riêng checkpoint Shopify và Collabs của từng ID. Mục tiêu của dải là `waiting_social`. |
+| Một dải identity | [Runtime Shopify/Collabs](shopify-runtime.md) và [quy trình chuẩn](operations.md#quy-trình-chuẩn-cho-lô-identity) | Ghi riêng checkpoint Shopify và Collabs của từng ID. Mục tiêu của dải là `waiting_social`; chạy `python scripts/sp_run.py --identities N-M --json`. |
 | Kết nối Instagram | [Thiết kế Instagram](instagram-automation.md) và [handoff tự động](../handoffs/2026-11-30-instagram-automation.md) | Collabs hiển thị **Connected** đúng handle và màn hình `waitlist_ineligible` |
 | Nộp hồ sơ brand hoặc làm Ads | [Kế hoạch](../PLAN.md) và [runbook](operations.md) | Ghi bằng chứng tương ứng với bước được giao. |
 

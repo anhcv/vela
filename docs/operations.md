@@ -31,7 +31,7 @@ Luồng đã chạy thành công cho `0001`–`0005` là **Shopify trial → đ�
 
 1. Từ thư mục gốc, lấy các dòng đã duyệt trong `data/final_identity_list.csv`. Đối chiếu ID, alias, tính đầy đủ của tên, ngày sinh, quốc gia và mapping trong `.local/vela-identities.sqlite3`. Đọc trực tiếp dữ liệu đã duyệt, giữ nguyên quốc gia và tên trên dòng, và tiếp tục mà không hỏi lại để xác nhận chung. Nếu có lỗi, chỉ báo ID và trường thiếu hoặc xung đột, tránh in dữ liệu cá nhân.
 2. Xử lý tuần tự từng ID. Xem `status` trước. Nếu ID chưa được cấp profile, dùng `prepare_shopify_pilot.py --identity N` để cấp profile và hard session đã lưu. Nếu profile đã có, gắn lại đúng cửa sổ và tiếp tục từ checkpoint, giữ các tab đang mở.
-3. Chạy `shopify_signup.py run --identity N --accept-bundled-marketing --create-account`. Dùng cùng Shopify account để vào Collabs trực tiếp. Script lấy danh mục và loại sản phẩm theo CSV, mở **View more** nếu cần, rồi dừng tại `waiting_social`. Kiểm tra email chạy riêng và có thể còn `email_verify_pending` khi đã tới mốc social.
+3. Chạy `shopify_signup.py run --identity N --accept-bundled-marketing --create-account` cho một ID, hoặc `python scripts/sp_run.py --identities N-M --json` cho cả dải. Dùng cùng Shopify account để vào Collabs trực tiếp. Script lấy danh mục và loại sản phẩm theo CSV, mở **View more** nếu cần, rồi dừng tại `waiting_social`. Email chạy song song và có thể còn `email_verify_pending` khi đã tới mốc social; runtime ghi danh sách này ở `email_pending`.
 4. Nếu một ID bị chặn, lưu trạng thái và báo đúng màn hình. Đối soát tab hoặc thư trước khi thử lại thao tác đã gửi. Giữ mọi ID khác trong phạm vi chạy nếu chúng có thể tiếp tục độc lập. Kết nối Instagram và nộp hồ sơ brand là hai bước riêng.
 
 Ví dụ cho `0006`. Chỉ chạy lệnh `prepare` nếu chưa có mapping GPM.
@@ -41,6 +41,9 @@ python scripts/shopify_signup.py status --identity 6
 python scripts/prepare_shopify_pilot.py --identity 6
 python scripts/shopify_signup.py run --identity 6 --accept-bundled-marketing --create-account
 python scripts/shopify_signup.py status --identity 6
+
+# Cả dải, không gọi AI: runner tự gọi từng bước và ghi incident khi dừng
+python scripts/sp_run.py --identities 6-10 --json
 ```
 
 ### Xử lý passkey, xác minh email và form treo

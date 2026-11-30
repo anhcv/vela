@@ -6,13 +6,13 @@
 
 Khi Anh giao một dải identity như `0006`–`0010`, tiếp tục **onboarding đến `waiting_social`** theo [quy trình chuẩn](docs/operations.md#quy-trình-chuẩn-cho-lô-identity). Đây là luồng đã chạy trên `0001`–`0005`: mở Shopify trial qua `www.shopify.com/signup`, dùng cùng tài khoản vào `collabs.shopify.com`, rồi dừng tại **Connect your social accounts**. Link merchant và lời mời thuộc bước nộp hồ sơ brand. Chỉ xử lý yêu cầu đó trong onboarding nếu màn hình thực tế chặn ở đúng bước ấy.
 
-`data/final_identity_list.csv` chứa danh sách identity Anh đã xác thực. Đối chiếu alias với SQLite và lấy mapping GPM, checkpoint từ SQLite. Identity chưa có profile thì cấp bằng `prepare_shopify_pilot.py --identity N`, sau đó chạy `shopify_signup.py run --identity N --accept-bundled-marketing --create-account` tuần tự. Tiếp tục ngay với dòng hợp lệ mà không hỏi lại từng creator. Chỉ hỏi khi có ID hoặc trường cụ thể bị thiếu, xung đột, nằm ngoài danh sách đã duyệt hoặc gặp bước cần người xử lý.
+`data/final_identity_list.csv` chứa danh sách identity Anh đã xác thực. Đối chiếu alias với SQLite và lấy mapping GPM, checkpoint từ SQLite. Chạy cả dải bằng `python scripts/sp_run.py --identities N-M --json`; runner tự cấp profile còn thiếu, mở trial, tạo tài khoản, xác thực email và onboarding Collabs rồi dừng ở `waiting_social`. Chỉ đọc incident và ảnh khi lệnh trả exit `2`; không theo dõi từng màn hình. Khi cần đúng một bước, dùng tool `sp_*` theo [runtime Shopify/Collabs](docs/shopify-runtime.md). Tiếp tục ngay với dòng hợp lệ mà không hỏi lại từng creator. Chỉ hỏi khi có ID hoặc trường cụ thể bị thiếu, xung đột, nằm ngoài danh sách đã duyệt hoặc gặp bước cần người xử lý.
 
 Instagram giai đoạn 1 đã xong cho `0001`–`0005`: Collabs hiển thị **Connected** đúng handle và ở màn hình `waitlist_ineligible`. Khi Anh giao chạy thêm hoặc làm lại, chạy `python scripts/ig_run.py --identities N-M --json` theo [runtime](docs/automation-runtime.md). Chỉ mở incident khi lệnh trả exit `2`; không theo dõi từng màn hình. Token chỉ nằm ở `.local/instagram-tokens.json`; không in, không chép sang tài liệu hay Git.
 
 ## Kiểm tra checkpoint
 
-Kiểm tra lại trước khi thao tác từ thư mục gốc bằng `python scripts/shopify_signup.py status --identity N`, với `N` là ID đang làm. `status` đọc checkpoint đã lưu. Xác nhận màn hình thật trong đúng profile trước khi thay đổi trạng thái.
+Kiểm tra lại trước khi thao tác từ thư mục gốc bằng `python scripts/sp_status.py --identity N --json --incidents` (hoặc `python scripts/shopify_signup.py status --identity N`), với `N` là ID đang làm. Hai lệnh đọc checkpoint đã lưu, không chứng minh màn hình live. Xác nhận màn hình thật trong đúng profile trước khi thay đổi trạng thái.
 
 ## Quy tắc vận hành
 

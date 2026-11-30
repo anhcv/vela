@@ -72,6 +72,7 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 
 - [x] Đã chạy trực tiếp bằng cùng Shopify trial account vào Collabs cho `0001`–`0005` và dừng ở `waiting_social`. Áp dụng [quy trình chuẩn](operations.md#quy-trình-chuẩn-cho-lô-identity) cho dải được giao tiếp theo. Link/lời mời merchant thuộc bước nộp hồ sơ brand.
 - [x] `0006`–`0010` đã tạo Shopify account, xác thực email và dừng tại `waiting_social` ngày 30/11. `0006`–`0009` xác nhận qua link đã dùng và Admin không còn nhắc xác minh; `0010` thấy badge **Verified** trên account profile. Ảnh ở `.local/evidence/collabs/`.
+- [x] Đã tách luồng Shopify/Collabs thành thư viện `scripts/sp/` và 8 tool gọi riêng, runner `sp_run.py` có JSON, exit code, incident và log; chạy cả dải không gọi AI. Bộ kiểm thử 69 bài. Chi tiết ở [shopify-runtime.md](shopify-runtime.md). Chưa nghiệm thu live một lô mới từ đầu.
 - [x] Script dùng alias trong danh sách đã duyệt và đọc thư qua mailbox catch-all. Checkpoint phân biệt đã cấp alias, đã tạo Shopify account, trạng thái email và trạng thái Collabs.
 - [x] Đã kết nối Instagram qua giao diện chính thức của Collabs cho `0001`–`0005` và đối chiếu handle hiển thị. `0001` làm tay; `0002`–`0005` chạy bằng `instagram_connect.py`. Bằng chứng ở `.local/evidence/ig/<id>/` và [handoff tự động Instagram](../handoffs/2026-11-30-instagram-automation.md).
 - [x] **Đã xây:** checkpoint `instagram_run` lưu identity, profile, handle, các mốc, lý do dừng và tham chiếu bằng chứng; token nằm ở `.local/instagram-tokens.json`, không vào DB, CSV, log hay ảnh.

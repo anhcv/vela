@@ -17,6 +17,7 @@ Bắt đầu ở [AGENTS.md](../AGENTS.md), xem [trạng thái](status.md), rồ
 | [signup-troubleshooting.md](signup-troubleshooting.md) | Cách khoanh vùng lỗi đăng ký Shopify | Có triệu chứng, chẩn đoán hoặc cách phục hồi đã kiểm tra |
 | [instagram-automation.md](instagram-automation.md) | Thiết kế, trạng thái và bài học của luồng mua token → nhập cookie → nối Instagram cho Collabs | Đổi luồng Instagram, định dạng token hoặc cách xử lý lỗi |
 | [automation-runtime.md](automation-runtime.md) | Tách tool, runner không dùng model, exit code, log, incident và phân công AI | Đổi cách chạy lặp lại, thêm bước hoặc xử lý sự cố |
+| [shopify-runtime.md](shopify-runtime.md) | Runtime Shopify/Collabs: bảng bước, tool, exit code, incident và các khối sự cố cần xây | Đổi luồng identity → Shopify → email → Collabs hoặc thêm bước |
 
 Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó ảnh hưởng cách mở phiên thì cập nhật phần chỉ dẫn ngắn trong `AGENTS.md`. Khi chạy ra kết quả, cập nhật `status.md` và tick checklist nếu đã đủ bằng chứng.
 
@@ -24,7 +25,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 
 | Việc | Đọc trước | Tham chiếu khi cần |
 | --- | --- | --- |
-| Chạy một dải identity được giao | [Quy trình chuẩn cho lô identity](operations.md#quy-trình-chuẩn-cho-lô-identity) | [Chẩn đoán signup](signup-troubleshooting.md), [danh sách identity final](../data/final_identity_list.csv) |
+| Chạy một dải identity được giao | [Runtime Shopify/Collabs](shopify-runtime.md) | [Quy trình chuẩn](operations.md#quy-trình-chuẩn-cho-lô-identity), [chẩn đoán signup](signup-troubleshooting.md) |
 | Nối Instagram cho `0001` | [Handoff Instagram](../handoffs/2026-11-29-instagram.md) | [Trạng thái](status.md) |
 | Nối Instagram tự động cho `0002`–`0005` | [Runtime](automation-runtime.md) | [Runbook](operations.md#instagram-tự-động-giai-đoạn-1), [trạng thái](status.md) |
 | Lỗi GPM, Gmail hoặc proxy | [Runbook](operations.md#giai-đoạn-1-trên-windows) | [Handoff API và pilot](../handoffs/2026-11-29-api-setup-and-five-profiles.md), [lịch sử sự cố GPM](../handoffs/2026-11-28-gpm-profile-startup.md) |
@@ -51,7 +52,10 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | --- | --- |
 | [check_connections.py](../scripts/check_connections.py) | Chẩn đoán GPM, Gmail và Evomi |
 | [prepare_shopify_pilot.py](../scripts/prepare_shopify_pilot.py) | Chuẩn bị identity, gắn hoặc cấp GPM profile và mở tab signup |
-| [shopify_signup.py](../scripts/shopify_signup.py) | Đọc checkpoint, chạy Shopify/Gmail/Collabs và xuất identity |
+| [shopify_signup.py](../scripts/shopify_signup.py) | Engine đọc checkpoint, chạy Shopify/Gmail/Collabs và xuất identity |
+| [sp_run.py](../scripts/sp_run.py) | Runner Shopify/Collabs cho một dải identity, không gọi model |
+| [sp_status.py](../scripts/sp_status.py), [sp_doctor.py](../scripts/sp_doctor.py) | Đọc checkpoint và chẩn đoán tab/ảnh |
+| [sp_prepare.py](../scripts/sp_prepare.py), [sp_trial.py](../scripts/sp_trial.py), [sp_account.py](../scripts/sp_account.py), [sp_email.py](../scripts/sp_email.py), [sp_collabs.py](../scripts/sp_collabs.py) | Tool gọi riêng từng bước onboarding |
 | [collabs_onboarding.py](../scripts/collabs_onboarding.py) | Logic đọc dữ liệu và thao tác từng màn hình Collabs, được script signup gọi |
 | [clonefbig_client.py](../scripts/clonefbig_client.py) | Mua token Instagram qua clonefbig và lưu đơn local, không in bí mật |
 | [instagram_connect.py](../scripts/instagram_connect.py) | Mua token, nhập cookie, chuyển Instagram professional và nối vào Collabs |

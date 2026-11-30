@@ -1,0 +1,98 @@
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from check_connections import CheckFailed
+from sp import pipeline
+from sp.inspect import safe_path
+from sp.state import Blocked, parse_identities, read_incident, status, write_incident
+
+
+SCHEMA = """
+CREATE TABLE identity (id INTEGER PRIMARY KEY, alias TEXT, session_id TEXT, profile_id TEXT, state TEXT);
+CREATE TABLE signup_run (identity_id INTEGER PRIMARY KEY, alias TEXT, profile_id TEXT, stage TEXT,
+                         started_at INTEGER, updated_at INTEGER, message_id TEXT);
+CREATE TABLE collabs_run (identity_id INTEGER PRIMARY KEY, alias TEXT, profile_id TEXT,
+                          profile_data TEXT, stage TEXT);
+"""
+
+
+class SpRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+        self.db.execute("INSERT INTO identity VALUES (6, 'a@example.test', 's', 'profile-6', 'profile_ready')")
+        self.db.execute("INSERT INTO signup_run VALUES (6, 'a@example.test', 'profile-6', 'verified', 0, 0, 'msg')")
+        self.db.execute("INSERT INTO collabs_run VALUES (6, 'a@example.test', 'profile-6', NULL, 'waiting_social')")
+
+    def test_status_reads_both_checkpoints(self):
+        row = status(self.db, 6)
+        self.assertEqual(row["shopify"], "verified")
+        self.assertEqual(row["collabs"], "waiting_social")
+        self.assertTrue(row["profile_ready"])
+        self.assertTrue(row["has_message"])
+
+    def test_parse_identities_accepts_ranges_and_lists(self):
+        self.assertEqual(parse_identities("6-8,10"), [6, 7, 8, 10])
+
+    def test_plan_prefers_account_retry_then_collabs(self):
+        row = {"profile_ready": True, "shopify": "account_click_pending", "collabs": "not_started"}
+        self.assertEqual(
+            pipeline.plan(row),
+            ["reconcile-account", "retry-account", "collabs"],
+        )
+
+    def test_plan_skips_completed_shopify(self):
+        row = {"profile_ready": True, "shopify": "verified", "collabs": "not_started"}
+        self.assertEqual(pipeline.plan(row), ["collabs"])
+
+    def test_safe_path_redacts_verification_token(self):
+        self.assertEqual(
+            safe_path("/email-verifications/secret-token-value"),
+            "/email-verifications/<token>",
+        )
+        self.assertEqual(safe_path("/accounts/123/personal"), "/accounts/<id>/personal")
+
+    def test_incident_round_trip(self):
+        with tempfile.TemporaryDirectory() as folder, patch("sp.state.INCIDENTS_DIR", Path(folder)), \
+                patch("sp.state.EVIDENCE_DIR", Path(folder) / "evidence"):
+            path = write_incident(6, "retry-account", "account_pending", "still open", {"shopify": "account_click_pending"})
+            self.assertTrue(path.exists())
+            incident = read_incident(6)
+            self.assertEqual(incident["reason"], "account_pending")
+            self.assertIn("sp_account.py --retry", incident["next_action"])
+
+
+
+class SpRunnerTests(unittest.TestCase):
+    def test_completed_identity_returns_done_without_browser(self):
+        done = {"identity_id": 6, "profile_ready": True, "shopify": "verified", "collabs": "waiting_social"}
+        with patch("sp.pipeline.status", return_value=done), \
+                patch("sp.pipeline.steps.prepare_identity") as prepare:
+            self.assertEqual(pipeline.run_identity(None, 6, quiet=True), "done")
+            prepare.assert_not_called()
+
+    def test_pending_account_raises_after_one_retry(self):
+        pending = {"identity_id": 6, "profile_ready": True, "shopify": "account_click_pending", "collabs": "not_started"}
+        with patch("sp.pipeline.status", return_value=pending), \
+                patch("sp.pipeline.steps.reconcile_account") as reconcile, \
+                patch("sp.pipeline.steps.retry_account") as retry:
+            with self.assertRaises(Blocked) as caught:
+                pipeline.run_identity(None, 6, quiet=True)
+        self.assertEqual(caught.exception.reason, "account_pending")
+        self.assertEqual(reconcile.call_count, 1)
+        self.assertEqual(retry.call_count, 1)
+
+    def test_classify_keeps_gpm_and_collabs_separate(self):
+        self.assertEqual(pipeline.classify(CheckFailed("GPM did not confirm the browser")), "gpm_unavailable")
+        self.assertEqual(pipeline.classify(CheckFailed("Collabs social screen not reached")), "collabs_state")
+
+
+if __name__ == "__main__":
+    unittest.main()

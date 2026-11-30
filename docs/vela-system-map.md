@@ -34,9 +34,9 @@ Với creator mới, lời mời hoặc form của merchant có thể là chính
 | Hạng mục | Bằng chứng ngày 30/11/2026 |
 | --- | --- |
 | Lứa `0001`–`0005` | Checkpoint cập nhật ở [trạng thái Vela](status.md). |
-| Gmail và Shopify email | Handoff ghi Gmail bắt được thư thật đúng alias `0001`. Mở link đã về Shopify Admin. Trạng thái vẫn chờ bằng chứng email đã xác thực. |
+| Gmail và Shopify email | Gmail bắt thư thật cho `0001` và cả lô `0006`–`0010`. `0006`–`0010` đã `verified`; `0001`–`0005` vẫn chờ bằng chứng. |
 | Lõi nghiệp vụ | SQLite schema 2, **18.992 brand trong catalog**, **0 creator**, **0 hồ sơ merchant**. Dry run trên workbook cho đúng 18.992 URL duy nhất. Tên và tình trạng của từng brand cần kiểm tra khi chọn offer. |
-| Kiểm thử | **57/57 test local đạt**. Diễn tập cô lập đi qua 1 → 2 → 5 lượt tới `waiting_social`, bổ sung lô 1.000 identity và 29 test cho luồng Instagram. |
+| Kiểm thử | **69/69 test local đạt**. Diễn tập cô lập đi qua 1 → 2 → 5 lượt tới `waiting_social`, bổ sung lô 1.000 identity, 29 test Instagram và 12 test Shopify/Collabs. |
 
 Bằng chứng live là từ lượt đã ghi trong handoff. Phiên này kiểm tra mã, checkpoint, workbook và test local. Hai file SQLite hiện giữ hai nhóm dữ liệu riêng. `vela-identities.sqlite3` giữ identity, GPM và onboarding. `vela.sqlite3` giữ catalog, creator, application, link và sổ cái. Chưa có cầu nối vận hành từ `identity_id` sang `creator_id` trong luồng hiện hành.
 
@@ -55,14 +55,31 @@ Từ 30/11/2026, luồng Instagram được tách thành thư viện `scripts/ig
 
 Chi tiết bảng bước, exit code, log và cách debug từng bước ở [automation-runtime.md](automation-runtime.md). File cũ `instagram_connect.py` vẫn chạy được như shim tương thích.
 
+## Runtime tự động cho Shopify/Collabs
+
+Từ 30/11/2026, luồng identity → Shopify trial → xác thực email → Collabs onboarding được tách thành thư viện `scripts/sp/` và các tool gọi riêng. Runner `scripts/sp_run.py` chạy cả dải mà không gọi model; AI chỉ được gọi khi runner trả exit `2` và có file incident.
+
+| Bước | Tool | AI cần? |
+|---|---|---|
+| Xem trạng thái | `sp_status.py` | Không |
+| Cấp profile GPM | `sp_prepare.py` | Không |
+| Điền form, mở trial | `sp_trial.py` | Không |
+| Tạo/retry tài khoản | `sp_account.py` | Không (chỉ người khi form lệch) |
+| Xác thực email | `sp_email.py` | Không |
+| Onboarding Collabs | `sp_collabs.py` | Không (chỉ sửa tool khi UI đổi) |
+| Chạy cả lô | `sp_run.py` | Không |
+| Chẩn đoán tab/ảnh | `sp_doctor.py` + Agent đọc ảnh | Có |
+
+Chi tiết bảng bước, exit code, incident và danh sách khối sự cố cần xây ở [shopify-runtime.md](shopify-runtime.md).
+
 ## Hiện trạng và phân công AI (30/11/2026)
 
 | Giai đoạn | Bước chính | Tool hiện có | Tự động | AI cần? |
 |---|---|---|---|---|
 | Identity | Cấp profile GPM, mở tab đăng ký | `prepare_shopify_pilot.py` | Có | Không |
-| Shopify | Điền alias, mở trial, tạo tài khoản | `shopify_signup.py run` | Có, có điều kiện | Không |
-| Email | Tìm thư xác thực, mở link | `shopify_signup wait-email` / `verify-email` + Gmail API | Bán tự động | Không |
-| Collabs | Onboarding hồ sơ creator | `shopify_signup.py collabs` + `collabs_onboarding.py` | Có | Không |
+| Shopify | Điền alias, mở trial, tạo tài khoản | `sp_run.py` + `sp_trial`/`sp_account` + engine `shopify_signup.py` | Có, có điều kiện | Không |
+| Email | Tìm thư xác thực, mở link | `sp_email.py` + Gmail API | Có | Không |
+| Collabs | Onboarding hồ sơ creator | `sp_collabs.py` + `collabs_onboarding.py` | Có | Không |
 | Instagram | Mua token → nhập cookie → professional → OAuth → guidelines | `scripts/ig_*` + `ig_run.py` | Có | Chỉ khi incident |
 | Brand | Chọn brand/offer, nhập câu hỏi form | `vela brands`, `draft_application.py` | Chưa | Có (soạn nháp) |
 | Merchant | Nộp hồ sơ, theo dõi duyệt và link | `vela application`, UI chính thức | Thủ công | Hỗ trợ |
@@ -70,7 +87,7 @@ Chi tiết bảng bước, exit code, log và cách debug từng bước ở [au
 | Sổ cái | Commission, refund, payout, báo cáo | `vela ledger`, `report`, `cohorts` | Có | Không |
 | Vận hành | Telegram, backup, chạy thường trú | `telegram_console.py` | Một phần | Không |
 
-**Ranh giới AI:** các bước lặp lại (identity, Shopify, email, Collabs, Instagram, sổ cái, đối soát) chạy bằng Python. AI chỉ dùng để soạn nháp form, đọc incident giao diện và phân tích dữ liệu chưa chuẩn hóa. Người xử lý OTP/MFA, duyệt chi tiền, nộp hồ sơ khi chưa được cấp quyền.
+**Ranh giới AI:** các bước lặp lại (identity, Shopify, email, Collabs, Instagram, sổ cái, đối soát) chạy bằng Python qua hai runner `sp_run`/`ig_run`. AI chỉ dùng để soạn nháp form, đọc incident giao diện và phân tích dữ liệu chưa chuẩn hóa. Người xử lý OTP/MFA, duyệt chi tiền, nộp hồ sơ khi chưa được cấp quyền.
 
 Chi tiết bảng bước Instagram, exit code và incident ở [automation-runtime.md](automation-runtime.md).
 
@@ -148,7 +165,7 @@ Hermes hỗ trợ cấu hình effort theo model. DeepSeek API chấp nhận `non
 
 | Điểm trong bản đồ | Hiện trạng 30/11/2026 | Khoảng trống |
 |---|---|---|
-| Điều phối và hàng đợi | `ig_run.py` điều phối một dải Instagram, có log/incident/exit code | Chưa có hàng đợi chung cho identity, brand và Ads |
+| Điều phối và hàng đợi | `ig_run.py` và `sp_run.py` điều phối một dải, có log/incident/exit code | Chưa có hàng đợi chung cho identity, brand và Ads |
 | Nhánh "cần chủ tài khoản?" | Instagram đã tự động bằng token mua sẵn; người chỉ vào khi IG challenge/OTP | Chưa có cảnh báo Telegram khi incident |
 | Đơn vị creator–brand | Thiết kế đúng, dữ liệu thật chưa có | Chưa nối `identity_id` với `creator_id` |
 | Hồ sơ merchant | Có CLI ghi trạng thái, chưa có form thật | Cần một offer và form thật để nghiệm thu |
@@ -158,7 +175,7 @@ Hermes hỗ trợ cấu hình effort theo model. DeepSeek API chấp nhận `non
 
 ## Thứ tự ghép chuỗi
 
-1. **Nối hai nhóm dữ liệu.** Thêm mapping creator–identity và đầu ra JSON cho các lệnh đọc trạng thái. Nhánh IG đã nghiệm thu cho `0001`–`0005`; xác thực email Shopify vẫn là mốc riêng chờ bằng chứng.
+1. **Nối hai nhóm dữ liệu.** Thêm mapping creator–identity và đầu ra JSON cho các lệnh đọc trạng thái. Nhánh IG đã nghiệm thu cho `0001`–`0005`; email Shopify đã xác thực cho `0006`–`0010`, còn `0001`–`0005` chờ bằng chứng.
 2. **Đi hết một hồ sơ thật.** Chọn một brand, nhập form đã ẩn danh, kiểm tra nháp, ghi nộp, ghi kết quả và kiểm link. Dùng đúng một cặp creator–brand để đo thời gian và số điểm cần người xử lý.
 3. **Nối dữ liệu hiệu quả.** Nhập một export Ads và một bộ commission/hoàn/payout cùng kỳ. Sau khi đối soát đúng bằng file, gắn nguồn Ads chỉ đọc và cân nhắc thao tác ghi campaign với duyệt ngân sách.
 4. **Thử chạy liên tục.** Bật bộ điều phối và lệnh Telegram cố định. Nghiệm thu dừng, khởi động lại, chờ rồi tiếp tục, và gửi cùng sự kiện hai lần. Dùng Hermes cho câu lệnh tự nhiên khi luồng gọi script trực tiếp đã ổn định.

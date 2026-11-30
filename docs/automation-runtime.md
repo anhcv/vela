@@ -106,3 +106,26 @@ Khuyến nghị:
 | Checkpoint | Bảng `instagram_run` | Giữ nguyên, không đổi schema |
 
 Phần chưa làm: hàng đợi identity tự động từ CSV, cảnh báo Telegram khi incident, và chạy nền thường trú. Khi cần, thêm một scheduler gọi `ig_run.py`; không cần sửa các bước.
+
+## 8. Áp dụng cho Shopify/Collabs (30/11/2026)
+
+Luồng identity → Shopify trial → xác thực email → Collabs onboarding dùng cùng nguyên tắc và đã được gói thành runtime riêng:
+
+```powershell
+python scripts/sp_run.py --identities 6-10 --json
+```
+
+- Tool gọi riêng: `sp_prepare`, `sp_trial`, `sp_account`, `sp_email`, `sp_collabs`, `sp_status`, `sp_doctor`.
+- Runner `sp_run.py` trả exit 0/2/1, ghi incident ở `.local/incidents/sp/` và log ở `.local/logs/sp/`.
+- AI chỉ đọc incident + ảnh khi exit 2; không theo dõi từng màn hình.
+- Bảng bước, mã lý do và danh sách khối sự cố cần xây ở [shopify-runtime.md](shopify-runtime.md).
+
+So sánh nhanh hai runtime:
+
+| Hạng mục | Instagram | Shopify/Collabs |
+|---|---|---|
+| Thư viện | `scripts/ig/` | `scripts/sp/` |
+| Runner | `ig_run.py` | `sp_run.py` |
+| Checkpoint | `instagram_run` | `signup_run` + `collabs_run` |
+| Incident | `.local/incidents/ig/` | `.local/incidents/sp/` |
+| Bí mật | token ở `.local/instagram-tokens.json` | mật khẩu Shopify trong `.env` |
