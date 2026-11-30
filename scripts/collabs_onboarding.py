@@ -204,6 +204,8 @@ def apply_step(page, step, data, recorder=None):
             raise CheckFailed("Collabs already shows a different date of birth.")
         if not current:
             field.fill(data[step], timeout=5000)
+            # Date inputs commit their value on blur in some Polaris builds.
+            field.press("Tab", timeout=3000)
     elif step == "country":
         select = page.locator("select:visible")
         radio = page.get_by_role("radio", name=data[step], exact=True)
@@ -233,7 +235,21 @@ def advance_setup(page, data, recorder=None):
             raise CheckFailed("The Collabs step does not expose exactly one expected navigation button.")
         if step != "values":
             apply_step(page, step, data, recorder)
+        if not button.is_enabled(timeout=3000):
+            page.keyboard.press("Tab")
+            page.wait_for_timeout(800)
         button.evaluate("el => el.click()")
-        heading.wait_for(state="hidden", timeout=10000)
+        try:
+            heading.wait_for(state="hidden", timeout=15000)
+        except Exception:
+            # A background tab may swallow an in-page click; one forced pointer
+            # click at the button box moves Polaris without a reload.
+            try:
+                box = button.bounding_box()
+                if box:
+                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            except Exception:
+                pass
+            heading.wait_for(state="hidden", timeout=10000)
         page.get_by_role("heading", name=SETUP_HEADING).filter(visible=True).first.wait_for(timeout=10000)
     return is_social_step(page)

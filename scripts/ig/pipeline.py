@@ -330,7 +330,7 @@ def run_batch(identities, max_repurchase=MAX_REPURCHASE, stop_on_error=False, dr
     stop = threading.Event()
 
     def worker(index):
-        delay = start_offset(index)
+        delay = 0 if dry_run else start_offset(index)
         if delay:
             time.sleep(delay)
         db = connect_db()
