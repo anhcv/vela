@@ -586,6 +586,32 @@ class SpGuardTests(unittest.TestCase):
         self.assertEqual(set(summary["results"]), {"1", "2", "3"})
 
 
+class ChainTests(unittest.TestCase):
+    def test_mint_plan_only_includes_accounts_without_a_signed_session(self):
+        import chain_run
+        cache = {
+            "1": {"cookies": [{"name": "signed_user_id", "value": "x"}]},
+            "2": {"cookies": [{"name": "other", "value": "x"}]},
+        }
+        self.assertEqual(chain_run.mint_plan([1, 2, 3], cache), [2, 3])
+
+
+class RestartSafetyTests(unittest.TestCase):
+    def test_restart_is_refused_when_any_account_evidence_exists(self):
+        import sp_restart
+        self.assertTrue(sp_restart.restartable("trial_opened", None, [])[0])
+        self.assertFalse(sp_restart.restartable("trial_opened", "msg-1", [])[0])
+        self.assertFalse(sp_restart.restartable(
+            "trial_opened", None,
+            ["https://admin.shopify.com/store/abc"],
+        )[0])
+        self.assertFalse(sp_restart.restartable(
+            "trial_opened", None,
+            ["https://admin.shopify.com/signup/40d59730-9174-46ec-9dff-5108d22f65e1/subscribe/checkout"],
+        )[0])
+        self.assertFalse(sp_restart.restartable("verified", None, [])[0])
+
+
 class StartRecoveryTests(unittest.TestCase):
     def test_proxy_start_failure_releases_one_finished_profile_and_retries(self):
         calls = []

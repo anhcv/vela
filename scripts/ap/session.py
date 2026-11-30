@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -24,18 +26,16 @@ from check_connections import CheckFailed, NoRedirect, gpm_base_url, load_config
 from shopify_signup import gpm_browser, gpm_request  # noqa: E402
 
 CACHE_MAX_AGE = 12 * 3600
+_CACHE_LOCK = threading.Lock()
 
 
 def start_profile(config_values, profile_id, attempts=3):
-    base = gpm_base_url(config_values)
-    opener = build_opener(ProxyHandler({}), NoRedirect())
-    for attempt in range(attempts):
-        try:
-            return gpm_request(opener, f"{base}/profiles/start/{profile_id}")
-        except CheckFailed:
-            if attempt == attempts - 1:
-                raise ApError("gpm_unavailable", "GPM did not start the assigned profile.")
-            time.sleep(4)
+    from shopify_signup import start_profile as start_with_recovery
+
+    try:
+        return start_with_recovery(config_values, profile_id, attempts=attempts)
+    except CheckFailed:
+        raise ApError("gpm_unavailable", "GPM did not start the assigned profile.") from None
 
 
 def gpm_profile(profile_id):
@@ -78,9 +78,23 @@ def _load_cache():
 
 def _save_cache(cache):
     config.SESSION_STORE.parent.mkdir(parents=True, exist_ok=True)
-    temporary = config.SESSION_STORE.with_suffix(".tmp")
-    temporary.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporary, config.SESSION_STORE)
+    for attempt in range(5):
+        try:
+            with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=config.SESSION_STORE.parent,
+                    prefix="collabs-sessions-", suffix=".tmp", delete=False) as stream:
+                json.dump(cache, stream, ensure_ascii=False)
+                temporary = Path(stream.name)
+            os.replace(temporary, config.SESSION_STORE)
+            return
+        except PermissionError:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            if attempt == 4:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def cached(identity_id, max_age=CACHE_MAX_AGE):
@@ -104,25 +118,26 @@ def cached(identity_id, max_age=CACHE_MAX_AGE):
 
 def remember(identity_id, client):
     """Persist the cookies a request refreshed, so the next run needs no browser."""
-    record = _load_cache().get(str(identity_id)) or {"profile_id": "", "user_agent": ""}
-    merged = {(cookie["name"], cookie.get("domain")): cookie
-              for cookie in record.get("cookies", []) if isinstance(cookie, dict)}
-    for cookie in client.session.cookies:
-        merged[(cookie.name, cookie.domain)] = {
-            "name": cookie.name,
-            "value": cookie.value,
-            "domain": cookie.domain,
-            "path": cookie.path,
-            "expires": cookie.expires,
-            "secure": bool(cookie.secure),
-            "httpOnly": bool((cookie._rest or {}).get("HttpOnly")),
-        }
-    record["cookies"] = list(merged.values())
-    record["saved_at"] = time.time()
-    cache = _load_cache()
-    cache[str(identity_id)] = record
-    _save_cache(cache)
-    return record
+    with _CACHE_LOCK:
+        record = _load_cache().get(str(identity_id)) or {"profile_id": "", "user_agent": ""}
+        merged = {(cookie["name"], cookie.get("domain")): cookie
+                  for cookie in record.get("cookies", []) if isinstance(cookie, dict)}
+        for cookie in client.session.cookies:
+            merged[(cookie.name, cookie.domain)] = {
+                "name": cookie.name,
+                "value": cookie.value,
+                "domain": cookie.domain,
+                "path": cookie.path,
+                "expires": cookie.expires,
+                "secure": bool(cookie.secure),
+                "httpOnly": bool((cookie._rest or {}).get("HttpOnly")),
+            }
+        record["cookies"] = list(merged.values())
+        record["saved_at"] = time.time()
+        cache = _load_cache()
+        cache[str(identity_id)] = record
+        _save_cache(cache)
+        return record
 
 
 def client_for(identity_id, profile_id, force=False):

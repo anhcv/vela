@@ -79,6 +79,8 @@ def release_one(db, limit=1):
 
 def stop_profile(base, profile_id):
     """GPM answers `success:false, message:OK` when the browser is already stopped."""
+    from profile_queue import note_stop
+
     opener = build_opener(ProxyHandler({}))
     with opener.open(f"{base}/profiles/stop/{profile_id}", timeout=60) as response:
         data = json.load(response)
@@ -86,7 +88,10 @@ def stop_profile(base, profile_id):
         raise CheckFailed("GPM did not confirm the profile stop.")
     # Only success=true actually frees a proxy session. An already-stopped
     # profile answers success=false/message=OK and must not count as a release.
-    return bool(data.get("success"))
+    if data.get("success"):
+        note_stop(profile_id)
+        return True
+    return False
 
 
 def main():

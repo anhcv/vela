@@ -158,8 +158,10 @@ def start_profile(config, profile_id, attempts=3):
     Starts are serialized: a burst of new hard sessions is what the proxy
     rejects, not the individual profile.
     """
+    from profile_queue import ensure_capacity, note_start
     from runtime_pool import profile_start_mutex
 
+    ensure_capacity()
     base = gpm_base_url(config)
     opener = build_opener(ProxyHandler({}), NoRedirect())
     mutex = profile_start_mutex()
@@ -167,7 +169,9 @@ def start_profile(config, profile_id, attempts=3):
     try:
         for attempt in range(attempts):
             try:
-                return gpm_request(opener, f"{base}/profiles/start/{profile_id}")
+                data = gpm_request(opener, f"{base}/profiles/start/{profile_id}")
+                note_start(profile_id)
+                return data
             except CheckFailed as error:
                 if "rejected the proxy" not in str(error) or attempt == attempts - 1:
                     raise

@@ -148,7 +148,9 @@ def ensure_profile(db, opener, base, proxy, identity_id=1):
 
 
 def open_signup(opener, base, profile_id):
-    data = gpm_request(opener, f"{base}/profiles/start/{profile_id}")
+    from shopify_signup import start_profile
+
+    data = start_profile(load_config(), profile_id)
     if not isinstance(data, dict) or data.get("profile_id") != profile_id:
         raise CheckFailed("GPM did not confirm the browser identity.")
     port = data.get("remote_debugging_port")

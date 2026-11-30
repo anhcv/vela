@@ -23,6 +23,17 @@ Kiểm tra lại trước khi thao tác từ thư mục gốc bằng `python scr
 - Theo dõi riêng xác thực email Shopify, kết nối IG và hồ sơ merchant. Chỉ đánh dấu hoàn tất mốc có bằng chứng tương ứng.
 - Việc lặp lại chạy bằng tool Python, không dùng agent thay cho runtime. Agent chỉ điều phối, đọc incident và sửa tool khi giao diện đổi.
 
+
+## Cách làm việc chung (áp dụng mọi phiên)
+
+- **Chia nhỏ theo công cụ, ghép thành chuỗi.** Mỗi bước có CLI, checkpoint, incident và chạy lại được: `sp_*` (Shopify/Collabs), `ig_*` (Instagram), `ap_*` (apply brand). Orchestrator chỉ quyết định thứ tự và đọc exit code; không nhúng logic màn hình vào orchestrator. Dùng `scripts/chain_run.py` cho chuỗi 3 giai đoạn.
+- **AI không nằm trong vòng lặp thành công.** Việc lặp chạy Python. AI chỉ dùng khi soạn câu trả lời brand free-text hoặc đọc incident/ảnh khi runner trả exit 2.
+- **Commit theo nhóm hành vi.** Mỗi thay đổi có test offline, chạy 1–2 ID rồi mới chạy dải; commit message nêu hành vi, không gộp file của phiên song song nếu chưa đối chiếu.
+- **Giới hạn proxy/GPM là một phần thiết kế.** Chỉ mở tối đa ~8–10 profile đồng thời; trước khi start profile mới, dùng `profile_queue.ensure_capacity` + `sp_release.release_one` để trả browser của ID đã xong. Không reset profile, không tạo profile mới chỉ để retry.
+- **Kiểm tra checkpoint trước khi tin trạng thái.** `sp_status`, `ig_status`, `ap_status` đọc SQLite; màn hình live mới là bằng chứng cuối. Khi ≥3 ID cùng reason ở cùng bước, dừng dải và sửa tool.
+- **Bí mật chỉ ở `.local`.** Không in/commit mật khẩu, token, cookie, OTP, URL xác minh, proxy string. Log/ảnh chỉ chứa ID, handle, sha256, host/path đã lọc.
+- **Ghi lại lỗi đã gặp** vào `docs/experiments/` hoặc handoff với reason, evidence, cách xử lý; cập nhật runbook khi thêm mã lỗi/bậc phục hồi.
+
 ## Cập nhật khi bàn giao
 
 - Ghi mốc xác nhận và việc còn chờ vào [trạng thái hiện tại](docs/status.md). Cập nhật [checklist](docs/vela-checklist.md) khi có đủ bằng chứng nghiệm thu.
