@@ -18,6 +18,10 @@ Bắt đầu ở [AGENTS.md](../AGENTS.md), xem [trạng thái](status.md), rồ
 | [instagram-automation.md](instagram-automation.md) | Thiết kế, trạng thái và bài học của luồng mua token → nhập cookie → nối Instagram cho Collabs | Đổi luồng Instagram, định dạng token hoặc cách xử lý lỗi |
 | [automation-runtime.md](automation-runtime.md) | Tách tool, runner không dùng model, exit code, log, incident và phân công AI | Đổi cách chạy lặp lại, thêm bước hoặc xử lý sự cố |
 | [shopify-runtime.md](shopify-runtime.md) | Runtime Shopify/Collabs: bảng bước, tool, exit code, incident và các khối sự cố cần xây | Đổi luồng identity → Shopify → email → Collabs hoặc thêm bước |
+| [brand-apply.md](brand-apply.md) | Runtime apply brand: dữ liệu catalog, policy Google Ads, quota, tool, dashboard, so với bản đồ | Đổi luồng survey/draft/submit/sync hoặc thêm tool |
+| [collabs-api.md](collabs-api.md) | API creator của Collabs: xác thực CSRF, endpoint, 70 operation name, field tối thiểu, giới hạn | Đổi API, thêm operation hoặc cập nhật inventory |
+| [apply-style.md](apply-style.md) | Bộ luật viết câu trả lời application, cấm cụm AI, rule boilerplate, ví dụ | Đổi giọng văn, model hoặc tiêu chí duyệt đáp án |
+| [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md) | Báo cáo tổng hợp ba luồng, số đo, so với bản đồ và việc tiếp theo | Có mốc tổng kết mới |
 
 Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó ảnh hưởng cách mở phiên thì cập nhật phần chỉ dẫn ngắn trong `AGENTS.md`. Khi chạy ra kết quả, cập nhật `status.md` và tick checklist nếu đã đủ bằng chứng.
 
@@ -29,7 +33,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | Nối Instagram cho `0001` | [Handoff Instagram](../handoffs/2026-11-29-instagram.md) | [Trạng thái](status.md) |
 | Nối Instagram tự động cho `0002`–`0005` | [Runtime](automation-runtime.md) | [Runbook](operations.md#instagram-tự-động-giai-đoạn-1), [trạng thái](status.md) |
 | Lỗi GPM, Gmail hoặc proxy | [Runbook](operations.md#giai-đoạn-1-trên-windows) | [Handoff API và pilot](../handoffs/2026-11-29-api-setup-and-five-profiles.md), [lịch sử sự cố GPM](../handoffs/2026-11-28-gpm-profile-startup.md) |
-| Làm form brand, ghi link hoặc đối soát Ads | [Runbook từ workbook đến partnership](operations.md#từ-workbook-đến-partnership-đầu-tiên) | [Checklist](vela-checklist.md), [sơ đồ hệ thống](vela-system-map.md) |
+| Làm form brand, ghi link hoặc đối soát Ads | [Runtime apply brand](brand-apply.md) và [API Collabs](collabs-api.md) | [Bộ luật viết](apply-style.md), [checklist](vela-checklist.md), [sơ đồ hệ thống](vela-system-map.md) |
 | Tra tài liệu mentor hoặc lịch sử pilot | [Phân tích Collabs Agent](collabs-agent-reference.md) | [CLI mentor](../resources/collabs_agent_tool.md), [lưu trữ](archive/) |
 
 ## Thư mục và đầu vào
@@ -62,7 +66,15 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | [corrected_identity_list.py](../scripts/corrected_identity_list.py) | Đọc CSV identity đã xác thực và kiểm tra ID, email và các trường Collabs |
 | [troubleshoot_signup.py](../scripts/troubleshoot_signup.py) | Kiểm tra chẩn đoán dành cho luồng signup |
 | [rehearse_profile_pilot.py](../scripts/rehearse_profile_pilot.py) | Diễn tập cấp identity và checkpoint bằng dữ liệu giả |
-| [import_brand_workbook.py](../scripts/import_brand_workbook.py) | Chuẩn hóa workbook brand thành CSV để nhập catalog |
+| [import_brand_workbook.py](../scripts/import_brand_workbook.py) | Chuẩn hóa workbook brand thành CSV đầy đủ (`--full`) hoặc CSV 3 cột để nhập catalog |
+| [ap_session.py](../scripts/ap_session.py), [ap_api.py](../scripts/ap_api.py) | Kiểm phiên Collabs và chẩn đoán API/form của một tài khoản |
+| [ap_keepalive.py](../scripts/ap_keepalive.py) | Ping giữ phiên 24h cho các account đã có cookie; chạy định kỳ bằng Task Scheduler |
+| [ap_survey.py](../scripts/ap_survey.py) | Đọc câu hỏi form, mô tả brand và lưu survey cache |
+| [ap_draft.py](../scripts/ap_draft.py) | Soạn/cache câu trả lời theo rule + model |
+| [ap_apply.py](../scripts/ap_apply.py), [ap_sync.py](../scripts/ap_sync.py) | Nộp một application và đồng bộ duyệt/link vào bảng `partnerships` |
+| [ap_recycle.py](../scripts/ap_recycle.py) | Mở lại brand declined sau cooldown để account khác nộp vòng sau |
+| [ap_run.py](../scripts/ap_run.py), [ap_status.py](../scripts/ap_status.py) | Chạy cả dải (song song theo account) và đọc trạng thái không mở browser |
+| [ap_dashboard.py](../scripts/ap_dashboard.py) | Sinh dashboard HTML/JSON từ SQLite; `--serve` cho bản live tự làm mới |
 | [draft_application.py](../scripts/draft_application.py) | Soạn nháp form offline hoặc qua adapter model từ dữ kiện đã xác minh |
 | [ads_review.py](../scripts/ads_review.py) | Đối soát chi phí Ads và hoa hồng từ CSV chuẩn |
 | [telegram_console.py](../scripts/telegram_console.py) | Lệnh Telegram cố định và tổng hợp theo lịch tùy chọn |

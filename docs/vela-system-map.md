@@ -35,8 +35,8 @@ Với creator mới, lời mời hoặc form của merchant có thể là chính
 | --- | --- |
 | Lứa `0001`–`0005` | Checkpoint cập nhật ở [trạng thái Vela](status.md). |
 | Gmail và Shopify email | Gmail bắt thư thật cho `0001` và cả lô `0006`–`0010`. `0006`–`0010` đã `verified`; `0001`–`0005` vẫn chờ bằng chứng. |
-| Lõi nghiệp vụ | SQLite schema 2, **18.992 brand trong catalog**, **0 creator**, **0 hồ sơ merchant**. Dry run trên workbook cho đúng 18.992 URL duy nhất. Tên và tình trạng của từng brand cần kiểm tra khi chọn offer. |
-| Kiểm thử | **69/69 test local đạt**. Diễn tập cô lập đi qua 1 → 2 → 5 lượt tới `waiting_social`, bổ sung lô 1.000 identity, 29 test Instagram và 12 test Shopify/Collabs. |
+| Lõi nghiệp vụ | SQLite schema 6, **18.992 brand** (đủ GID, store, category, policy, survey), **16.284 brand trong pool apply**, **15 creator**, **1 application PENDING**, **1 partnership**. Dry run trên workbook cho đúng 18.992 URL duy nhất. |
+| Kiểm thử | **102/102 test local đạt**, gồm test mới cho policy, catalog, draft, quota, brand slot, recycle, partnership, keepalive và API client. |
 
 Bằng chứng live là từ lượt đã ghi trong handoff. Phiên này kiểm tra mã, checkpoint, workbook và test local. Hai file SQLite hiện giữ hai nhóm dữ liệu riêng. `vela-identities.sqlite3` giữ identity, GPM và onboarding. `vela.sqlite3` giữ catalog, creator, application, link và sổ cái. Chưa có cầu nối vận hành từ `identity_id` sang `creator_id` trong luồng hiện hành.
 
@@ -72,6 +72,27 @@ Từ 30/11/2026, luồng identity → Shopify trial → xác thực email → Co
 
 Chi tiết bảng bước, exit code, incident và danh sách khối sự cố cần xây ở [shopify-runtime.md](shopify-runtime.md).
 
+## Runtime tự động apply brand
+
+Từ 30/11/2026, nhánh chọn brand → đọc form → soạn đáp án → nộp → duyệt → link được gói thành `scripts/ap/` + 8 tool nhỏ. Toàn bộ giao tiếp Collabs đi qua API creator (cookie của profile GPM), không mở browser cho từng brand. AI chỉ soạn câu trả lời free text; rule layer xử lý câu hỏi boilerplate.
+
+| Bước | Tool | AI cần? |
+|---|---|---|
+| Đồng bộ creator và persona | `vela sync-creators` (hoặc `ap_run` tự gọi) | Không |
+| Nhập catalog + policy | `import_brand_workbook.py --full`, `vela enrich-catalog`, `vela policy-scan` | Không |
+| Giữ phiên | `ap_keepalive.py --due` | Không |
+| Kiểm phiên / quota | `ap_session.py`, `ap_api.py` | Không |
+| Đọc form brand | `ap_survey.py` | Không |
+| Soạn đáp án | `ap_draft.py` | **Có**, chỉ free text; rule trước |
+| Nộp một application | `ap_apply.py --commit` + brand claim | Không (dùng đáp án cache) |
+| Đồng bộ duyệt + link | `ap_sync.py` (bảng `partnerships`) | Không |
+| Xuất link cho Ads | `vela links` | Không |
+| Chạy cả dải | `ap_run.py --commit --workers N` | Không (AI nằm trong bước draft) |
+| Báo cáo | `ap_dashboard.py` (tĩnh hoặc `--serve` live) | Không |
+| Xử lý sự cố | Agent đọc incident + evidence JSON | **Có** |
+
+Ràng buộc chính: Collabs giới hạn **10 application/tuần/tài khoản**, nên runner xếp hạng brand theo persona và dừng theo quota, không cố phủ hết catalog. Một brand chỉ được **một account** nộp (`brands.applied_creator`); account khác bỏ qua cho tới khi danh sách cạn. Kế hoạch 50 account mới/ngày hướng tới ~500 application/ngày; runner chạy song song theo account với gap ngẫu nhiên và trần toàn cục. Thiết kế, số đo catalog, policy và lệnh chạy ở [brand-apply.md](brand-apply.md); danh mục API ở [collabs-api.md](collabs-api.md).
+
 ## Hiện trạng và phân công AI (30/11/2026)
 
 | Giai đoạn | Bước chính | Tool hiện có | Tự động | AI cần? |
@@ -81,13 +102,15 @@ Chi tiết bảng bước, exit code, incident và danh sách khối sự cố c
 | Email | Tìm thư xác thực, mở link | `sp_email.py` + Gmail API | Có | Không |
 | Collabs | Onboarding hồ sơ creator | `sp_collabs.py` + `collabs_onboarding.py` | Có | Không |
 | Instagram | Mua token → nhập cookie → professional → OAuth → guidelines | `scripts/ig_*` + `ig_run.py` | Có | Chỉ khi incident |
-| Brand | Chọn brand/offer, nhập câu hỏi form | `vela brands`, `draft_application.py` | Chưa | Có (soạn nháp) |
-| Merchant | Nộp hồ sơ, theo dõi duyệt và link | `vela application`, UI chính thức | Thủ công | Hỗ trợ |
+| Brand | Lọc policy, chọn brand/offer, đọc câu hỏi form | `vela policy-scan`, `ap_survey.py`, `ap_status.py` | Có | Không |
+| Soạn đáp án | Rule boilerplate + model cho free text | `ap_draft.py` + `apply-style.md` | Có | Có, chỉ free text |
+| Merchant | Nộp hồ sơ, theo dõi duyệt và link | `ap_apply.py`, `ap_sync.py`, UI chính thức | Có | Không |
+| Báo cáo apply | Thống kê tài khoản, đã gửi, đã duyệt, link | `ap_dashboard.py` | Có | Không |
 | Ads | Campaign, số liệu, đối soát | `ads_review.py` | Một phần | Không |
 | Sổ cái | Commission, refund, payout, báo cáo | `vela ledger`, `report`, `cohorts` | Có | Không |
 | Vận hành | Telegram, backup, chạy thường trú | `telegram_console.py` | Một phần | Không |
 
-**Ranh giới AI:** các bước lặp lại (identity, Shopify, email, Collabs, Instagram, sổ cái, đối soát) chạy bằng Python qua hai runner `sp_run`/`ig_run`. AI chỉ dùng để soạn nháp form, đọc incident giao diện và phân tích dữ liệu chưa chuẩn hóa. Người xử lý OTP/MFA, duyệt chi tiền, nộp hồ sơ khi chưa được cấp quyền.
+**Ranh giới AI:** các bước lặp lại (identity, Shopify, email, Collabs, Instagram, survey, submit, sync, sổ cái, đối soát) chạy bằng Python qua ba runner `sp_run`/`ig_run`/`ap_run`. AI chỉ dùng để soạn đáp án free text, đọc incident giao diện/API và phân tích dữ liệu chưa chuẩn hóa. Người xử lý OTP/MFA, duyệt chi tiền, và mọi câu hỏi application cần dữ kiện chưa có (số liệu audience, cam kết pháp lý).
 
 Chi tiết bảng bước Instagram, exit code và incident ở [automation-runtime.md](automation-runtime.md).
 
@@ -165,18 +188,20 @@ Hermes hỗ trợ cấu hình effort theo model. DeepSeek API chấp nhận `non
 
 | Điểm trong bản đồ | Hiện trạng 30/11/2026 | Khoảng trống |
 |---|---|---|
-| Điều phối và hàng đợi | `ig_run.py` và `sp_run.py` điều phối một dải, có log/incident/exit code | Chưa có hàng đợi chung cho identity, brand và Ads |
+| Điều phối và hàng đợi | `sp_run.py`, `ig_run.py` và `ap_run.py` điều phối một dải, có log/incident/exit code | Chưa có hàng đợi chung xuyên onboarding → apply → Ads |
 | Nhánh "cần chủ tài khoản?" | Instagram đã tự động bằng token mua sẵn; người chỉ vào khi IG challenge/OTP | Chưa có cảnh báo Telegram khi incident |
-| Đơn vị creator–brand | Thiết kế đúng, dữ liệu thật chưa có | Chưa nối `identity_id` với `creator_id` |
-| Hồ sơ merchant | Có CLI ghi trạng thái, chưa có form thật | Cần một offer và form thật để nghiệm thu |
+| Đơn vị creator–brand | `creators.identity_id` nối hai DB; `applications` khóa creator–brand; `brands.applied_creator` giữ slot một account/brand; `partnerships` lưu link/terms | Chưa chạy một partnership thật tới payout |
+| Hồ sơ merchant | Pilot thật: `0002` × Ambered Ember thành công, partnership `10552292` PENDING; profile creator được điền Blake Adams | Chờ merchant duyệt; cần thêm brand để đo tỷ lệ duyệt |
+| Link affiliate | `ap_sync` lưu `partnerships.affiliate_link/code` + commission rules; `vela links` xuất cho Ads | Chưa có partnership approved để lấy link thật |
+| Phiên Collabs | `ap_keepalive` ping 6h, cookie trượt 24h, cache chỉ mở browser khi chết | Chưa đặt Task Scheduler; cần đo tỷ lệ phiên chết khi mở rộng |
 | Ads và đối soát | Có đối soát CSV, chưa nối MCC | Chờ quyền chỉ đọc MCC |
-| Báo cáo và cảnh báo | Có CLI report và incident file | Chưa có kênh cảnh báo tự động |
-| Chạy thường trú | Có Telegram console local | Chưa cấu hình live và Task Scheduler |
+| Báo cáo và cảnh báo | Dashboard HTML/JSON + live `--serve` + incident file | Chưa có kênh cảnh báo tự động |
+| Chạy thường trú | Có Telegram console local; `ap_run --all --workers` đã chạy song song | Chưa cấu hình lịch live và Task Scheduler |
 
 ## Thứ tự ghép chuỗi
 
-1. **Nối hai nhóm dữ liệu.** Thêm mapping creator–identity và đầu ra JSON cho các lệnh đọc trạng thái. Nhánh IG đã nghiệm thu cho `0001`–`0005`; email Shopify đã xác thực cho `0006`–`0010`, còn `0001`–`0005` chờ bằng chứng.
-2. **Đi hết một hồ sơ thật.** Chọn một brand, nhập form đã ẩn danh, kiểm tra nháp, ghi nộp, ghi kết quả và kiểm link. Dùng đúng một cặp creator–brand để đo thời gian và số điểm cần người xử lý.
+1. **Nối hai nhóm dữ liệu.** Đã thêm `creators.identity_id` và đồng bộ 15 tài khoản; `ap_status`/`dashboard` đọc chung một DB. Nhánh IG đã nghiệm thu cho `0001`–`0005`; email Shopify đã xác thực cho `0006`–`0010`, còn `0001`–`0005` chờ bằng chứng.
+2. **Đi hết một hồ sơ thật.** Catalog, policy, survey và draft đã có; còn một lần `ap_apply --commit` + `ap_sync` để đo thời gian, tỷ lệ lỗi và lấy link. Dùng đúng một cặp creator–brand trước khi mở lứa.
 3. **Nối dữ liệu hiệu quả.** Nhập một export Ads và một bộ commission/hoàn/payout cùng kỳ. Sau khi đối soát đúng bằng file, gắn nguồn Ads chỉ đọc và cân nhắc thao tác ghi campaign với duyệt ngân sách.
 4. **Thử chạy liên tục.** Bật bộ điều phối và lệnh Telegram cố định. Nghiệm thu dừng, khởi động lại, chờ rồi tiếp tục, và gửi cùng sự kiện hai lần. Dùng Hermes cho câu lệnh tự nhiên khi luồng gọi script trực tiếp đã ổn định.
 

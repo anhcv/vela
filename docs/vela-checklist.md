@@ -82,14 +82,25 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 
 ## Giai đoạn 2 · Brand, hồ sơ và affiliate link
 
-- [ ] Dùng catalog đã nhập, kiểm tra chương trình còn hoạt động và phù hợp với creator, thị trường và kênh. Lưu điều kiện và nguồn xác minh; mỗi application giữ tham chiếu identity và GPM profile tương ứng với account dùng để nộp.
-- [ ] **Cần xây:** phân công brand theo quy tắc Anh duyệt; xác nhận có cần một brand chỉ được phân công cho một creator toàn hệ thống hay không. CLI hiện chống trùng theo cặp creator–brand, chưa thực hiện quy tắc toàn hệ thống.
-- [ ] Người vận hành lấy câu hỏi form qua kênh được phép và chọn dữ kiện creator có bằng chứng; loại bỏ dữ kiện nhạy cảm không cần gửi model.
-- [ ] Dùng bản offline hoặc cấu hình API để soạn draft; kiểm tra nội dung với nguồn, sửa hoặc bổ sung khi thiếu bằng chứng. Chạy thử DeepSeek và Gemini trên cùng tập form đã ẩn danh trước khi chọn mặc định.
-- [ ] Người có quyền duyệt và nộp qua giao diện chính thức; ghi trạng thái và thời điểm thật vào Vela. Nếu kết quả submit chưa rõ, đối soát trước khi nộp lại.
-- [ ] Theo dõi kết quả bằng cách được phép, ghi pending/declined/approved riêng; khi có link thì nhập và kiểm tra đúng creator–brand. Được duyệt chưa đồng nghĩa đã có link hoặc được phép chạy Ads.
+- [x] Dùng catalog đã nhập, bổ sung GID/store/category và lọc policy Google Ads: 18.990/18.992 brand có category; 177 prohibited, 2.529 restricted, 2 unknown. **Pool apply = allowed = 16.284**; restricted bị loại khỏi pool. Chi tiết số đo ở [brand-apply.md](brand-apply.md#4-catalog-kiểm-tra-file-gốc-và-bản-nhập).
+- [x] **Đã xây quy tắc phân công:** một brand chỉ bị loại khỏi pool khi **đã có tài khoản được duyệt** (`brands.approved_creator`); mỗi cặp creator–brand chỉ nộp một lần; quota 7 ngày chặn theo API + local. Xem `applystore.candidate_rows`.
+- [x] Câu hỏi form lấy qua API creator (`ApplicationQuery`), lưu `brands.survey_json`; chỉ gửi model phần free text, không gửi email/handle.
+- [x] Soạn đáp án: rule layer cho câu boilerplate, `deepseek-chat` (thinking tắt) cho câu còn lại, cache theo `(brand, persona)`, kiểm tra dash/cụm AI/option/số liệu trước khi lưu. Chưa nghiệm thu chất lượng vì `.env` chưa có khoá.
+- [x] Nộp qua đúng phiên API của tài khoản (`ap_apply --commit`); trước khi nộp đọc lại `applicationSent` để tránh nộp trùng; ghi `applications.submitted_at`, partnership id và evidence JSON.
+- [x] Đồng bộ kết quả bằng `ap_sync`: PENDING/APPROVED/REJECTED/SKIPPED, `affiliateLink`, `brands.approved_creator`.
+- [ ] **Nghiệm thu thật:** một lần `ap_apply --commit` + `ap_sync` cho `0002` × 1 brand; xác nhận partnership PENDING, sau đó một brand APPROVED và link. Chưa chạy trong phiên 30/11.
 
 **Nghiệm thu:** xem lại được một hồ sơ với câu hỏi, nguồn dữ kiện, draft, trạng thái có bằng chứng, điều kiện và link nếu đã nhận. Phần duyệt và cấp link phụ thuộc merchant.
+
+### Nghiệm thu apply runtime (30/11/2026)
+
+- [x] API live cho `0002`: `UserDataQuery` trả `submittedApplications=0`, `limit=10`, `discoveryWaitlistStatus=REJECTED`; `ApplicationQuery` trả form thật cho 5 brand; `PartnershipsQuery` trả 0.
+- [x] Session tái sử dụng cookie từ GPM profile qua HTTP, không mở browser cho từng brand; cache `.local/collabs-sessions.json`.
+- [x] Dashboard sinh từ SQLite: 8 thẻ, 15 tài khoản, danh sách brand theo từng chỉ số, bảng cohort tuần; `--serve` cho bản live.
+- [x] Chạy `ap_draft` với DeepSeek thật: 3 câu free text cho Ambered Ember, 0 `needs_human`, không có dash/cụm AI/số bịa.
+- [x] **Pilot submit:** `ap_apply --commit` cho `0002` × Ambered Ember thành công, partnership `10552292`; `ap_sync` xác nhận PENDING và quota 1/10. Ảnh `/collabs/pending` đã lưu.
+- [ ] Chạy `ap_run --commit` cho một dải và đo thời gian/chi phí mỗi application.
+- [ ] Xác nhận quy tắc reset của giới hạn 10 application/tuần (lịch hay rolling) bằng hai tuần quan sát.
 
 ## Giai đoạn 3 · Google Ads và đối soát
 
@@ -128,5 +139,6 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 2. Ai sẽ xử lý thư xác minh và khôi phục tại mailbox catch-all chung?
 3. Chọn Instagram cho bước kết nối riêng: đã dùng tài khoản mua qua clonefbig cho `0002`–`0005`, `0001` làm tay; xem [trạng thái](status.md). Còn mở: quyền sử dụng tài khoản khi mở rộng lô.
 4. Gói Evomi, endpoint, protocol, khu vực proxy và phiên bản/API GPM chính xác là gì? Chọn cách xử lý khi hard session đổi hoặc mất IP.
-5. Khi tới bước nộp hồ sơ brand, chọn merchant và xác nhận loại đường vào của hồ sơ đó.
-6. Sau demo, có áp dụng quy tắc mỗi brand chỉ gắn một creator toàn hệ thống không? Ngân sách ngày, mức lỗ dừng và quyền chạy paid search của offer đầu tiên là gì?
+5. Apply brand đi qua link application của brand (không qua Discover) vì creator signup đang đóng. Có đồng ý giữ ranh giới: chỉ dùng tài khoản của mình, tuần tự, tôn trọng 10 application/tuần/tài khoản, không dùng API để vượt waitlist không?
+6. Sau demo, quy tắc “brand đã có một tài khoản được duyệt thì mọi tài khoản khác bỏ qua” đã được cài. Có giữ quy tắc này cho toàn hệ thống, hay cho phép nhiều creator cùng brand để so sánh hiệu quả? Ngân sách ngày, mức lỗ dừng và quyền chạy paid search của offer đầu tiên vẫn chưa chốt.
+7. Khoá model nào dùng cho bước draft: DeepSeek `deepseek-chat` (đã dùng cho pilot), Gemini `gemini-2.5-flash-lite`, hay chạy rule-only? `DEEPSEEK_API_KEY` đã có; Gemini vẫn trống.

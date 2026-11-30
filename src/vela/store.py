@@ -1,7 +1,7 @@
 import csv
 import hashlib
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -35,6 +35,134 @@ TRANSITIONS = {
 }
 MEDIA = ("unknown", "allowed", "forbidden")
 KINDS = ("commission", "refund", "ad_cost", "payout")
+SCHEMA_VERSION = 6
+
+# v3 keeps the operational apply pipeline in the same business database so the
+# dashboard can join catalog, creator, application and link without a bridge.
+MIGRATION_V3 = (
+    "ALTER TABLE brands ADD COLUMN agency_gid TEXT",
+    "ALTER TABLE brands ADD COLUMN agency_id INTEGER",
+    "ALTER TABLE brands ADD COLUMN store_id TEXT",
+    "ALTER TABLE brands ADD COLUMN shopify_store_id TEXT",
+    "ALTER TABLE brands ADD COLUMN category_filter TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE brands ADD COLUMN product_category TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE brands ADD COLUMN categories_all TEXT NOT NULL DEFAULT '[]'",
+    "ALTER TABLE brands ADD COLUMN name_status TEXT NOT NULL DEFAULT 'unknown'",
+    "ALTER TABLE brands ADD COLUMN source_rows INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE brands ADD COLUMN name_conflict INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE brands ADD COLUMN gid_conflict INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE brands ADD COLUMN policy_status TEXT NOT NULL DEFAULT 'unknown'",
+    "ALTER TABLE brands ADD COLUMN policy_reason TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE brands ADD COLUMN policy_checked_at TEXT",
+    "ALTER TABLE brands ADD COLUMN survey_state TEXT NOT NULL DEFAULT 'none'",
+    "ALTER TABLE brands ADD COLUMN survey_questions INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE brands ADD COLUMN survey_json TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE brands ADD COLUMN survey_at TEXT",
+    "ALTER TABLE brands ADD COLUMN survey_by TEXT",
+    "ALTER TABLE brands ADD COLUMN approved_creator TEXT",
+    "ALTER TABLE brands ADD COLUMN approved_at TEXT",
+    "ALTER TABLE creators ADD COLUMN identity_id INTEGER",
+    "ALTER TABLE creators ADD COLUMN alias TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN handle TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN profile_id TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN persona_key TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN given_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN family_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN birthday TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN country TEXT NOT NULL DEFAULT 'US'",
+    "ALTER TABLE creators ADD COLUMN content_categories TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN product_types TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE creators ADD COLUMN ig_stage TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE applications ADD COLUMN submitted_at TEXT",
+    "ALTER TABLE applications ADD COLUMN updated_at TEXT",
+    "ALTER TABLE applications ADD COLUMN origin TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE applications ADD COLUMN partnership_id TEXT",
+    "ALTER TABLE applications ADD COLUMN evidence_ref TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE applications ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE applications ADD COLUMN provider_status TEXT NOT NULL DEFAULT ''",
+    """CREATE TABLE apply_answers (
+        brand_id TEXT NOT NULL REFERENCES brands, persona_key TEXT NOT NULL,
+        answers_json TEXT NOT NULL, model TEXT NOT NULL DEFAULT '',
+        prompt_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        PRIMARY KEY(brand_id, persona_key))""",
+    """CREATE TABLE apply_attempts (
+        id INTEGER PRIMARY KEY, identity_id INTEGER NOT NULL, brand_id TEXT,
+        action TEXT NOT NULL, outcome TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL DEFAULT 0,
+        at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))""",
+    """CREATE TABLE apply_quota (
+        identity_id INTEGER PRIMARY KEY, limit_value INTEGER, used_value INTEGER,
+        window_note TEXT NOT NULL DEFAULT '', checked_at TEXT)""",
+    "CREATE INDEX brands_policy ON brands(policy_status, survey_state)",
+    "CREATE INDEX applications_state ON applications(state)",
+    "CREATE INDEX applications_submitted ON applications(submitted_at)",
+    "CREATE INDEX apply_attempts_identity ON apply_attempts(identity_id, at)",
+)
+
+# v4 separates one brand's scarce application slot from per-account answers and
+# stores the partnership record (link, code, terms) that the Ads module needs.
+MIGRATION_V4 = (
+    "ALTER TABLE brands ADD COLUMN applied_creator TEXT",
+    "ALTER TABLE brands ADD COLUMN applied_at TEXT",
+    "ALTER TABLE brands ADD COLUMN claim_creator TEXT",
+    "ALTER TABLE brands ADD COLUMN claim_at TEXT",
+    """CREATE TABLE partnerships (
+        id TEXT PRIMARY KEY, creator_id TEXT NOT NULL REFERENCES creators,
+        brand_id TEXT REFERENCES brands, status TEXT NOT NULL DEFAULT '',
+        partnership_state TEXT NOT NULL DEFAULT '', applied_on TEXT,
+        affiliate_code TEXT NOT NULL DEFAULT '', affiliate_link TEXT NOT NULL DEFAULT '',
+        commission_rules TEXT NOT NULL DEFAULT '[]', discount_rules TEXT NOT NULL DEFAULT '[]',
+        currency TEXT NOT NULL DEFAULT '', holding_period INTEGER,
+        raw_json TEXT NOT NULL DEFAULT '',
+        synced_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))""",
+    """CREATE TABLE session_keepalive (
+        identity_id INTEGER PRIMARY KEY, last_ok_at TEXT, last_checked_at TEXT,
+        next_due_at TEXT, last_error TEXT NOT NULL DEFAULT '',
+        refreshes INTEGER NOT NULL DEFAULT 0)""",
+    "CREATE INDEX brands_applied ON brands(applied_creator)",
+    "CREATE INDEX brands_claim ON brands(claim_creator, claim_at)",
+    "CREATE INDEX partnerships_link ON partnerships(affiliate_link)",
+    "CREATE INDEX partnerships_brand ON partnerships(brand_id)",
+    # Backfill the brand-level slot from applications that already exist.
+    """UPDATE brands SET applied_creator=(
+           SELECT a.creator_id FROM applications a
+           WHERE a.brand_id=brands.id AND a.state IN ('submitted','approved','declined')
+           ORDER BY a.submitted_at LIMIT 1)
+       WHERE applied_creator IS NULL""",
+    """UPDATE brands SET applied_at=(
+           SELECT min(a.submitted_at) FROM applications a
+           WHERE a.brand_id=brands.id AND a.state IN ('submitted','approved','declined'))
+       WHERE applied_at IS NULL""",
+    """UPDATE brands SET approved_creator=(
+           SELECT a.creator_id FROM applications a
+           WHERE a.brand_id=brands.id AND a.state='approved' LIMIT 1)
+       WHERE approved_creator IS NULL""",
+)
+
+# v5 adds week cohorts and the recycle trail. Quota drops out of the rolling
+# window after seven days, but the brand slot stays until an explicit recycle.
+MIGRATION_V5 = (
+    "ALTER TABLE applications ADD COLUMN cohort_week TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE brands ADD COLUMN recycle_count INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE brands ADD COLUMN recycled_at TEXT",
+    """CREATE TABLE brand_recycles (
+        id INTEGER PRIMARY KEY, brand_id TEXT NOT NULL, previous_creator TEXT,
+        reason TEXT NOT NULL DEFAULT '', cohort_week TEXT NOT NULL DEFAULT '',
+        recycled_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))""",
+    "CREATE INDEX brand_recycles_brand ON brand_recycles(brand_id, id)",
+    """UPDATE applications SET cohort_week=strftime('%Y-W%W', submitted_at)
+       WHERE cohort_week='' AND submitted_at IS NOT NULL""",
+)
+
+# v6 records why a brand's application link/state is unusable. States
+# dead/invalid/closed/mismatch are terminal for automated apply and are skipped
+# until a person explicitly resets them.
+MIGRATION_V6 = (
+    "ALTER TABLE brands ADD COLUMN survey_reason TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE brands ADD COLUMN survey_attempts INTEGER NOT NULL DEFAULT 0",
+    "CREATE INDEX brands_survey_state ON brands(survey_state)",
+)
 
 
 def connect(path, init=False):
@@ -63,8 +191,24 @@ def connect(path, init=False):
                         FOREIGN KEY(creator_id,brand_id) REFERENCES applications(creator_id,brand_id))""")
                     db.execute("CREATE INDEX history_pair ON application_history(creator_id,brand_id,id)")
                     db.execute("PRAGMA user_version=2")
-        if db.execute("PRAGMA user_version").fetchone()[0] != 2:
-            raise ValueError("Run init to upgrade a Vela v1 database, or check for a newer client.")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+                    for statement in MIGRATION_V3:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version=3")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 3:
+                    for statement in MIGRATION_V4:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version=4")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 4:
+                    for statement in MIGRATION_V5:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version=5")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 5:
+                    for statement in MIGRATION_V6:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version=6")
+        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+            raise ValueError("Run init to upgrade a Vela database, or check for a newer client.")
     except Exception:
         db.close()
         raise
@@ -125,7 +269,7 @@ def register(db, creator, consent):
     current = db.execute("SELECT consent_ref FROM creators WHERE id=?", (creator,)).fetchone()
     if current and current[0] != consent:
         raise ValueError("Creator already registered with a different consent reference.")
-    db.execute("INSERT OR IGNORE INTO creators VALUES(?,?)", (creator, consent))
+    db.execute("INSERT OR IGNORE INTO creators(id,consent_ref) VALUES(?,?)", (creator, consent))
     return {"creator": creator, "inserted": current is None}
 
 
@@ -136,7 +280,8 @@ def require_pair(db, creator, brand):
         raise ValueError("Unknown brand ID.")
 
 
-def application(db, creator, brand, state, link):
+def application(db, creator, brand, state, link, *, origin="", partnership_id=None,
+                evidence_ref="", provider_status="", submitted_at=None):
     require_pair(db, creator, brand)
     current = db.execute("SELECT state, link FROM applications WHERE creator_id=? AND brand_id=?",
                          (creator, brand)).fetchone()
@@ -146,9 +291,34 @@ def application(db, creator, brand, state, link):
     if link and state != "approved":
         raise ValueError("Only approved applications accept an affiliate link.")
     current_link = url(link) if link else current["link"] if current else ""
-    db.execute("""INSERT INTO applications VALUES(?,?,?,?)
-                  ON CONFLICT(creator_id,brand_id) DO UPDATE SET state=excluded.state, link=excluded.link""",
-               (creator, brand, state, current_link))
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.strftime("%Y-%m-%dT%H:%M:%S") + f".{now_dt.microsecond // 1000:03d}Z"
+    cohort = now_dt.strftime("%Y-W%W")
+    if state == "submitted":
+        submitted_at = submitted_at or now
+    db.execute("""INSERT INTO applications
+                  (creator_id,brand_id,state,link,submitted_at,updated_at,origin,partnership_id,
+                   evidence_ref,provider_status,cohort_week)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                  ON CONFLICT(creator_id,brand_id) DO UPDATE SET
+                    state=excluded.state, link=excluded.link,
+                    submitted_at=coalesce(applications.submitted_at, excluded.submitted_at),
+                    updated_at=excluded.updated_at,
+                    origin=excluded.origin, partnership_id=excluded.partnership_id,
+                    evidence_ref=excluded.evidence_ref, provider_status=excluded.provider_status,
+                    cohort_week=coalesce(nullif(applications.cohort_week,''),
+                                         excluded.cohort_week)""",
+               (creator, brand, state, current_link, submitted_at, now, origin, partnership_id,
+                evidence_ref, provider_status, cohort))
+    if state == "approved":
+        db.execute("UPDATE brands SET approved_creator=coalesce(approved_creator,?), approved_at=coalesce(approved_at,?)"
+                   " WHERE id=?", (creator, now, brand))
+    if state in {"submitted", "approved", "declined"}:
+        # A brand gets one application slot across accounts; the first account to
+        # submit claims it until the list is exhausted and recycled.
+        db.execute("UPDATE brands SET applied_creator=coalesce(applied_creator,?),"
+                   " applied_at=coalesce(applied_at,?), claim_creator=NULL, claim_at=NULL"
+                   " WHERE id=?", (creator, now, brand))
     if not current or previous != state or current_link != current["link"]:
         db.execute("INSERT INTO application_history(creator_id,brand_id,state,has_link) VALUES(?,?,?,?)",
                    (creator, brand, state, bool(current_link)))

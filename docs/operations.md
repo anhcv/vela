@@ -145,18 +145,42 @@ python scripts/ig_run.py --identities 3 --max-repurchase 0
 
 ## Từ workbook đến partnership đầu tiên
 
+Luồng tự động hiện hành, chạy từ thư mục gốc:
+
 ```powershell
 Set-Location D:\Mara\projects\vela
 $env:PYTHONPATH = 'src'
 $env:PYTHONUTF8 = '1'
 python -m vela init
+python scripts/import_brand_workbook.py resources/brand.xlsx --full --output .local/brand_catalog_full.csv
+python -m vela enrich-catalog .local/brand_catalog_full.csv
+python -m vela policy-scan
+python -m vela sync-creators
+python scripts/ap_session.py --identity 2 --json
+python scripts/ap_survey.py --identity 2 --limit 10 --json
+python scripts/ap_draft.py --identity 2 --brand "Ambered Ember" --json
+python scripts/ap_apply.py --identity 2 --brand "Ambered Ember" --json          # plan
+python scripts/ap_apply.py --identity 2 --brand "Ambered Ember" --commit       # nộp thật
+python scripts/ap_sync.py --identity 2 --json
+python -m vela links
+python scripts/ap_dashboard.py --open
+python scripts/ap_dashboard.py --serve --port 8788                            # live, tự reload 45s
+python scripts/ap_keepalive.py --due --interval-hours 6 --workers 2 --json    # mỗi 3 giờ
+python scripts/ap_run.py --all --commit --workers 3 --max-applications 500 --json
+```
+
+`init` tạo hoặc nâng schema trong giao dịch (hiện schema 6). Default DB là `.local/vela.sqlite3`. Nhập lại cùng catalog không nhân bản brand. `--full` bổ sung GID, store id, category và policy; `policy-scan` mặc định ghi, thêm `--dry-run` để chỉ xem. `ap_run.py` không có `--commit` thì chỉ plan. Mỗi tài khoản bị chặn ở 10 application/tuần; một brand chỉ được một account nộp (`brands.applied_creator`) và account khác bỏ qua. `ap_keepalive` chỉ ping account đã có cookie; account chưa có phiên sẽ được `ap_session`/`ap_run` mở browser lần đầu. Đọc [brand-apply.md](brand-apply.md) trước khi tăng `--max-apply`/`--workers`.
+
+Luồng thủ công cũ vẫn dùng được để diễn tập hoặc khi cần ghi tay:
+
+```powershell
 python scripts/import_brand_workbook.py resources/brand.xlsx --output .local/catalog.csv
 python -m vela import-catalog .local/catalog.csv
 python -m vela status
 python -m vela brands --limit 5
 ```
 
-`init` tạo hoặc nâng schema trong giao dịch. Default DB là `.local/vela.sqlite3`. Nhập lại cùng catalog không nhân bản brand. File nguồn thực tế cho 18.992 URL duy nhất. Có 17 dòng mang ID lệch với URL. Bộ nhập khôi phục 13 tên bằng đối chiếu ID trên toàn bảng, còn 2 tên mang nhãn `unverified`. Đây là mức nhất quán nội bộ. Người vận hành kiểm tra đúng chương trình trước khi ứng tuyển.
+File nguồn thực tế cho 18.992 URL duy nhất. Có 17 dòng mang ID lệch với URL. Bộ nhập khôi phục 13 tên bằng đối chiếu ID trên toàn bảng, còn 2 tên mang nhãn `unverified`. Đây là mức nhất quán nội bộ. Người vận hành kiểm tra đúng chương trình trước khi ứng tuyển.
 
 Ví dụ sau dùng biến giữ ID do lệnh `brands` trả về. Thay các giá trị minh họa bằng tham chiếu của mình khi ghi nhận sự kiện có thật. Dùng DB riêng qua `python -m vela --db .local/demo.sqlite3 init` và cùng đối số `--db` trước mọi lệnh con nếu muốn diễn tập.
 
@@ -176,6 +200,8 @@ python -m vela cohorts
 Ghi `submitted` sau khi người vận hành nộp qua UI. `approved` cho phép thiếu link. Trạng thái có thể đi đến `declined` hoặc `ended`. Chỉ dùng `terms ... allowed` sau khi xem quyền paid search. Giá trị `allowed` ở cấp chương trình là bước sàng lọc. Quyền cụ thể theo creator, keyword và đích đến cần được kiểm lại cho chiến dịch. `cohorts` đếm theo ngày Vela lần đầu ghi nhận `submitted` (giờ Việt Nam). Hồ sơ đi thẳng từ lời mời tới duyệt xuất hiện trong dashboard nhưng không nằm trong mẫu số hồ sơ đã nộp. DB nâng từ schema 1 chỉ có lịch sử từ lúc bắt đầu ghi sự kiện.
 
 ## Bản nháp theo câu hỏi thật
+
+Bản tự động dùng `ap_survey` + `ap_draft` (xem trên): câu hỏi lấy từ API, rule trả lời boilerplate, model chỉ viết free text, cache theo brand/persona. Phần dưới là đường thủ công cho một form đã ẩn danh hoặc khi cần adapter độc lập.
 
 Lưu JSON mẫu vào `.local/form.json` ở UTF-8, thay bằng câu hỏi và dữ kiện đã xác minh của creator.
 

@@ -129,3 +129,43 @@ So sánh nhanh hai runtime:
 | Checkpoint | `instagram_run` | `signup_run` + `collabs_run` |
 | Incident | `.local/incidents/ig/` | `.local/incidents/sp/` |
 | Bí mật | token ở `.local/instagram-tokens.json` | mật khẩu Shopify trong `.env` |
+
+## 9. Runtime apply brand (30/11/2026)
+
+Nhánh brand dùng cùng nguyên tắc nhưng giao tiếp với Collabs qua **API creator** thay vì mở browser cho từng brand. Toàn bộ thiết kế, số đo catalog, policy và API ở [brand-apply.md](brand-apply.md) và [collabs-api.md](collabs-api.md).
+
+```powershell
+python scripts/ap_run.py --identities 2-5 --commit --max-apply 3 --json
+```
+
+| Bước | Tool gọi riêng | AI cần? |
+|---|---|---|
+| Giữ phiên 24h | `ap_keepalive.py --due` | Không |
+| Kiểm phiên + quota | `ap_session.py` | Không |
+| Chẩn đoán API/form | `ap_api.py` | Không |
+| Khảo sát form | `ap_survey.py` | Không |
+| Soạn đáp án | `ap_draft.py` | **Có**, chỉ free text |
+| Nộp | `ap_apply.py --commit` | Không |
+| Đồng bộ duyệt/link | `ap_sync.py` | Không |
+| Chạy cả dải | `ap_run.py --commit` | Không (draft nằm trong pipeline) |
+| Đọc trạng thái | `ap_status.py` | Không |
+| Báo cáo | `ap_dashboard.py` (`--serve` cho live) | Không |
+| Xử lý sự cố | Agent đọc `.local/incidents/ap/<id>.json` | **Có** |
+
+Khác biệt so với hai runtime trước:
+
+| Hạng mục | Instagram | Shopify/Collabs | Apply brand |
+|---|---|---|---|
+| Thư viện | `scripts/ig/` | `scripts/sp/` | `scripts/ap/` |
+| Runner | `ig_run.py` | `sp_run.py` | `ap_run.py` |
+| Cách giao tiếp | Playwright + CDP | Playwright + CDP | Cookie + HTTP GraphQL |
+| Checkpoint | `instagram_run` | `signup_run` + `collabs_run` | `applications` + `brands.applied_creator` + `partnerships` + `apply_attempts` |
+| Cache | token file | checkpoint DB | survey/answers theo `(brand, persona)` |
+| Giới hạn ngoài | token/proxy | email/GPM | **10 application/tuần/tài khoản**; một brand một account |
+| Song song | một dải tuần tự | một dải tuần tự | nhiều account song song (`--workers`), mỗi account tuần tự + gap ngẫu nhiên |
+| Phiên | cookie IG | profile GPM | ping 6h giữ cookie 24h; browser khi cookie chết |
+| AI | chỉ incident | chỉ incident | **soạn free text**, có rule layer |
+
+Bài học áp dụng: cùng một lỗi chỉ ghi một incident có `step`/`reason`/`next_action`; tool đọc lại trạng thái nguồn trước khi thử lại (đặc biệt sau submit); mọi bước ghi đều có plan/commit; chi phí lặp lại nằm ở proxy và thời gian, không ở token LLM.
+
+Phần chưa làm: queue chung, cảnh báo Telegram khi `ap_run` trả exit `2`, chạy Task Scheduler cho keepalive/run, recycle brand sau khi hết danh sách, và module harvest/payout.

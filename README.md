@@ -12,3 +12,4 @@ Vela kết nối creator với chương trình affiliate, theo dõi hồ sơ và
 
 - [Runbook Windows](docs/operations.md) lưu quy trình và lệnh chạy hiện hành.
 - [Sơ đồ hệ thống](docs/vela-system-map.md) mô tả các khối và tác vụ. [Kế hoạch](PLAN.md) ghi thứ tự triển khai.
+- [Apply brand](docs/brand-apply.md) là runtime chọn brand, đọc form, soạn đáp án, nộp và đồng bộ link. [API Collabs](docs/collabs-api.md) ghi endpoint và 70 operation name.

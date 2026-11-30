@@ -81,7 +81,11 @@ def check_option(checkbox, timeout):
         # Collabs renders some native inputs as 1px controls inside the clickable card.
         label.click(timeout=timeout)
         if not checkbox.is_checked(timeout=timeout):
-            raise CheckFailed("Collabs did not retain the selected checkbox option.")
+            # A styled card can swallow the pointer click; fall back to the
+            # element's own handler before reporting a mismatch.
+            checkbox.evaluate("el => el.click()")
+            if not checkbox.is_checked(timeout=min(timeout, 4000)):
+                raise CheckFailed("Collabs did not retain the selected checkbox option.")
     else:
         checkbox.check(timeout=timeout)
 

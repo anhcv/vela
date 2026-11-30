@@ -172,19 +172,21 @@ def detect_instagram_screen(low):
     if "is requesting access to" in low:
         return "consent"
     # The professional-profile dialog floats above the category screen, so it wins.
-    if "switch to a professional profile" in low:
+    if "switch to a professional profile" in low or "switch to a professional account" in low:
         return "switch"
-    if "change to professional profile" in low:
+    if "change to professional profile" in low or "change to professional account" in low:
         return "change"
     if "which best describes you" in low:
         return "choose_type"
     if "flexible profile controls" in low or "simplified messaging" in low:
         return "creator_benefits"
+    if "allow the use of cookies by instagram" in low or "we use cookies and similar technologies" in low:
+        return "cookie_consent"
     if "select a category" in low:
         return "category"
     if "connect to facebook" in low:
         return "facebook"
-    if "creator profile is ready" in low:
+    if "creator profile is ready" in low or "creator account is ready" in low:
         return "ready"
     if "add profile photo" in low or "complete your profile" in low:
         return "profile_prompt"
@@ -234,6 +236,17 @@ def advance_instagram(ig, identity_id, categories, on_stage=None):
             print(f"Identity {identity_id:04d}: Instagram screen {screen}.", flush=True)
             announced = screen
         attempts[screen] = attempts.get(screen, 0) + 1
+        if attempts[screen] == 3 and reloads < 2 and screen in {"switch", "change", "category"}:
+            # The conversion page sometimes keeps a stale dialog in the DOM.
+            # One reload replays the flow from a clean page, including the
+            # cookie prompt that follows it.
+            reloads += 1
+            attempts[screen] = 0
+            print(f"Identity {identity_id:04d}: reloading the Instagram conversion page.", flush=True)
+            try:
+                ig.reload(wait_until="domcontentloaded", timeout=60000)
+            except Exception:
+                pass
         if attempts[screen] > 4:
             raise Blocked("ui_changed", f"The Instagram screen '{screen}' did not advance.")
         if screen == "consent":
@@ -259,6 +272,12 @@ def advance_instagram(ig, identity_id, categories, on_stage=None):
                 capture(ig, identity_id, "ig-creator-benefits")
                 taken.add("benefits")
             click_button(ig, "Next", js=True) or _retry_click(ig, "Next", js=True)
+        elif screen == "cookie_consent":
+            if "cookies" not in taken:
+                taken.add("cookies")
+            for name in ("Decline optional cookies", "Allow all cookies"):
+                if click_button(ig, name, exact=False, js=True):
+                    break
         elif screen == "category":
             choose_category(ig, categories, identity_id)
             taken.add("category")
@@ -343,7 +362,7 @@ def choose_category(page, categories, identity_id):
         page.wait_for_timeout(900)
         capture(page, identity_id, "ig-category")
         print(f"Identity {identity_id:04d}: Instagram category {label}.", flush=True)
-        if "switch to a professional profile" in body_text(page).casefold():
+        if detect_instagram_screen(body_text(page).casefold()) == "switch":
             return True
         click_button(page, "Done", js=True)
         return True
@@ -369,7 +388,7 @@ def choose_category(page, categories, identity_id):
             page.wait_for_timeout(800)
             capture(page, identity_id, "ig-category")
             print(f"Identity {identity_id:04d}: Instagram category {name} (fallback).", flush=True)
-            if "switch to a professional profile" not in body_text(page).casefold():
+            if detect_instagram_screen(body_text(page).casefold()) != "switch":
                 click_button(page, "Done", js=True)
             return name
     click_button(page, "Done", js=True)
@@ -473,6 +492,14 @@ def connect_identity(db, identity_id, account):
             page = context.new_page()
             page.goto("https://collabs.shopify.com/", wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(3000)
+        if page is None:
+            page = context.new_page()
+            page.goto("https://collabs.shopify.com/", wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(3000)
+        elif "/not-found" in urlsplit(page.url).path:
+            print(f"Identity {identity_id:04d}: the Collabs tab lost its page; reopening the app.", flush=True)
+            page.goto("https://collabs.shopify.com/", wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(3000)
         if page is not None:
             page.bring_to_front()
             if not wait_for_collabs(page):
@@ -487,6 +514,21 @@ def connect_identity(db, identity_id, account):
                 update_run(db, identity_id, stage="waitlist_ineligible", handle=handle, reason=None)
                 print(f"Identity {identity_id:04d}: Collabs already shows the waitlist screen.", flush=True)
                 return handle
+        if ig is not None:
+            screen = detect_instagram_screen(body_text(ig, timeout=3000).casefold())
+            if screen is None or screen == "switch":
+                # A tab parked on the Instagram profile, or one whose switch dialog
+                # no longer responds, cannot be advanced. Park it and start a
+                # fresh Connect click from Collabs instead of reloading mid-OAuth.
+                print(
+                    f"Identity {identity_id:04d}: the Instagram tab is not usable ({screen}); starting a fresh Connect.",
+                    flush=True,
+                )
+                try:
+                    ig.goto("about:blank", wait_until="domcontentloaded", timeout=15000)
+                except Exception:
+                    pass
+                ig = None
         if ig is not None:
             print(f"Identity {identity_id:04d}: resuming the Instagram conversion tab.", flush=True)
             update_run(db, identity_id, stage="connect_opened", reason=None)

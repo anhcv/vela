@@ -112,6 +112,19 @@ class SpRunnerTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "trial_unconfirmed")
         self.assertEqual(retry.call_count, 1)
 
+    def test_bot_check_text_is_recognized(self):
+        from shopify_signup import is_bot_check_text
+        self.assertTrue(is_bot_check_text("Your connection needs to be verified before you can proceed"))
+        self.assertTrue(is_bot_check_text("Verifying your connection..."))
+        self.assertFalse(is_bot_check_text("Start your free trial"))
+        self.assertFalse(is_bot_check_text(""))
+
+    def test_classify_separates_a_connection_check(self):
+        self.assertEqual(
+            pipeline.classify(CheckFailed("Shopify is still checking the connection. Rerun when the tab is clear.")),
+            "bot_check",
+        )
+
     def test_classify_keeps_gpm_and_collabs_separate(self):
         self.assertEqual(pipeline.classify(CheckFailed("GPM did not confirm the browser")), "gpm_unavailable")
         self.assertEqual(pipeline.classify(CheckFailed("Collabs social screen not reached")), "collabs_state")

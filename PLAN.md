@@ -15,8 +15,9 @@ Ngày 28/11/2026, đã chọn Shopify Collabs và Google Ads. Anh đã có MCC. 
 | Mốc | Tình trạng và bằng chứng nghiệm thu |
 |---|---|
 | Hiểu hệ thống mentor | Đã có [tài liệu tham chiếu](docs/collabs-agent-reference.md) theo tiến trình, dữ liệu, lỗi và các chi tiết chưa xác minh. |
-| Lõi nghiệp vụ local | Python + SQLite; nhập catalog thật 18.992 URL duy nhất, nhập lại thêm 0. Có đăng ký creator, tracking hồ sơ, duyệt trước/cấp link sau, lịch sử sự kiện kể từ schema 2, đếm theo lứa, ghi hoa hồng/hoàn/chi phí/payout. |
-| AI theo form | Có bản offline và hai adapter API tùy chọn, cần khóa của Anh. Kiểm thử phản hồi mô phỏng, chờ chạy một form thật đã ẩn danh. |
+| Lõi nghiệp vụ local | Python + SQLite schema 6; nhập catalog thật 18.992 URL duy nhất, bổ sung GID/store/category/policy, nhập lại thêm 0. Có đăng ký creator + mapping identity, brand slot một account, recycle, lịch sử sự kiện, đếm theo lứa, ghi hoa hồng/hoàn/chi phí/payout. |
+| AI theo form | Có bản offline, rule layer và hai adapter API tùy chọn. `ap_draft` đã chạy DeepSeek thật cho pilot, kiểm style/shape trước khi lưu. |
+| Apply brand | Catalog **16.284 brand trong pool allowed**; **15 tài khoản**; API creator xác minh live; survey 5 form thật; dashboard tĩnh + live; keepalive giữ phiên. **Đã nộp 1 application** (`0002` × Ambered Ember, partnership PENDING). Chờ brand duyệt để lấy link. Xem [brand-apply.md](docs/brand-apply.md). |
 | Ads và bot | Có trình đối soát file chuẩn hóa, Telegram console và tổng hợp ngày tùy chọn. Kiểm thử local. Chưa kết nối MCC, API model hoặc Telegram thật, chưa bật campaign, chưa cài tác vụ thường trú. |
 | Instagram → Collabs | Đã tự động hóa cho `0002`–`0005` và backfill `0001`: mua token, nhập cookie, chuyển Instagram professional, cấp quyền Collabs, dừng ở `waitlist_ineligible`. Xem [handoff](handoffs/2026-11-30-instagram-automation.md). Đã tách thành tool gọi riêng và runner không dùng model: [runtime](docs/automation-runtime.md). |
 | Thử nghiệm kinh doanh | Cần một mẫu hồ sơ thật, offer cho phép kênh dự kiến, bằng chứng quyền dùng hồ sơ và mức lỗ tối đa. Các con số 1.000 tài khoản/ngày và 10.000 hồ sơ/ngày là giả thuyết công suất. |
@@ -24,7 +25,8 @@ Ngày 28/11/2026, đã chọn Shopify Collabs và Google Ads. Anh đã có MCC. 
 ## Thứ tự tiếp tục
 
 - Khi Anh giao một dải mới, tiếp tục Shopify trial → Collabs → `waiting_social` theo [quy trình chuẩn](docs/operations.md#quy-trình-chuẩn-cho-lô-identity). Tiếp tục từ checkpoint của từng ID, dùng dữ liệu đã duyệt và cấp GPM profile nếu còn thiếu.
-- Instagram giai đoạn 1 đã xong cho `0001`–`0005`. Xác minh email Shopify vẫn theo dõi riêng; bước tiếp theo là chọn chương trình, thị trường và offer để mở hồ sơ brand.
+- Instagram giai đoạn 1 đã xong cho `0001`–`0005`. Xác minh email Shopify vẫn theo dõi riêng.
+- Apply brand: pilot đã xong (`0002` × Ambered Ember, PENDING). Bước tiếp theo: chờ duyệt để `ap_sync` + `vela links` lấy link; chạy thêm brand còn quota (9 lượt); đặt lịch `ap_keepalive --due` và `ap_run --all` khi mở lô 50 account/ngày; chốt cooldown recycle declined (30/60/90 ngày).
 
 **Sau mốc Instagram**
 

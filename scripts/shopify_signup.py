@@ -215,10 +215,57 @@ def verified_account_profile(page, alias):
         return False
 
 
+BOT_CHECK_MARKERS = (
+    "your connection needs to be verified",
+    "verifying your connection",
+    "verify you are human",
+    "checking your browser",
+    "just a moment",
+    "unusual traffic",
+    "enable javascript and cookies to continue",
+)
+
+
+def is_bot_check_text(text):
+    """Shopify's edge sometimes answers with a connection check instead of the page."""
+    low = (text or "").casefold()
+    return any(marker in low for marker in BOT_CHECK_MARKERS)
+
+
+def bot_check_page(page):
+    try:
+        return is_bot_check_text(page.locator("body").inner_text(timeout=2500))
+    except Exception:
+        return False
+
+
+def settle_bot_check(page, timeout=60):
+    """Wait out Shopify's connection check.
+
+    The tab is focused once, never in a loop: a background tab throttles the
+    challenge timers, and repeated foreground switches make several open
+    profiles fight for focus.
+    """
+    if not bot_check_page(page):
+        return True
+    try:
+        page.bring_to_front()
+    except Exception:
+        pass
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        page.wait_for_timeout(2000)
+        if not bot_check_page(page):
+            return True
+    return False
+
+
 def signup_page_issue(page):
     """Recognize errors without recording URLs, page contents, or credentials."""
     if trial_tunnel_failed(page):
         return "proxy_tunnel_failed"
+    if bot_check_page(page):
+        return "connection_check"
     if official_host(page.url, "admin.shopify.com") and urlsplit(page.url).path.rstrip("/") == "/signup":
         body = page.locator("body").inner_text(timeout=4000).strip()
         if body.casefold() == "method not allowed":
@@ -295,6 +342,11 @@ def retry_trial(db, identity, run):
         raise CheckFailed("A trial retry only follows an unconfirmed trial click.")
     with gpm_browser(load_config(), identity["profile_id"]) as browser:
         pages = [page for context in browser.contexts for page in context.pages]
+        challenged = [page for page in pages if bot_check_page(page)]
+        if challenged:
+            if not settle_bot_check(challenged[0]):
+                raise CheckFailed("Shopify is still checking the connection. Rerun when the tab is clear.")
+            pages = [page for context in browser.contexts for page in context.pages]
         if any(shopify_admin_onboarding(page.url) for page in pages):
             transition(db, run, "submitted")
             print("Shopify store onboarding is open; the account already exists. The button was not clicked again.")
@@ -358,6 +410,14 @@ def submit_trial_click(db, run, page, accept_bundled_marketing):
             print("Trial click pending. The next screen was not confirmed.")
             return
         raise
+    if bot_check_page(page):
+        if not settle_bot_check(page):
+            print("Shopify is still checking the connection. The trial stays pending; rerun when the tab is clear.")
+            return
+        try:
+            page.wait_for_url(shopify_account_created, timeout=15000, wait_until="domcontentloaded")
+        except Error:
+            pass
     issue = signup_page_issue(page)
     if issue:
         raise CheckFailed(f"Signup diagnostic: {issue}. Trial outcome is unconfirmed; reconcile the tab before retrying.")
@@ -525,7 +585,7 @@ def create_shopify_account(db, identity, run, config):
         while time.monotonic() < deadline:
             if shopify_admin_onboarding(page.url) or "/subscribe/" in urlsplit(page.url).path:
                 break
-            if page.title() not in {"Just a moment...", "Verifying your connection..."}:
+            if not bot_check_page(page) and page.title() not in {"Just a moment...", "Verifying your connection..."}:
                 break
             page.wait_for_timeout(2000)
         if not (shopify_admin_onboarding(page.url) or "/subscribe/" in urlsplit(page.url).path):

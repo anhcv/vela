@@ -2,6 +2,28 @@
 
 Cập nhật 30/11/2026. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành.
 
+## Apply brand (mới 30/11/2026)
+
+| Hạng mục | Bằng chứng |
+|---|---|
+| Catalog | Schema 6, **18.992 brand**; đủ GID, store id, category cho 18.990 brand; 2 brand thiếu metadata |
+| Policy Google Ads | **16.284 allowed, 2.529 restricted, 177 prohibited, 2 unknown**; **pool apply = allowed = 16.284**; restricted chỉ để review |
+| Tài khoản | **15 creator** đã đồng bộ (`0001`–`0005`, `0007`–`0009`, `0011`, `0012`, `0014`–`0018`); `0006`, `0010`, `0013`, `0019` còn lỗi IG |
+| API Collabs | Đã xác minh live: ping/CSRF, `UserDataQuery`, `ApplicationQuery`, `CreatorProfile`, `PartnershipsQuery`, survey/submit mutation; 70 operation name đã inventory |
+| Survey | 5 brand của `0002`; **Manly Bands bị đánh dấu `closed`** (ApplicationQuery `UNAUTHORIZED`) để không thử lại |
+| Application | **1 đã nộp:** `0002` × Ambered Ember lúc 18:00 30/11, partnership `10552292`, trạng thái **PENDING**, cohort `2026-W48` |
+| Partnership/link | Bảng `partnerships` đã có record PENDING; `vela links` trả rỗng vì chưa duyệt |
+| Quota | API `submittedApplications=1`, limit 10; local 1/7 ngày; còn **9** |
+| Phiên | `session_keepalive` cho `0002`; cookie trượt 24h, ping 6h; 14 account còn lại mint phiên ở lần chạy đầu |
+| Dashboard | `reports/dashboard.html` + `reports/dashboard.json`; live `python scripts/ap_dashboard.py --serve --port 8788`; ảnh `.local/evidence/dashboard-*.png` |
+| AI key | Đã điền `DEEPSEEK_API_KEY`; draft Ambered Ember dùng `deepseek-chat`, 3 câu free text, 0 `needs_human` |
+
+Bằng chứng nộp: `.local/evidence/ap/0002/20261130T180017-apply-brand-bce4ff6fcb8aa23e.json`; ảnh `/collabs/pending` ở `.local/evidence/probe/0002-20261130T180047-pending.png`. Sau khi nộp, `/collabs` mở được dashboard thay vì “Nothing to see here”, và tab Pending có partnership PENDING.
+
+Tool: `scripts/ap_session.py`, `ap_api.py`, `ap_keepalive.py`, `ap_survey.py`, `ap_draft.py`, `ap_apply.py`, `ap_sync.py`, `ap_recycle.py`, `ap_run.py`, `ap_status.py`, `ap_dashboard.py`; CLI `vela links` xuất affiliate link cho Ads. Thiết kế và lệnh chạy ở [brand-apply.md](brand-apply.md), API ở [collabs-api.md](collabs-api.md), giọng văn ở [apply-style.md](apply-style.md).
+
+Việc còn chờ: (1) chờ brand phản hồi partnership `10552292`; (2) khi có brand duyệt, chạy `ap_sync --identity 2` rồi `vela links`; (3) chạy thêm brand còn quota (9 lượt) khi Anh giao; (4) chốt lịch chạy `ap_keepalive --due` và `ap_run --all`; (5) quyết định cooldown recycle declined (30/60/90 ngày) và có bật recycle pending không.
+
 ## Onboarding
 
 | Identity | Shopify | Collabs | Bằng chứng và bước còn chờ |
@@ -63,6 +85,6 @@ Việc còn chờ: kết nối Instagram cho từng ID khi Anh giao, rồi nộp
 | --- | --- | --- |
 | Một dải identity | [Runtime Shopify/Collabs](shopify-runtime.md) và [quy trình chuẩn](operations.md#quy-trình-chuẩn-cho-lô-identity) | Ghi riêng checkpoint Shopify và Collabs của từng ID. Mục tiêu của dải là `waiting_social`; chạy `python scripts/sp_run.py --identities N-M --json`. |
 | Kết nối Instagram | [Thiết kế Instagram](instagram-automation.md) và [handoff tự động](../handoffs/2026-11-30-instagram-automation.md) | Collabs hiển thị **Connected** đúng handle và màn hình `waitlist_ineligible` |
-| Nộp hồ sơ brand hoặc làm Ads | [Kế hoạch](../PLAN.md) và [runbook](operations.md) | Ghi bằng chứng tương ứng với bước được giao. |
+| Nộp hồ sơ brand hoặc làm Ads | [Runtime apply brand](brand-apply.md) và [API Collabs](collabs-api.md) | `ap_survey` → `ap_draft` → `ap_apply --commit` → `ap_sync`; ghi bằng chứng theo từng brand |
 
-Catalog, ghi hồ sơ, sổ cái và đối soát CSV đã có đường chạy local. Mốc nghiệm thu của merchant, Ads và vận hành thường trú nằm trong [checklist](vela-checklist.md). Xem [bản đồ điều hướng](navigation.md) để tìm file cần cập nhật.
+Catalog, ghi hồ sơ, sổ cái và đối soát CSV đã có đường chạy local. Mốc nghiệm thu của merchant, Ads và vận hành thường trú nằm trong [checklist](vela-checklist.md). Xem [bản đồ điều hướng](navigation.md) để tìm file cần cập nhật. Báo cáo tổng hợp ba luồng ở [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md).

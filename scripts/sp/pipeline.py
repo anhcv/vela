@@ -22,6 +22,8 @@ TRANSIENT_REASONS = {"gpm_unavailable"}
 
 def classify(error):
     message = str(error)
+    if re.search(r"connection (?:check|needs to be verified)|checking the connection", message, re.I):
+        return "bot_check"
     if re.search(r"GPM|CDP|proxy|tunnel|10013|timeout|timed out", message, re.I):
         return "gpm_unavailable"
     if re.search(r"Several|multiple|ambiguous", message, re.I):

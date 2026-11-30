@@ -84,6 +84,31 @@ class TokenParseTests(unittest.TestCase):
         }])
 
 
+class ScreenDetectionTests(unittest.TestCase):
+    def test_reads_the_current_professional_account_wording(self):
+        self.assertEqual(
+            ig_connect.detect_instagram_screen("change to professional account? change cancel"),
+            "change",
+        )
+        self.assertEqual(
+            ig_connect.detect_instagram_screen("switch to a professional account? continue"),
+            "switch",
+        )
+
+    def test_reads_the_cookie_prompt_before_the_flow(self):
+        self.assertEqual(
+            ig_connect.detect_instagram_screen("allow the use of cookies by instagram? decline optional cookies"),
+            "cookie_consent",
+        )
+
+    def test_reads_the_ready_screen_either_way(self):
+        self.assertEqual(ig_connect.detect_instagram_screen("your instagram creator account is ready"), "ready")
+        self.assertEqual(ig_connect.detect_instagram_screen("your instagram creator profile is ready"), "ready")
+
+    def test_keeps_the_older_profile_wording(self):
+        self.assertEqual(ig_connect.detect_instagram_screen("change to professional profile"), "change")
+
+
 class CategoryTests(unittest.TestCase):
     def test_maps_primary_content_category(self):
         self.assertEqual(ig_connect.category_choices(["Beauty", "Lifestyle"]), ("Health/beauty",))
