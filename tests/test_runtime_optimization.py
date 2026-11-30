@@ -242,6 +242,17 @@ class StructuralDetectionTests(unittest.TestCase):
             "https://collabs.shopify.com/x", ["Select a category"], ["Done"], "select a category",
         ))
 
+    def test_reconsent_page_is_consent(self):
+        self.assertEqual(
+            ig_connect.classify_instagram_screen(
+                "https://www.instagram.com/consent/",
+                [],
+                ["Allow", "Cancel"],
+                "You previously connected Shopify Collabs-IG. Would you like to continue sharing information?",
+            ),
+            "consent",
+        )
+
     def test_cookie_prompt_wins_only_when_present(self):
         self.assertEqual(
             ig_connect.classify_instagram_screen(

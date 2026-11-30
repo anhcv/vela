@@ -265,7 +265,13 @@ def classify_instagram_screen(url, headings_list, buttons_list, text):
     if path.startswith("/oauth/") or path.startswith("/accounts/oauth"):
         if "allow" in controls or "is requesting access to" in low:
             return "consent"
+    if path.startswith("/consent") and ("allow" in controls or "allow" in low):
+        # Re-consent after an earlier partial connect: "You previously connected
+        # Shopify Collabs-IG... Would you like to continue sharing...".
+        return "consent"
     if any("is requesting access to" in item for item in heads):
+        return "consent"
+    if "previously connected" in low and "allow" in low:
         return "consent"
     # The professional dialog floats above the category screen, so it wins.
     if any(re.search(r"^switch to (a )?professional (profile|account)", item) for item in heads):
