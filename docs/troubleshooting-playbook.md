@@ -22,7 +22,7 @@ Cập nhật 30/11/2026. Đây là bản rút kinh nghiệm từ hai phiên ch�
 | Body "Your connection needs to be verified before you can proceed" | Trang bot-check của Shopify edge | `settle_bot_check`: đưa tab lên trước **một lần**, chờ tối đa 60s | Không gọi `bring_to_front` trong vòng lặp (giành focus giữa các profile) |
 | `resources 403` khi POST | Cùng bản chất bot-check, khác cách thể hiện | Coi là `connection_check`, chờ rồi chạy lại | Đừng đổi proxy/ngay lập tức; chờ vài phút thường tự hết |
 
-**Bài học**: 3 lần thử liên tiếp trong 3,5 phút từ cùng một IP là đủ để Shopify chặn mềm. Dải 10 ID chạy liền nhau cần giãn cách.
+**Bài học**: 405/403 xuất hiện theo cụm thời gian (10 ID trong 3,5 phút) rồi tự hết. Đây là chặn mềm theo *nhịp độ*, không phải theo IP — mỗi profile đã có IP riêng (xem mục 9). Cách xử lý: giãn cách giữa các ID, không bấm lại dồn dập, và chạy lại sau vài phút.
 
 ## 2. Shopify: tạo tài khoản
 
@@ -91,3 +91,31 @@ Màn khác đã gặp:
 4. `Kho token` không có ID nào ở trạng thái `token_pending` chưa đối soát.
 5. Chạy 1–2 ID trước; chỉ chạy cả dải khi 2 ID đó qua sạch.
 6. Ghi giờ bắt đầu, số token dự kiến mua, và ngưỡng dừng (3 lỗi liên tiếp cùng bước → dừng cả dải).
+## 9. Proxy và hard session: cái gì thật sự tách biệt
+
+Thiết kế hiện tại: `VELA_PROXY_URL` là **base proxy không có tham số session**; mỗi identity có `session_id` riêng (`secrets.token_hex(5)`), và GPM lưu proxy dạng `..._hardsession-<session_id>`. Nghĩa là **mỗi profile đi ra một IP dính riêng**, không dùng chung IP.
+
+Đo ngày 30/11 bằng `python scripts/sp_ipcheck.py --identities 6-10`:
+
+| ID | IP (masked) | /24 | session |
+|---|---|---|---|
+| 0006 | 174.168.x.x | 174.168.102.0/24 | 0f306fb8 |
+| 0007 | 68.34.x.x | 68.34.63.0/24 | bfc9d2ef |
+| 0008 | 72.223.x.x | 72.223.21.0/24 | a63cf2ec |
+| 0009 | 76.145.x.x | 76.145.126.0/24 | 8a81467a |
+| 0010 | 172.59.x.x | 172.59.51.0/24 | f8ff2fae |
+
+5/5 profile → 5 IP, 5 subnet khác nhau. **Kết luận: chạy song song nhiều profile không tạo ra "nhiều signup từ một IP".**
+
+Vậy rủi ro còn lại là gì:
+
+| Rủi ro | Vì sao vẫn còn | Cách xử lý |
+|---|---|---|
+| Trùng IP/subnet do pool tái sử dụng | Session id khác nhau vẫn có thể được cấp cùng IP nếu pool cạn | Chạy `sp_ipcheck` trước lô lớn; exit code 2 khi có subnet trùng |
+| Cùng nhà mạng / cùng vùng | Pool US residential thường lấy từ vài ISP lớn | Chấp nhận; theo dõi nếu tỷ lệ 403 tăng |
+| Cùng domain email cho mọi alias | Không liên quan proxy | Cân nhắc nhiều domain catch-all khi lên 50+/ngày |
+| Fingerprint trình duyệt giống nhau | Phụ thuộc cấu hình GPM, không phụ thuộc proxy | Kiểm tra mẫu 3 profile: UA, platform, timezone, screen phải khác nhau |
+| Nhịp độ giống nhau khi chạy song song | 3 worker bấm cùng lúc tạo pattern | Stagger 15–30s + jitter 3–10s mỗi ID |
+| IP "bẩn" do người khác trong pool dùng trước | Bản chất residential proxy | Nếu một profile bị 405/403 lặp 2 lần: chờ, chỉ đổi session id khi vẫn lỗi |
+
+Nguyên tắc: **giữ nguyên session trong suốt một luồng**. Đổi IP giữa lúc đăng ký rủi ro hơn nhiều so với một IP hơi xấu. Chỉ đổi session id khi profile đó đã lỗi lặp lại và đã chờ.
