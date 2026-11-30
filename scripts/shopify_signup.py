@@ -152,6 +152,41 @@ def get_signup_page(browser):
     return page
 
 
+def start_profile(config, profile_id, attempts=3):
+    """Start a GPM profile, releasing one finished browser on ProxyCheckFailed.
+
+    Starts are serialized: a burst of new hard sessions is what the proxy
+    rejects, not the individual profile.
+    """
+    from runtime_pool import profile_start_mutex
+
+    base = gpm_base_url(config)
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    mutex = profile_start_mutex()
+    mutex.acquire(timeout=600)
+    try:
+        for attempt in range(attempts):
+            try:
+                return gpm_request(opener, f"{base}/profiles/start/{profile_id}")
+            except CheckFailed as error:
+                if "rejected the proxy" not in str(error) or attempt == attempts - 1:
+                    raise
+                released = []
+                try:
+                    from contextlib import closing
+
+                    from sp.state import connect_db
+                    from sp_release import release_one
+
+                    with closing(connect_db()) as db:
+                        released = release_one(db)
+                except Exception:
+                    released = []
+                time.sleep(25 if released else 40)
+    finally:
+        mutex.release()
+
+
 @contextmanager
 def gpm_browser(config, profile_id):
     if find_spec("playwright") is None:
@@ -168,7 +203,7 @@ def gpm_browser(config, profile_id):
     base = gpm_base_url(config)
     opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
-        data = gpm_request(opener, f"{base}/profiles/start/{profile_id}")
+        data = start_profile(config, profile_id)
     except URLError as error:
         code = getattr(error.reason, "winerror", None) or getattr(error.reason, "errno", None)
         if code == 10013:
@@ -343,6 +378,19 @@ def account_form_matches(page, alias):
     return email.count() == 1 and password.count() == 1 and email.input_value(timeout=4000).casefold() == alias.casefold()
 
 
+def wait_for_account_form(page, alias, timeout=8):
+    """The Accounts tab can render before its fields; a mismatch is not final."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if account_form_matches(page, alias):
+            return True
+        try:
+            page.wait_for_timeout(500)
+        except Exception:
+            break
+    return account_form_matches(page, alias)
+
+
 def trial_tunnel_failed(page):
     if urlsplit(page.url).scheme != "chrome-error":
         return False
@@ -417,7 +465,7 @@ def retry_trial(db, identity, run):
             return
         accounts = [page for page in pages if official_host(page.url, "accounts.shopify.com")]
         if accounts:
-            if len(accounts) == 1 and account_form_matches(accounts[0], run["alias"]):
+            if len(accounts) == 1 and wait_for_account_form(accounts[0], run["alias"]):
                 transition(db, run, "trial_opened")
                 print("Shopify account form confirmed for the assigned email.")
                 return
@@ -733,7 +781,16 @@ def collabs_login(browser, alias, profile_data=None, account_pending=False, reco
         return False
     page = choosers[0] if choosers else entries[0] if entries else context.new_page()
     if not entries and not choosers:
-        page.goto(COLLABS_URL, wait_until="domcontentloaded", timeout=25000)
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            page.goto(COLLABS_URL, wait_until="domcontentloaded", timeout=25000)
+        except PlaywrightError as error:
+            if "ERR_TUNNEL" in str(error) or "ERR_PROXY" in str(error):
+                raise CheckFailed(
+                    "Collabs did not load through the proxy tunnel (ERR_TUNNEL_CONNECTION_FAILED)."
+                ) from None
+            raise CheckFailed("The Collabs tab could not load; reuse the existing tab before retrying.") from None
     try:
         if advance_setup(page, profile_data, recorder):
             return True

@@ -7,22 +7,14 @@ from urllib.request import ProxyHandler, build_opener
 
 from check_connections import CheckFailed, NoRedirect, gpm_base_url, load_config
 from prepare_shopify_pilot import gpm_request
-from shopify_signup import gpm_browser, official_host
+from shopify_signup import gpm_browser, official_host, start_profile as start_gpm_profile
 
 from .config import COLLABS_HOST, EVIDENCE_ROOT
 
 
 def start_profile(config, profile_id, attempts=3):
-    """GPM sometimes rejects a healthy proxy on the first start; retry briefly."""
-    base = gpm_base_url(config)
-    opener = build_opener(ProxyHandler({}), NoRedirect())
-    for attempt in range(attempts):
-        try:
-            return gpm_request(opener, f"{base}/profiles/start/{profile_id}")
-        except CheckFailed:
-            if attempt == attempts - 1:
-                raise
-            time.sleep(4)
+    """Reuse the engine start path so proxy failures release a finished profile."""
+    return start_gpm_profile(config, profile_id, attempts=attempts)
 
 
 @contextmanager

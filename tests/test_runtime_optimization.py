@@ -261,6 +261,12 @@ class StructuralDetectionTests(unittest.TestCase):
             "cookie_consent",
         )
 
+    def test_account_form_mismatch_waits_for_a_late_render(self):
+        page = FakePage("https://accounts.shopify.com/signup", text="")
+        results = iter([False, False, True])
+        with patch.object(shopify_signup, "account_form_matches", side_effect=lambda *args: next(results)):
+            self.assertTrue(shopify_signup.wait_for_account_form(page, "a@example.test", timeout=2))
+
     def test_shopify_405_uses_heading_and_absent_email_form(self):
         page = FakePage("https://admin.shopify.com/signup", text="Method Not Allowed", headings=["Method Not Allowed"])
         self.assertEqual(shopify_signup.signup_page_issue(page), "shopify_method_not_allowed")
@@ -578,6 +584,30 @@ class SpGuardTests(unittest.TestCase):
         self.assertEqual(connect.call_count, 2)
         self.assertEqual(summary["total"], 3)
         self.assertEqual(set(summary["results"]), {"1", "2", "3"})
+
+
+class StartRecoveryTests(unittest.TestCase):
+    def test_proxy_start_failure_releases_one_finished_profile_and_retries(self):
+        calls = []
+
+        def fake_gpm(opener, url):
+            calls.append(url)
+            if len(calls) == 1:
+                raise CheckFailed("GPM rejected the proxy.")
+            return {"profile_id": "p1", "remote_debugging_port": 1234}
+
+        db = type("Db", (), {"close": lambda self: None})()
+        with (
+            patch.object(shopify_signup, "gpm_request", side_effect=fake_gpm),
+            patch.object(shopify_signup, "gpm_base_url", return_value="http://127.0.0.1:1/api/v1"),
+            patch("sp_release.release_one", return_value=[9]) as release,
+            patch("sp.state.connect_db", return_value=db),
+            patch.object(shopify_signup.time, "sleep", lambda seconds: None),
+        ):
+            started = shopify_signup.start_profile({}, "p1")
+        self.assertEqual(started["profile_id"], "p1")
+        self.assertEqual(len(calls), 2)
+        release.assert_called_once()
 
 
 class ProfileReleaseTests(unittest.TestCase):

@@ -55,6 +55,28 @@ def candidate_rows(db, identities):
     return rows
 
 
+def release_one(db, limit=1):
+    """Stop up to `limit` finished profiles and return their identity ids."""
+    identities = [row[0] for row in db.execute("SELECT id FROM identity ORDER BY id")]
+    released = []
+    for row in candidate_rows(db, identities):
+        if not row["ready"]:
+            continue
+        lease = None
+        try:
+            lease = ProfileLease(row["profile_id"], root=LOCKS_DIR).acquire(timeout=0)
+        except LockBusy:
+            continue
+        try:
+            if stop_profile(gpm_base_url(load_config()), row["profile_id"]):
+                released.append(row["identity_id"])
+        finally:
+            lease.release()
+        if len(released) >= limit:
+            break
+    return released
+
+
 def stop_profile(base, profile_id):
     """GPM answers `success:false, message:OK` when the browser is already stopped."""
     opener = build_opener(ProxyHandler({}))
@@ -62,7 +84,9 @@ def stop_profile(base, profile_id):
         data = json.load(response)
     if not isinstance(data, dict):
         raise CheckFailed("GPM did not confirm the profile stop.")
-    return bool(data.get("success")) or str(data.get("message") or "").strip().casefold() == "ok"
+    # Only success=true actually frees a proxy session. An already-stopped
+    # profile answers success=false/message=OK and must not count as a release.
+    return bool(data.get("success"))
 
 
 def main():
@@ -108,6 +132,8 @@ def main():
                 if stopped:
                     released.append(row["identity_id"])
                     print(f"Identity {row['identity_id']:04d}: profile browser stopped; data kept.")
+                else:
+                    print(f"Identity {row['identity_id']:04d}: browser was already stopped.")
             LOGS_DIR.mkdir(parents=True, exist_ok=True)
             stamp = time.strftime("%Y%m%dT%H%M%S")
             path = LOGS_DIR / f"release-{stamp}.jsonl"

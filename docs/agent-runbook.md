@@ -121,7 +121,7 @@ Chạy **1–2 ID trước**; chỉ chạy cả dải khi 2 ID đó qua sạch. 
 - Link xác minh email dùng một lần; mở lại chỉ nhận "link is invalid".
 - Instagram đổi chữ liên tục ("professional profile"→"account", "creator profile is ready"→"account is ready"). So khớp chuỗi là nợ; ưu tiên host+path+role.
 - Tab cũ `/accounts/suspended` làm runner chọn sai luồng → phải parking trước.
-- **Giới hạn hard session của proxy ~21**: mở profile thứ 22 trả `ProxyCheckFailed`. Muốn chạy 50/ngày phải trả browser của ID đã xong bằng `sp_release.py`; profile chỉ bị stop, không reset.
+- **Giới hạn hard session của proxy ~10–11 đồng thời, có thể kèm quota ngày**: mở thêm profile trả `ProxyCheckFailed`; stop browser ID đã xong (`sp_release.py`) giải phóng slot nhưng không phải lúc nào cũng đủ. RAM đỉnh khi mở 20+ profile đo được ~19,8 GB. Đây là nút cổ chai thật của 50/ngày, không phải tốc độ màn hình.
 - Tab Collabs/IG thường ở **background**; Playwright pointer click chờ animation frame nên timeout. Dùng `el.click()` trong trang (đã áp cho Connect, onboarding, consent).
 - Màn IG profile thường có chữ "Complete your profile"; chỉ coi là `profile_prompt` khi path đang onboarding, nếu không sẽ phục hồi sai.
 

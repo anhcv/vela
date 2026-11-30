@@ -125,6 +125,14 @@ class SpRunnerTests(unittest.TestCase):
             "bot_check",
         )
 
+    def test_classify_treats_a_collabs_tunnel_drop_as_gpm_unavailable(self):
+        self.assertEqual(
+            pipeline.classify(CheckFailed(
+                "Collabs did not load through the proxy tunnel (ERR_TUNNEL_CONNECTION_FAILED)."
+            )),
+            "gpm_unavailable",
+        )
+
     def test_classify_keeps_gpm_and_collabs_separate(self):
         self.assertEqual(pipeline.classify(CheckFailed("GPM did not confirm the browser")), "gpm_unavailable")
         self.assertEqual(pipeline.classify(CheckFailed("Collabs social screen not reached")), "collabs_state")
