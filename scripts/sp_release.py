@@ -89,7 +89,10 @@ def stop_profile(base, profile_id):
     # Only success=true actually frees a proxy session. An already-stopped
     # profile answers success=false/message=OK and must not count as a release.
     if data.get("success"):
-        note_stop(profile_id)
+        try:
+            note_stop(profile_id)
+        except Exception:
+            pass
         return True
     return False
 

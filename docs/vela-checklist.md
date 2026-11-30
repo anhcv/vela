@@ -145,13 +145,16 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 
 ## Nghiệm thu runtime tối ưu (01/12/2026)
 
-- [x] 0021-0030: **10/10** đạt waiting_social + IG waitlist_ineligible.
+- [x] 0021-0030: **10/10** đạt waiting_social + IG waitlist_ineligible; **10/10 application mỗi account** (100 app mới).
+- [x] Toàn hệ thống: **290 application**, 3 approved, 1 declined, 1 affiliate link; 29 creator đủ 10/10.
+- [x] 38/40 ID đã tới waiting_social; 29/40 đã nối IG.
 - [x] N=2 (0027-0030): chậm nhất **4,05 phút/ID**, trung bình 3,65 phút/ID.
 - [x] 0 mua token trùng, 0 purchase_ambiguous; 0022 thay 1 token token_invalid qua health gate.
 - [x] Watchdog/phục hồi/unknown_screen/needs_human/lease/focus/metrics có test offline; chạy live không cần thao tác browser tay.
 - [ ] ≥90% ID không cần AI can thiệp trên một lô sạch: chưa chứng minh; lô 0031-0034 bị giới hạn proxy/số dư token.
-- [ ] IG cho 0020, 0032-0040: **chặn bởi Clonefbig HTTP 402** (hết số dư), cần nạp tiền rồi chạy ig_run.
-- [ ] Apply đủ 10 cho 0021-0030: đang chạy; các ID chưa có IG chưa thể sync creator/apply.
+- [ ] IG cho 0020, 0031-0040: **chặn bởi Clonefbig HTTP 402** (hết số dư), cần nạp tiền rồi chạy ig_run (11 token).
+- [ ] SP cho 0034/0035: còn 405 trial; cần cooldown/người kiểm tra.
+- [ ] Apply đủ 10 cho 20, 31-40 sau khi có IG: 11 account × 10 = 110 app còn lại để đạt 400.
 
 ## Quyết định cần Anh review
 

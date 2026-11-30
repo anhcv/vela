@@ -6,11 +6,11 @@ Cập nhật 01/12/2026. Đây là nơi bàn giao mốc hiện hành. Ghi bằng
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Onboarding + IG | **29 tài khoản** đã tới `waiting_social` + `waitlist_ineligible`: `0001`–`0019`, `0021`–`0030`. `0020` đã restart và tới `waiting_social`, chờ IG. |
+| Onboarding + IG | **38/40** tới `waiting_social` (`0001`–`0033`, `0036`–`0040`); **29/40** tới IG `waitlist_ineligible` (`0001`–`0019`, `0021`–`0030`). `0020` đã restart, tới `waiting_social`, chờ IG. `0034`/`0035` còn 405 trial. |
 | Code runtime | Watchdog 60s + 2 lần phục hồi, nhận diện màn theo cấu trúc, nhãn UI↔CSV, `--workers 1..3`, profile lease, focus mutex, health gate, tự mua lại token, `chain_run`, `profile_queue`, `sp_restart`. **151 test xanh**. |
 | Đo N=1/N=2 | 10/10 ID `0021`–`0030` hoàn tất; N=2 chậm nhất **4,05 phút/ID**; 0 mua token trùng; 0 `purchase_ambiguous`. |
-| Chặn hiện tại | **Clonefbig hết số dư** → không mua được token IG cho `0020`, `0032`–`0040` (HTTP 402). Proxy chỉ ~8–10 hard session đồng thời. `0031` còn 405 trial. |
-| Apply | 19 account cũ 10/10 (190 app). Đang chạy 10 app/account cho `0021`–`0030`; các account chưa có IG chưa thể sync creator/apply. |
+| Chặn hiện tại | **Clonefbig hết số dư** → không mua được token IG cho `0020`, `0031`–`0040` (HTTP 402). Proxy chỉ ~8–10 hard session đồng thời. `0034`/`0035` còn 405 trial. |
+| Apply | **290 application**; **3 approved**, 286 submitted, 1 declined; **1 link**; 275 partnership. `0021`–`0030` đủ **10/10** mỗi account; `0001`–`0019` đủ 10/10. |
 
 Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-optimization.md), [handoff runtime](../handoffs/2026-11-30-runtime-50day.md).
 
@@ -19,8 +19,8 @@ Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-opti
 | Hạng mục | Trạng thái |
 |---|---|
 | Catalog | Schema 7, **18.992 brand**; 16.272 allowed, 2.539 restricted, 179 prohibited, 2 unknown |
-| Tài khoản | **19 creator**; **cả 19 account đã đủ 10/10 application** |
-| Application | **190 đã nộp**: **2 approved**, 187 submitted, 1 declined; **177 partnership record** (172 PENDING, 2 JOINED, 1 REJECTED, 2 DRAFT); **1 affiliate link** |
+| Tài khoản | **29 creator** (19 cũ + 10 mới); **29 account đã đủ 10/10 application** |
+| Application | **290 đã nộp**: **3 approved**, 286 submitted, 1 declined; **275 partnership record**; **1 affiliate link** |
 | Quota | 0 còn lại; quota trượt sau 7 ngày (khoảng 07/12) |
 | Survey | 812 brand đã survey; **24 closed** (21 disabled + 3 unauthorized), **10 mismatch**, 6 `needs_human` |
 | Sự cố | Carabux (adult) đã nộp trước khi có policy description; đã prohibited, không nộp lại |
@@ -63,8 +63,8 @@ python scripts/ap_dashboard.py
 | Hạng mục | Bằng chứng |
 |---|---|
 | Catalog | Schema 7, **18.992 brand**; 16.272 allowed, 2.539 restricted, 179 prohibited, 2 unknown |
-| Tài khoản | **19 creator**, tất cả 10/10 |
-| Application | **190 đã nộp**, **2 duyệt**, 187 submitted, 1 declined, 177 partnership record, **1 link** |
+| Tài khoản | **29 creator**, tất cả 10/10 |
+| Application | **290 đã nộp**, **3 duyệt**, 286 submitted, 1 declined, 275 partnership record, **1 link** |
 | Survey | 812 brand; 24 closed, 10 mismatch; 6 needs_human |
 | Dashboard | `reports/dashboard.html` + `reports/dashboard.json`; live `ap_dashboard.py --serve --port 8788` |
 | AI key | `DEEPSEEK_API_KEY` đã có; draft dùng `deepseek-chat`, thinking tắt |
@@ -80,7 +80,7 @@ Tool: `scripts/ap_session.py`, `ap_api.py`, `ap_keepalive.py`, `ap_survey.py`, `
 | `0006`–`0010` | `verified` | `waiting_social` | Cả 5 ID đã tạo Shopify account, xác thực email và dừng tại **Connect your social accounts** ngày 30/11. Bằng chứng ở mục lô bên dưới. |
 | `0011`–`0020` | 9 ID `email_verify_pending`, `0012` `verified` | 9 ID `waiting_social`; `0020` `waiting_social` | `0020` được restart an toàn ngày 01/12 (`sp_restart.py`): tạo được Shopify account, onboarding Collabs xong. `0012` đã có IG. |
 | `0021`–`0030` | `email_verify_pending` | `waiting_social` | IG `waitlist_ineligible` cả 10; N=1/N=2 đo ngày 30/11–01/12. |
-| `0031`–`0040` | `0031` `trial_click_pending`; `0032` `email_verify_pending`; `0033` `email_found`; `0034` `trial_click_pending`; `0035`–`0040` `ready_to_fill` | `0032` `waiting_social`; còn lại `not_started` | `0031` bị 405 trial; `0033`/`0034` còn dở; `0035`–`0040` chưa cấp profile. IG bị chặn bởi số dư Clonefbig. |
+| `0031`–`0040` | `0031`, `0032`, `0033`, `0036`, `0037`, `0038`, `0039`, `0040` `email_verify_pending`; `0034`/`0035` `trial_click_pending` | 8 ID `waiting_social`; `0034`/`0035` `not_started` | IG bị chặn bởi số dư Clonefbig; `0034`/`0035` cần người/cooldown vì 405. |
 
 Đã đọc lại cả 5 checkpoint bằng `python scripts/shopify_signup.py status --identity N`. Khi thao tác tiếp, đối chiếu thêm màn hình hiện tại trong đúng profile. Nguồn ghi nhận live ở [handoff onboarding](../handoffs/2026-11-29-api-setup-and-five-profiles.md) và [handoff Instagram](../handoffs/2026-11-29-instagram.md).
 

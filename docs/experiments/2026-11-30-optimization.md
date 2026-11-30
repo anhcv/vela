@@ -100,6 +100,14 @@ Vì vậy **chưa có bằng chứng đạt tiêu chí “≥90% ID không cần
 - Release log: `.local/logs/sp/release-*.jsonl`; RAM: `.local/logs/ram-*.csv`
 - Commit: `283b47e`, `f8c6f1d`, `48e4022`, `ad8d23d`, `d9607dd`, `5acf4ff`, `8f40515`
 
+## 7.1. Cập nhật 01/12/2026
+
+- `0020` đã được **restart an toàn** bằng `sp_restart.py`: không có thư/Admin/trial checkout, reset checkpoint, tạo lại Shopify account đúng email, onboarding Collabs tới `waiting_social` (36,7s). Không thay identity, không tạo GPM profile mới.
+- `0031` sau cooldown đã qua 405 và vào `waiting_social`.
+- `0021`–`0030` đã sync creator và đang nộp 10 application/account.
+- **Clonefbig HTTP 402**: hết số dư, nên IG cho `0020`, `0032`–`0040` tạm dừng; đây là blocker mua token duy nhất hiện tại.
+- Thêm `profile_queue.py` (tối đa 8 active), `chain_run.py` (chuỗi 3 giai đoạn, mint session tuần tự), `sp_restart.py`; 151 test xanh.
+
 ## 8. Việc còn lại
 
 1. Nâng hạn mức proxy hoặc chờ quota reset; chạy lại 0031/0033/0034 và một dải mới để chứng minh ≥90% không can thiệp.

@@ -170,7 +170,10 @@ def start_profile(config, profile_id, attempts=3):
         for attempt in range(attempts):
             try:
                 data = gpm_request(opener, f"{base}/profiles/start/{profile_id}")
-                note_start(profile_id)
+                try:
+                    note_start(profile_id)
+                except Exception:
+                    pass
                 return data
             except CheckFailed as error:
                 if "rejected the proxy" not in str(error) or attempt == attempts - 1:
