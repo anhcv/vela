@@ -548,6 +548,15 @@ class SpGuardTests(unittest.TestCase):
         self.assertEqual(set(summary["results"]), {"1", "2", "3"})
 
 
+class ProfileReleaseTests(unittest.TestCase):
+    def test_only_finished_connected_identities_are_released(self):
+        import sp_release
+        self.assertTrue(sp_release.release_ready("email_verify_pending", "waiting_social", "waitlist_ineligible"))
+        self.assertFalse(sp_release.release_ready("email_verify_pending", "waiting_social", "ig_logged_in"))
+        self.assertFalse(sp_release.release_ready("verified", "onboarding_country", "waitlist_ineligible"))
+        self.assertFalse(sp_release.release_ready("verified", "waiting_social", "not_started"))
+
+
 class LiveFixTests(unittest.TestCase):
     def test_method_not_allowed_maps_to_trial_unconfirmed(self):
         self.assertEqual(

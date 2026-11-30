@@ -29,6 +29,9 @@ Không làm: theo dõi từng màn hình, đọc toàn bộ tài liệu lại, c
 | `collabs_state` | Collabs không ở bước social | `python scripts/sp_doctor.py --identity N`; nếu tab `/not-found` thì mở lại `https://collabs.shopify.com/` rồi `python scripts/sp_collabs.py --identity N` | Đóng tab, tạo tài khoản mới |
 | `tabs_ambiguous` | Nhiều tab cùng loại | `sp_doctor`, ghi danh sách tab; không xác định được thì dừng ID | Đóng tab của người dùng |
 | `unexpected` | Lỗi chưa phân loại | Đọc incident + 1 ảnh, đối chiếu mục 5; nếu là lỗi tool thì sửa code + test | Brute force |
+| `needs_human` | Đã dùng 2 lần phục hồi mà màn hình không tiến | Mở profile, đọc 1 ảnh, xử lý tay rồi chạy lại đúng ID | Đoán tiếp, tăng timeout |
+| `profile_locked` | Worker khác đang giữ lease profile | Chờ worker kia xong; kiểm tra `.local/locks/<profile>.lock` | Xoá lock khi worker còn chạy |
+| `unknown_screen` | Màn hình không nhận diện được | Đọc `.local/evidence/sp/<id>/*unknown-screen.txt` + ảnh, đối chiếu giao diện | Chờ hết giờ, reload mù |
 
 ## 2. Bảng mã lý do · Instagram (`.local/incidents/ig/<id>.json`)
 
@@ -42,15 +45,22 @@ Không làm: theo dõi từng màn hình, đọc toàn bộ tài liệu lại, c
 | `not_connected` | Collabs chưa hiện handle | Chờ 30s, chạy lại; vẫn lỗi thì `ig_connect --inspect` xem tab IG | Bấm Allow lần hai khi chưa rõ trạng thái |
 | `network_timeout` | Mạng/proxy chậm | Runner tự retry 1 lần | Mua token mới vì lỗi mạng |
 | `purchase_ambiguous` | Không rõ đã tạo đơn chưa | Đối soát `.local/clonefbig/orders/` trước mọi thứ khác | Mua tiếp |
-| `handle_mismatch` / `account_missing` / `token_format` | Token không khớp tài khoản | `python scripts/ig_recover.py --identity N --reason <reason>` | Sửa DB tay |
+| `handle_mismatch` / `account_missing` / `token_format` | Token không khớp tài khoản | Runner tự retire + mua lại (trừ `token_format`); thủ công dùng `ig_recover.py` | Sửa DB tay |
+| `unknown_screen` | Màn hình IG lạ | Đọc `.local/evidence/ig/<id>/unknown-screen-*.txt` + ảnh; sửa detection rồi chạy lại đúng ID | Chờ hết giờ |
+| `needs_human` | 2 lần phục hồi mà màn hình không tiến | Mở profile, đọc 1 ảnh, xử lý tay | Reload tab OAuth |
+| `connect_not_opened` | Bấm Connect không rời màn social | `ig_connect --inspect`, kiểm tra tab IG, chạy lại | Bấm Connect liên tục |
+| `purchase_failed` | Mua token lỗi đã phân loại | Đọc order file, sửa cấu hình/số dư rồi chạy lại | Mua tiếp khi chưa rõ |
+| `profile_locked` | Worker khác giữ profile | Chờ lease nhả | Xoá lock thủ công |
 
 ## 3. Bậc thang phục hồi (khi `next_action` chưa đủ)
 
-**Instagram, một màn không tiến triển:**
+**Instagram, một màn không tiến triển (watchdog 60s, tab trắng 20s):**
 1. Esc/đóng overlay.
 2. Bấm lại nút chính **một lần**.
 3. Đưa tab IG về `about:blank` rồi bấm **Connect** lại từ Collabs (không reload tab đang OAuth).
-4. Bỏ ID, ghi incident.
+4. Bỏ ID, ghi incident `needs_human`.
+
+Chọn bậc theo triệu chứng, không chạy tuần tự máy móc: tab trắng/chết → (3) trước; có overlay → (1); còn lại → (2). **Tối đa 2 lần phục hồi/ID**; hết lượt là `needs_human`. Không có timeout 300s cho vòng màn hình; chỉ bước chờ email mới giữ timeout dài.
 
 **Shopify, kẹt ở trial/account:**
 1. `reconcile` trước, chỉ `retry` khi form đúng alias còn mở.
@@ -81,8 +91,15 @@ Không làm: theo dõi từng màn hình, đọc toàn bộ tài liệu lại, c
 | Nhận tab Accounts trống email là entry chưa dùng | `unused_accounts_entry` |
 | Chờ bot-check 60s, đưa tab lên trước đúng một lần | `settle_bot_check` |
 | Cookie consent của Instagram, parking tab `/accounts/suspended` cũ | `ig/connect.py` |
-| Mua lại token khi `token_invalid`/`account_suspended` (tối đa 3) | `ig/pipeline.py` + `ig_recover.py` |
-| Fallback click checkbox Collabs | `collabs_onboarding.check_option` |
+| Mua lại token khi `token_invalid`/`account_suspended`/`handle_mismatch`/`account_missing`/`login_challenge` (tối đa 3) | `ig/pipeline.py` + `ig_recover.py` |
+| Kiểm tra session IG còn sống trước khi vào Collabs | `ig/import_cookies.check_session_health` |
+| Watchdog 60s/màn + 2 lần phục hồi + `needs_human` | `runtime_guard.py`, `ig/connect.py`, `shopify_signup.collabs_login` |
+| Nhận diện màn theo host/path/role/heading, không chỉ chuỗi | `ig/connect.classify_instagram_screen`, `shopify_signup.signup_page_issue` |
+| Chụp ảnh + body text đã lọc khi gặp màn lạ | `runtime_guard.capture_unknown` |
+| Ánh xạ nhãn UI ↔ CSV + ghi nhãn thật đã chọn vào evidence | `labels.py`, `collabs_onboarding.select_choices` |
+| Khoá profile, focus mutex, DB WAL, stagger/jitter, metrics | `runtime_pool.py`, `runtime_metrics.py`, `sp_run/ig_run --workers` |
+| Mua token tuần tự toàn cục, giữ `token_pending` khi mua mơ hồ | `ig/buy.py`, `ig/pipeline.py` |
+| Trả browser của ID đã xong để mở khoá proxy session | `sp_release.py` |
 
 ## 7. Trước khi chạy một dải mới (chạy đúng 4 lệnh này)
 
@@ -91,9 +108,10 @@ python scripts/check_connections.py gpm                 # phải HTTP 200
 python scripts/sp_status.py --identities N-M            # biết stage đầu vào
 python scripts/ig_status.py --identity N                # token/stage
 python scripts/sp_ipcheck.py --identities N-M           # IP phải khác nhau theo profile
+python scripts/sp_release.py --all --dry-run            # ID đã xong có thể trả session
 ```
 
-Chạy **1–2 ID trước**; chỉ chạy cả dải khi 2 ID đó qua sạch. Đặt ngưỡng dừng: 3 lỗi liên tiếp cùng bước → dừng.
+Chạy **1–2 ID trước**; chỉ chạy cả dải khi 2 ID đó qua sạch. Đặt ngưỡng dừng: 3 lỗi liên tiếp cùng bước → dừng. Trước dải mới, nếu GPM trả `ProxyCheckFailed`, chạy `sp_release.py --identities <dải đã xong>` để trả browser của ID hoàn tất (không reset profile, không đụng ID đang chạy).
 
 ## 8. Sự thật đã kiểm chứng (đừng suy diễn lại)
 
@@ -103,6 +121,9 @@ Chạy **1–2 ID trước**; chỉ chạy cả dải khi 2 ID đó qua sạch. 
 - Link xác minh email dùng một lần; mở lại chỉ nhận "link is invalid".
 - Instagram đổi chữ liên tục ("professional profile"→"account", "creator profile is ready"→"account is ready"). So khớp chuỗi là nợ; ưu tiên host+path+role.
 - Tab cũ `/accounts/suspended` làm runner chọn sai luồng → phải parking trước.
+- **Giới hạn hard session của proxy ~21**: mở profile thứ 22 trả `ProxyCheckFailed`. Muốn chạy 50/ngày phải trả browser của ID đã xong bằng `sp_release.py`; profile chỉ bị stop, không reset.
+- Tab Collabs/IG thường ở **background**; Playwright pointer click chờ animation frame nên timeout. Dùng `el.click()` trong trang (đã áp cho Connect, onboarding, consent).
+- Màn IG profile thường có chữ "Complete your profile"; chỉ coi là `profile_prompt` khi path đang onboarding, nếu không sẽ phục hồi sai.
 
 ## 9. Nhật ký lỗi đã gặp (tra nhanh)
 
@@ -118,3 +139,7 @@ Chạy **1–2 ID trước**; chỉ chạy cả dải khi 2 ID đó qua sạch. 
 | 30/11 | Tab IG chết/Collabs `/not-found` | parking tab, mở lại Collabs |
 | 30/11 | Checkbox Collabs không giữ | fallback `el.click()` |
 | 30/11 | 6/10 bị IG treo tài khoản | `ig_recover` + mua lại (tối đa 3) |
+| 30/11 | Profile thứ 22 trả `ProxyCheckFailed` | trả browser ID đã xong bằng `sp_release.py`; không đổi proxy |
+| 30/11 | Connect click xong tab vẫn ở Collabs | chờ tab rời Collabs; dùng `el.click()` vì tab background |
+| 30/11 | Consent có switch "required" tắt, Allow disabled | bật switch bằng click/force, chờ Allow enabled tối đa 20s |
+| 30/11 | "Connected" hiện nhưng chưa có nút Next | chờ Next tối đa 30s thay vì báo `ui_changed` ngay |

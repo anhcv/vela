@@ -46,6 +46,20 @@ python scripts/shopify_signup.py status --identity 6
 python scripts/sp_run.py --identities 6-10 --json
 ```
 
+### Chạy song song (tối đa 3 worker)
+
+Chỉ tăng sau khi đã chạy 1–2 ID sạch và bộ test xanh. Mỗi worker mở một SQLite connection riêng (WAL + busy_timeout 5s + retry khi "database is locked") và giữ lease `.local/locks/<profile>.lock` cho đúng một profile GPM. Worker sau khởi động chậm 15–30s; giữa hai ID trong cùng worker nghỉ 3–10s.
+
+```powershell
+python scripts/sp_run.py --identities 22-26 --workers 1 --json
+python scripts/sp_run.py --identities 27-30 --workers 2 --json
+```
+
+- Không dùng worker pool cho `scripts/ap_*`: apply brand có quota 10/tuần và phải tuần tự trong từng account.
+- `bring_to_front` chỉ đi qua mutex `.local/locks/focus.lock` và chỉ khi gặp challenge/Cloudflare; vòng lặp bình thường không lấy focus.
+- JSON cuối batch có `metrics`: n/median/p90 từng bước, lỗi theo reason, số lần phục hồi, token/ID, số lần chờ focus. Bản đầy đủ ở `.local/logs/{sp|ig}/metrics-*.json`.
+- Dừng dải tự động khi 3 ID cùng một reason (`SAME_REASON_LIMIT`); đây là lỗi tool, không phải lỗi tài khoản.
+
 ### Xử lý passkey, xác minh email và form treo
 
 Bốn màn hình dưới đây từng làm lô `0006`–`0010` dừng lại. Script hiện xử lý hoặc báo đúng bước:
@@ -112,6 +126,7 @@ Runner không gọi model. Một lệnh cho cả dải:
 
 ```powershell
 python scripts/ig_run.py --identities 2-5 --json
+python scripts/ig_run.py --identities 27-30 --workers 2 --json
 ```
 
 Exit `0` là cả dải ở `waitlist_ineligible`; exit `2` là có identity dừng (đọc `.local/incidents/ig/<id>.json`); exit `1` là lỗi cấu hình. Log từng sự kiện ở `.local/logs/ig/run-*.jsonl`. Runner tự thử lại `network_timeout` một lần (`--retry-transient`), các lý do khác dừng ngay để không che lỗi.
@@ -135,7 +150,11 @@ Token mua về chỉ nằm trong `.local/instagram-tokens.json` (đã git-ignore
 
 Trạng thái cuối của giai đoạn 1 là `waitlist_ineligible`: Collabs hiển thị Instagram **Connected** đúng handle và màn hình **You don't meet the requirements, yet**. Đây là mốc hoàn tất tạo tài khoản Collab, không phải đã được duyệt chương trình.
 
-Khi identity dừng ở `blocked`, chạy `status` để đọc `reason`: `token_invalid`, `login_challenge`, `collabs_state`, `ui_changed`, `category_missing`… Chỉ mua lại token khi lý do là `token_invalid`; mặc định tối đa 2 lần mua lại (`--max-repurchase`). Các lý do còn lại cần đối soát màn hình thật trước khi chạy lại.
+Trước khi mở luồng Collabs, runner kiểm tra nhanh session Instagram (cookie `sessionid`/`ds_user_id`, path `/accounts/suspended`, `/accounts/login`, challenge) để không đi hết flow rồi mới vỡ. Nếu session chết, runner tự retire token và mua thay trong giới hạn `--max-repurchase` (mặc định **3**, tổng tối đa 4 token/ID). Các reason được tự thay: `token_invalid`, `account_suspended`, `handle_mismatch`, `account_missing`, `login_challenge`; hết lượt thì incident `needs_human`.
+
+Khi identity dừng ở `blocked`, chạy `status` để đọc `reason`: `token_invalid`, `login_challenge`, `unknown_screen`, `needs_human`, `connect_not_opened`, `collabs_state`, `ui_changed`, `category_missing`… Token chỉ bị retire khi gặp các reason ở trên; lỗi màn hình/giao diện cần đối soát tab thật trước khi chạy lại.
+
+Mỗi màn hình có watchdog 60s (blank 20s). Không reload tab OAuth: thang phục hồi là (a) Esc/đóng overlay, (b) bấm lại nút chính một lần, (c) đưa tab IG về `about:blank` rồi bấm Connect lại từ Collabs; tối đa 2 lần/ID rồi `needs_human`. Màn không nhận diện được chụp ảnh + body text đã lọc vào `.local/evidence/ig/<id>/unknown-screen-*.{png,txt}` và dừng với `unknown_screen`, không chờ hết giờ.
 
 ```powershell
 python scripts/ig_run.py --identities 3 --max-repurchase 0
