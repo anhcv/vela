@@ -63,6 +63,7 @@ class FakeItems:
     def inner_text(self, timeout=None):
         return getattr(self.items[0], "text", "") if self.items else ""
 
+    @property
     def first(self):
         return self
 
@@ -72,7 +73,9 @@ class FakeItems:
     def all(self):
         return self.items
 
-    def evaluate(self, script):
+    def evaluate(self, script, *args):
+        if self.items and hasattr(self.items[0], "evaluate"):
+            return self.items[0].evaluate(script)
         return None
 
     def evaluate_all(self, script):
@@ -84,6 +87,8 @@ class FakeItems:
         return bool(self.items)
 
     def is_enabled(self, timeout=None):
+        if self.items and hasattr(self.items[0], "is_enabled"):
+            return self.items[0].is_enabled()
         return True
 
     def is_checked(self, timeout=None):
@@ -93,6 +98,8 @@ class FakeItems:
         return None
 
     def click(self, **kwargs):
+        if self.items and hasattr(self.items[0], "click"):
+            return self.items[0].click(**kwargs)
         return None
 
     def fill(self, *args, **kwargs):
@@ -539,6 +546,84 @@ class SpGuardTests(unittest.TestCase):
         self.assertEqual(connect.call_count, 2)
         self.assertEqual(summary["total"], 3)
         self.assertEqual(set(summary["results"]), {"1", "2", "3"})
+
+
+class LiveFixTests(unittest.TestCase):
+    def test_method_not_allowed_maps_to_trial_unconfirmed(self):
+        self.assertEqual(
+            sp_pipeline.classify(CheckFailed(
+                "Signup diagnostic: shopify_method_not_allowed. Trial outcome is unconfirmed."
+            )),
+            "trial_unconfirmed",
+        )
+
+    def test_trial_entry_page_returns_a_405_tab_to_the_entry(self):
+        page = FakePage("https://admin.shopify.com/signup", text="Method Not Allowed")
+        page.goto_calls = []
+        page.goto = lambda url, **kwargs: page.goto_calls.append(url)
+        browser = type("Browser", (), {"contexts": [type("Context", (), {"pages": [page], "new_page": lambda self: page})()]})()
+        with patch.object(shopify_signup, "trial_entry_page", wraps=shopify_signup.trial_entry_page):
+            result = shopify_signup.trial_entry_page(browser)
+        self.assertIs(result, page)
+        self.assertEqual(page.goto_calls, [shopify_signup.SIGNUP])
+
+    def test_finish_onboarding_waits_for_the_next_button(self):
+        page = FakePage("https://collabs.shopify.com/onboarding/socials", text="Instagram connected")
+        state = {"next": 0}
+
+        def fake_click(target, name, **kwargs):
+            if name == "Next":
+                state["next"] += 1
+                if state["next"] == 1:
+                    return False
+                target.text = "Community guidelines"
+                return True
+            if name == "Sounds good":
+                target.text = "You don't meet the requirements, yet"
+                return True
+            return False
+
+        with patch.object(ig_connect, "click_button", side_effect=fake_click), \
+                patch.object(ig_connect, "capture", lambda *args, **kwargs: None):
+            ig_connect.finish_onboarding(page, 21)
+        self.assertEqual(state["next"], 2)
+
+    def test_consent_enables_the_required_switch_before_allow(self):
+        switch = type("Switch", (), {
+            "checked": False,
+            "get_attribute": lambda self, name: "true" if self.checked else "false",
+            "click": lambda self, **kwargs: setattr(self, "checked", True),
+            "evaluate": lambda self, script: setattr(self, "checked", True),
+            "bounding_box": lambda self: {"x": 0, "y": 0, "width": 10, "height": 10},
+        })()
+        allow = type("Allow", (), {
+            "clicked": False,
+            "is_enabled": lambda self: switch.checked,
+            "evaluate": lambda self, script: setattr(self, "clicked", True),
+            "bounding_box": lambda self: {"x": 0, "y": 0, "width": 10, "height": 10},
+        })()
+
+        class ConsentPage(FakePage):
+            def get_by_role(self, role, name=None, **kwargs):
+                if role == "switch":
+                    return FakeItems([switch])
+                if role == "checkbox":
+                    return FakeItems()
+                if role == "button" and name is not None and hasattr(name, "search") and name.search("Allow"):
+                    return FakeItems([allow])
+                return FakeItems()
+
+            def get_by_placeholder(self, name, **kwargs):
+                return FakeItems()
+
+        page = ConsentPage(
+            "https://www.instagram.com/oauth/authorize/",
+            text="Shopify Collabs-IG is requesting access to: creator",
+        )
+        with patch.object(ig_connect, "capture", lambda *args, **kwargs: None):
+            ig_connect.grant_access(page)
+        self.assertTrue(switch.checked)
+        self.assertTrue(allow.clicked)
 
 
 if __name__ == "__main__":

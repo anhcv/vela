@@ -33,6 +33,8 @@ def classify(error):
     if explicit:
         return explicit
     message = str(error)
+    if re.search(r"method not allowed|shopify_method_not_allowed", message, re.I):
+        return "trial_unconfirmed"
     if re.search(r"connection (?:check|needs to be verified)|checking the connection", message, re.I):
         return "bot_check"
     if re.search(r"GPM|CDP|proxy|tunnel|10013|timeout|timed out", message, re.I):
@@ -156,6 +158,12 @@ def _run_steps(db, identity_id, row, seconds, create_account, events, quiet):
                 if "Create account is still pending" in str(error):
                     _emit(events, identity_id, "advance-signup", "pending", "account", time.monotonic() - started, quiet=quiet)
                     row = status(db, identity_id)
+                    continue
+                row = status(db, identity_id)
+                if row["shopify"] == "trial_click_pending":
+                    # A 405/"Method Not Allowed" is transient. The next loop
+                    # iteration reconciles the tab and retries the trial click.
+                    _emit(events, identity_id, "advance-signup", "pending", "trial", time.monotonic() - started, quiet=quiet)
                     continue
                 raise
             row = status(db, identity_id)
@@ -289,7 +297,7 @@ def run_batch(identities, seconds=120, stop_on_error=False, dry_run=False, quiet
         stop = threading.Event()
 
         def worker(index):
-            delay = start_offset(index)
+            delay = 0 if dry_run else start_offset(index)
             if delay:
                 time.sleep(delay)
             db = connect_db()

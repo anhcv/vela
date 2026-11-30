@@ -91,18 +91,18 @@ def is_social_step(page):
 def check_option(checkbox, timeout):
     if checkbox.is_checked(timeout=timeout):
         return
+    # The Collabs tab is often in the background while another worker owns the
+    # foreground. In-page clicks use the element's own handler and do not wait
+    # for animation frames that a hidden tab never produces.
+    checkbox.evaluate("el => el.click()")
+    if checkbox.is_checked(timeout=min(timeout, 4000)):
+        return
     label = checkbox.locator("xpath=ancestor::label[1]").filter(visible=True)
-    if label.count() == 1 and checkbox.evaluate("el => el.labels?.[0] === el.closest('label')"):
-        # Collabs renders some native inputs as 1px controls inside the clickable card.
-        label.click(timeout=timeout)
-        if not checkbox.is_checked(timeout=timeout):
-            # A styled card can swallow the pointer click; fall back to the
-            # element's own handler before reporting a mismatch.
-            checkbox.evaluate("el => el.click()")
-            if not checkbox.is_checked(timeout=min(timeout, 4000)):
-                raise CheckFailed("Collabs did not retain the selected checkbox option.")
-    else:
-        checkbox.check(timeout=timeout)
+    if label.count() == 1:
+        label.evaluate("el => el.click()")
+        if checkbox.is_checked(timeout=min(timeout, 4000)):
+            return
+    raise CheckFailed("Collabs did not retain the selected checkbox option.")
 
 
 def choice_controls(page):
@@ -147,7 +147,7 @@ def select_choices(page, step, preferences, recorder=None):
         if more.count() != 1:
             raise CheckFailed("The Collabs View more control is ambiguous.")
         previous = set(controls)
-        more.click(timeout=5000)
+        more.evaluate("el => el.click()")
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             controls = choice_controls(page)
@@ -171,7 +171,7 @@ def select_choices(page, step, preferences, recorder=None):
         control, toggle, _, _ = controls[key]
         try:
             if toggle:
-                control.click(timeout=5000)
+                control.evaluate("el => el.click()")
             else:
                 check_option(control, timeout=5000)
         except PlaywrightTimeout:
@@ -210,7 +210,7 @@ def apply_step(page, step, data, recorder=None):
         if select.count() == 1:
             select.select_option(label=data[step], timeout=5000)
         elif radio.count() == 1 and radio.is_visible():
-            radio.check(timeout=5000)
+            radio.evaluate("el => el.click()")
         else:
             raise CheckFailed("The Collabs country control is unavailable or ambiguous.")
     else:
@@ -233,7 +233,7 @@ def advance_setup(page, data, recorder=None):
             raise CheckFailed("The Collabs step does not expose exactly one expected navigation button.")
         if step != "values":
             apply_step(page, step, data, recorder)
-        button.click(timeout=8000)
+        button.evaluate("el => el.click()")
         heading.wait_for(state="hidden", timeout=10000)
         page.get_by_role("heading", name=SETUP_HEADING).filter(visible=True).first.wait_for(timeout=10000)
     return is_social_step(page)

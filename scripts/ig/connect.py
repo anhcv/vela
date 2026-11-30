@@ -41,6 +41,7 @@ CATEGORY_CHROME = {"back", "done", "messages", "cancel", "continue"}
 SCREEN_STALL_SECONDS = STALL_SECONDS
 UNKNOWN_SCREEN_SECONDS = 8.0
 MAX_RECOVERIES = RECOVERY_LIMIT
+CONSENT_WAIT_SECONDS = 20.0
 
 PRIMARY_ACTIONS = {
     "consent": ("Allow",),
@@ -197,12 +198,29 @@ def start_connect(context, page, handle):
         page.wait_for_timeout(1000)
     if button is None:
         raise Blocked("connect_button_missing", "The Instagram row has no Connect button.")
-    try:
-        with context.expect_page(timeout=8000) as popup:
-            button.click(timeout=10000)
-        ig = popup.value
-    except PlaywrightTimeout:
-        ig = page
+    before = list(context.pages)
+    if not js_click(button):
+        # A hidden Collabs tab never completes Playwright's pointer
+        # actionability checks; the in-page click is the same gesture the UI
+        # uses and navigates the tab without stealing focus from another worker.
+        raise Blocked("connect_button_missing", "The Instagram Connect button could not be clicked.")
+    deadline = time.monotonic() + 25
+    ig = page
+    while time.monotonic() < deadline:
+        if ig.is_closed():
+            break
+        candidates = [
+            item for item in context.pages
+            if item not in before and "instagram.com" in (urlsplit(item.url).hostname or "")
+        ]
+        if candidates:
+            ig = candidates[-1]
+            break
+        if not official_host(ig.url, COLLABS_HOST):
+            break
+        ig.wait_for_timeout(500)
+    if official_host(ig.url, COLLABS_HOST):
+        raise Blocked("connect_not_opened", "Connect did not leave the Collabs social screen.")
     try:
         ig.wait_for_load_state("domcontentloaded", timeout=30000)
     except PlaywrightTimeout:
@@ -230,7 +248,7 @@ def _text_screen(low):
         return "facebook"
     if "creator profile is ready" in low or "creator account is ready" in low:
         return "ready"
-    if "add profile photo" in low or "complete your profile" in low:
+    if "add profile photo" in low:
         return "profile_prompt"
     return None
 
@@ -266,7 +284,11 @@ def classify_instagram_screen(url, headings_list, buttons_list, text):
         return "cookie_consent"
     if any("flexible profile controls" in item or "simplified messaging" in item for item in heads):
         return "creator_benefits"
-    if any("add profile photo" in item or "complete your profile" in item for item in heads):
+    if any("add profile photo" in item for item in heads):
+        return "profile_prompt"
+    if any("complete your profile" in item for item in heads) and (
+        "onboarding" in path or "convert_to_professional" in path
+    ):
         return "profile_prompt"
     if "oauth" in path and "allow" in controls:
         return "consent"
@@ -528,10 +550,28 @@ def choose_category(page, categories, identity_id):
     return None
 
 
-def grant_access(page):
-    from playwright.sync_api import Error as PlaywrightError
-
-    # The consent page has two variants: a styled switch and a plain checkbox.
+def _enable_required(page):
+    """Turn on the required consent toggle without depending on a visible tab."""
+    changed = False
+    for switch in page.get_by_role("switch").all():
+        try:
+            if (switch.get_attribute("aria-checked") or "true").casefold() != "false":
+                continue
+            # force=True skips Playwright's animation-frame wait, which never
+            # completes in a background Collabs tab.
+            try:
+                switch.click(force=True, timeout=3000)
+            except Exception:
+                switch.evaluate("el => el.click()")
+            page.wait_for_timeout(700)
+            if (switch.get_attribute("aria-checked") or "").casefold() != "true":
+                box = switch.bounding_box()
+                if box:
+                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                    page.wait_for_timeout(500)
+            changed = True
+        except Exception:
+            continue
     boxes = page.get_by_role("checkbox")
     for number in range(min(boxes.count(), 4)):
         box = boxes.nth(number)
@@ -540,44 +580,55 @@ def grant_access(page):
                 "el => (el.labels?.[0]?.innerText || el.getAttribute('aria-label') || '')"
             ).casefold()
             if "required" in label and not box.is_checked():
-                box.evaluate("el => el.click()")
+                box.click(force=True, timeout=3000)
                 page.wait_for_timeout(400)
-        except PlaywrightError:
+                changed = True
+        except Exception:
             continue
-    switches = page.get_by_role("switch")
-    for number in range(min(switches.count(), 4)):
-        switch = switches.nth(number)
-        try:
-            if (switch.get_attribute("aria-checked") or "").casefold() == "false":
-                switch.evaluate("el => el.click()")
-                page.wait_for_timeout(600)
-        except PlaywrightError:
-            continue
-    if not click_button(page, "Allow", js=True):
-        raise Blocked("ui_changed", "The Instagram consent screen has no Allow button.")
+    return changed
+
+
+def grant_access(page):
+    # Enabling the required switch can lag behind the click and the Allow button
+    # stays disabled until Instagram accepts it. Wait for the enabled control
+    # instead of raising on the first look.
+    deadline = time.monotonic() + CONSENT_WAIT_SECONDS
+    allow = page.get_by_role("button", name=re.compile("^allow$", re.I)).filter(visible=True)
+    while time.monotonic() < deadline:
+        _enable_required(page)
+        allow = page.get_by_role("button", name=re.compile("^allow$", re.I)).filter(visible=True)
+        if allow.count() and allow.first.is_enabled():
+            break
+        page.wait_for_timeout(1000)
+    if not allow.count() or not allow.first.is_enabled():
+        raise Blocked("ui_changed", "The Instagram consent screen has no enabled Allow button.")
+    allow.first.evaluate("el => el.click()")
     page.wait_for_timeout(2500)
     if classify_instagram_screen(page.url, headings(page), buttons(page), body_text(page)) == "consent":
-        # The first click did not leave the screen; nudge the required toggle and
-        # click Allow once more through the pointer.
-        for toggle in page.locator('[role="switch"]').all():
-            try:
-                if (toggle.get_attribute("aria-checked") or "").casefold() == "false":
-                    toggle.evaluate("el => el.click()")
-                    page.wait_for_timeout(400)
-            except Exception:
-                continue
-        allow = page.get_by_role("button", name=re.compile("^allow$", re.I)).filter(visible=True)
-        if allow.count():
-            try:
-                box = allow.first.bounding_box()
-                if box:
-                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-            except Exception:
-                pass
+        # One pointer retry at the same coordinates; never reload the OAuth tab.
+        try:
+            box = allow.first.bounding_box()
+            if box:
+                page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        except Exception:
+            pass
 
 
 def finish_onboarding(page, identity_id, db=None):
-    if not click_button(page, "Next"):
+    # The connected row and its Next button render a moment after the OAuth
+    # callback. Click when it is ready instead of failing on the first look.
+    clicked = False
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if "community guidelines" in body_text(page).casefold():
+            clicked = True
+            break
+        if click_button(page, "Next", js=True):
+            clicked = True
+            break
+        page.wait_for_timeout(1000)
+    if not clicked:
+        capture(page, identity_id, "collabs-no-next")
         raise Blocked("ui_changed", "The connected social screen has no Next button.")
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -588,7 +639,7 @@ def finish_onboarding(page, identity_id, db=None):
     else:
         raise Blocked("ui_changed", "The community guidelines screen did not appear.")
     capture(page, identity_id, "collabs-guidelines")
-    if not click_button(page, "Sounds good"):
+    if not click_button(page, "Sounds good", js=True):
         raise Blocked("ui_changed", "The community guidelines screen has no Sounds good button.")
     if db is not None:
         update_run(db, identity_id, stage="guidelines_done", reason=None)
@@ -639,8 +690,8 @@ def connect_identity(db, identity_id, account, events=None):
         context = single_context(browser)
         page = collabs_page(context)
         ig = pending_instagram_tab(context)
-        page = _open_collabs(context, page, identity_id)
         if ig is None:
+            page = _open_collabs(context, page, identity_id)
             # Fail before the whole Collabs flow when the purchased session is
             # already dead; the pipeline then retires and buys a replacement.
             health_page = instagram_page(context)

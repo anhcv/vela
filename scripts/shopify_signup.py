@@ -393,8 +393,10 @@ def trial_entry_page(browser):
             break
     if page is None:
         page = browser.contexts[0].new_page()
-    page.goto(SIGNUP, wait_until="domcontentloaded", timeout=25000)
-    page.wait_for_timeout(1500)
+    if not signup_url(page.url):
+        # The old tab may be a 405/check page; reuse it but return to the entry.
+        page.goto(SIGNUP, wait_until="domcontentloaded", timeout=25000)
+        page.wait_for_timeout(1500)
     return page
 
 
@@ -684,7 +686,7 @@ def dismiss_passkey(page):
     not_now = page.get_by_role("button", name=re.compile(r"^not now$", re.I))
     try:
         if not_now.count() == 1 and not_now.is_visible() and not_now.is_enabled():
-            not_now.click(timeout=5000)
+            not_now.evaluate("el => el.click()")
             return True
     except TimeoutError:
         return False
@@ -752,7 +754,7 @@ def collabs_login(browser, alias, profile_data=None, account_pending=False, reco
             pass
         options = [item for item in sign_in.all() if item.is_visible()]
         if len(options) == 1 and official_host(page.url, "collabs.shopify.com"):
-            options[0].click(timeout=8000)
+            options[0].evaluate("el => el.click()")
 
     # Use only an account choice tied to this tab and the exact verified alias.
     watch = ScreenWatch(STALL_SECONDS)
@@ -817,7 +819,7 @@ def collabs_login(browser, alias, profile_data=None, account_pending=False, reco
                         "xpath=ancestor-or-self::*[self::a or self::button or @role='button'][1]",
                     )
             if option.count() == 1 and option.is_visible():
-                option.click(timeout=8000)
+                option.evaluate("el => el.click()")
                 choice_clicked = True
                 page.wait_for_timeout(500)
                 continue

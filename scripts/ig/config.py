@@ -50,6 +50,7 @@ NEXT_ACTION = {
     "collabs_state": "Mo tab Collabs trong dung profile, dua ve /onboarding/socials roi chay lai.",
     "collabs_return_missing": "Tab Instagram khong quay ve Collabs; bam Connect lai tu Collabs.",
     "connect_button_missing": "Collabs khong co nut Connect; chay ig_connect --inspect de xem tab.",
+    "connect_not_opened": "Bam Connect khong roi khoi man social; chay ig_connect --inspect, kiem tra tab IG roi chay lai.",
     "not_connected": "Collabs chua hien handle; doi 30s roi chay lai, khong bam Allow lan hai khi chua ro.",
     "ui_changed": "Doc anh evidence, doi chieu playbook muc Instagram; sua detection roi chay lai dung ID.",
     "unexpected_final_screen": "Man cuoi khong phai waitlist; chup anh va doi chieu voi muc tieu giai doan 1.",
