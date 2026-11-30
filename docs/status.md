@@ -52,15 +52,15 @@ Cả 5 identity đã ở `waitlist_ineligible`: Collabs hiển thị Instagram *
 | Identity | Handle Instagram | Collabs IG | Mốc |
 |---|---|---|---|
 | `0011` | `rajazevedo28832` | Connected | `waitlist_ineligible` |
-| `0013` | `wolf.4612126` | chưa | `blocked:ui_changed` — onboarding IG không tới màn consent, 3 lượt |
+| `0013` | `wolf.4612126` | chưa | `blocked:ui_changed` — phiên IG bị đăng xuất (/accounts/login), import lại không giữ cookie |
 | `0014` | `sadiakhan33769` | Connected | `waitlist_ineligible` |
 | `0015` | `vathud6740` | Connected | `waitlist_ineligible` |
 | `0016` | `pooafuwv615` | Connected | `waitlist_ineligible` |
 | `0017` | `yasinlbwz424` | Connected | `waitlist_ineligible` |
 | `0018` | `zrexjk3114` | Connected | `waitlist_ineligible` |
-| `0019` | `goose_3963446` | chưa | `blocked:ui_changed` — tab IG trắng, không tới consent |
+| `0019` | `goose_3963446` | Connected | `waitlist_ineligible` (18:51) |
 
-6/8 ID đạt `waitlist_ineligible`, mua **8 token Instagram** (mỗi ID một token, không mua lại). `0012` và `0020` chưa tới Phase B. Token vẫn nằm trong `.local/instagram-tokens.json`; `0013` và `0019` dùng lại được, không cần mua mới.
+Tính tới 30/11 18:55: **7/8** ID của lô này đạt `waitlist_ineligible`; `0013` còn vướng phiên IG (bị đăng xuất). Trong `0006`–`0010`, ba ID `0007`, `0008`, `0009` đã nối IG; `0006` và `0010` bị Instagram treo tài khoản nên cần người xử lý. `0012` và `0020` chưa tới Phase B. Token vẫn nằm trong `.local/instagram-tokens.json`; `0013` và `0019` dùng lại được, không cần mua mới.
 
 Chạy lại/kiểm tra bằng `python scripts/ig_status.py --identity N`; chạy cả lô bằng `python scripts/ig_run.py --identities 2-5 --json` (exit 2 kèm incident nếu có identity dừng). Checkpoint nằm ở bảng `instagram_run` trong `.local/vela-identities.sqlite3`, token ở `.local/instagram-tokens.json` (git-ignore). Chi tiết và bài học live ở [handoff tự động Instagram](../handoffs/2026-11-30-instagram-automation.md), thiết kế ở [instagram-automation.md](instagram-automation.md).
 
