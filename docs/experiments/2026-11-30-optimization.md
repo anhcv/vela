@@ -72,9 +72,9 @@ Kết quả: **1/4** qua trong lượt đầu (0032). Ba ID còn lại dừng v�
 
 | ID | Kết quả | Nguyên nhân |
 |---|---|---|
-| 0031 | `gpm_unavailable` | `ProxyCheckFailed` khi start profile, kể cả sau khi tự release profile đã xong |
+| 0031 | `account_pending` | Start được sau khi giải phóng session; form Accounts đúng alias nhưng **Create account** không điều hướng sau 2 lượt (giống 0012) → cần người |
 | 0032 | `waiting_social` | Qua sạch |
-| 0033 | `trial_unconfirmed` | 405 trial; chạy lại sau cooldown lên `email_found` nhưng chưa tới Collabs |
+| 0033 | `trial_unconfirmed` | 405 trial; chạy lại sau cooldown lên `email_found`, Collabs chưa chạy |
 | 0034 | `trial_unconfirmed` | 405 trial; chạy lại sau cooldown vẫn `trial_click_pending` |
 
 Đã thêm cơ chế tự cứu: `start_profile` serialize mọi lần start bằng `.local/locks/profile-start.lock`, và khi gặp `ProxyCheckFailed` thì gọi `sp_release.release_one` để stop một profile đã xong rồi thử lại (25–40s). Cơ chế chạy đúng nhưng **không tạo thêm được hard session** khi nhà cung cấp đã chạm hạn mức; đây là giới hạn dịch vụ, không phải lỗi code. `release_one` chỉ tính là giải phóng khi GPM trả `success:true`; profile đã stop trả `success:false/OK` không còn bị đếm nhầm.
