@@ -98,14 +98,24 @@ def instagram_connect_button(page):
 
 def pending_instagram_tab(context):
     """Resume a conversion tab left open by an interrupted run."""
+    parked = []
     candidates = []
     for page in context.pages:
         parsed = urlsplit(page.url)
         host = parsed.hostname or ""
-        if host.endswith("instagram.com") and (
-            "convert_to_professional" in parsed.path or "consent" in parsed.path
-        ):
+        if not host.endswith("instagram.com"):
+            continue
+        if "/accounts/suspended" in parsed.path:
+            # A tab left over from a retired account cannot be advanced.
+            parked.append(page)
+            continue
+        if "convert_to_professional" in parsed.path or "consent" in parsed.path:
             candidates.append(page)
+    for page in parked:
+        try:
+            page.goto("about:blank", wait_until="domcontentloaded", timeout=15000)
+        except Exception:
+            pass
     for page in candidates:
         if body_text(page, timeout=2500).strip():
             return page
@@ -260,6 +270,9 @@ def advance_instagram(ig, identity_id, categories, on_stage=None):
                 taken.add("granted")
                 if on_stage:
                     on_stage("oauth_allowed")
+            elif attempts[screen] == 3:
+                # A first Allow that did not take is retried once, not in a loop.
+                grant_access(ig)
         elif screen == "change":
             if "change" not in taken:
                 capture(ig, identity_id, "ig-change-professional")
@@ -423,6 +436,25 @@ def grant_access(page):
             continue
     if not click_button(page, "Allow", js=True):
         raise Blocked("ui_changed", "The Instagram consent screen has no Allow button.")
+    page.wait_for_timeout(2500)
+    if detect_instagram_screen(body_text(page).casefold()) == "consent":
+        # The first click did not leave the screen; nudge the required toggle and
+        # click Allow once more through the pointer.
+        for toggle in page.locator('[role="switch"]').all():
+            try:
+                if (toggle.get_attribute("aria-checked") or "").casefold() == "false":
+                    toggle.evaluate("el => el.click()")
+                    page.wait_for_timeout(400)
+            except Exception:
+                continue
+        allow = page.get_by_role("button", name=re.compile("^allow$", re.I)).filter(visible=True)
+        if allow.count():
+            try:
+                box = allow.first.bounding_box()
+                if box:
+                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            except Exception:
+                pass
 
 
 def finish_onboarding(page, identity_id, db=None):

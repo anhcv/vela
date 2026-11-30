@@ -20,8 +20,8 @@ from vela import applystore  # noqa: E402
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--declined-after-days", type=int, default=30)
-    parser.add_argument("--pending-after-days", type=int, default=60,
+    parser.add_argument("--declined-after-days", type=int, default=7)
+    parser.add_argument("--pending-after-days", type=int, default=14,
                         help="0 keeps pending applications untouched")
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument("--dry-run", action="store_true")

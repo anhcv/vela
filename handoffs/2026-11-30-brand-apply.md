@@ -63,7 +63,7 @@ Nộp thật chỉ khi có `--commit`. Dừng/khôi phục: đọc `.local/incid
 
 1. **Merchant phản hồi partnership `10552292`.** Khi brand duyệt, chạy `ap_sync --identity 2` để lưu `affiliate_link`, rồi `python -m vela links` để xuất cho Ads.
 2. **Quota còn 9** cho `0002` trong cửa sổ hiện tại. Khi chạy đủ lô, dùng `ap_run --all --commit --workers 3`; mỗi account tự lấp 10 lượt/tuần, request cũ trượt khỏi cửa sổ sau 7 ngày.
-3. **Recycle:** `ap_recycle.py` đã mở brand `declined` sau 30 ngày; chưa bật recycle `pending` (mặc định 0) và chưa đặt lịch. Cần chốt cooldown 30/60/90 ngày.
+3. **Recycle:** `ap_recycle.py` mở brand `declined` sau 7 ngày, `pending` sau 14 ngày; chưa đặt lịch. Mỗi lần recycle xóa answer cache để application mới có bộ trả lời mới.
 4. **Keepalive:** chạy `ap_keepalive --due` mỗi 3 giờ bằng Task Scheduler; account chưa có cookie cần `ap_session`/`ap_run` mint lần đầu. 14/15 account hiện chưa có cookie cache.
 5. **Gender enum** chưa xác minh. Pipeline chỉ gửi `creatorProfile.gender` khi brand yêu cầu `GENDER`; nếu `userErrors` báo enum, sửa một dòng trong `draft.creator_profile_payload`.
 6. **API nội bộ**: đã đọc từ app, không phải API công khai. Trước khi tăng quy mô, xác nhận lại với Shopify/hỗ trợ; giữ tải trọng như người dùng thật.
@@ -73,7 +73,7 @@ Nộp thật chỉ khi có `--commit`. Dừng/khôi phục: đọc `.local/incid
 
 - Mỗi brand một browser page là quá đắt. Cookie + CSRF + HTTP GraphQL nhanh hơn và ổn định hơn; browser chỉ cần một lần để mint/refresh phiên.
 - Token CSRF là one-use và được response xoay vòng; client phải cập nhật sau mỗi response, nếu không sẽ 401 hàng loạt.
-- `ApplicationQuery` trả `UNAUTHORIZED` cho brand đã đóng; đó là tín hiệu hợp lệ để park brand 30 ngày, không phải lỗi tool.
+- `ApplicationQuery` trả `UNAUTHORIZED` cho brand đã đóng; brand được đánh dấu `closed` vĩnh viễn cho pipeline, không phải lỗi tool.
 - Catalog cũ đủ URL nhưng thiếu category; policy chỉ có thể chạy sau khi nhập `--full`. Đừng coi “18.992 brand” là “18.992 brand có thể apply”.
 - Giới hạn 10/tuần biến bài toán từ “quét hết” thành “xếp hạng + chạy cuốn chiếu”; dashboard phải hiển thị quota, nếu không sẽ hiểu sai tiến độ.
 - Rule layer xử lý phần lớn câu hỏi; chi phí AI chỉ còn ở câu free text. Đây là điểm tiết kiệm chính, không phải chọn model rẻ hơn.

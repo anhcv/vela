@@ -499,6 +499,20 @@ def account_form_ready(page, create, browser, identity, config, notice):
         page.wait_for_timeout(1500)
     if enabled(20000):
         return page, create
+    # Shopify can keep Create account disabled until the password field sees real
+    # typing; fill() alone leaves the button inert on some profiles.
+    password = config.get("SHOPIFY_SHOP_PW")
+    if password and field.count() == 1:
+        try:
+            field.first.click(timeout=4000)
+            field.first.fill("", timeout=4000)
+            field.first.type(password, delay=30, timeout=15000)
+            page.keyboard.press("Tab")
+        except TimeoutError:
+            pass
+        page.wait_for_timeout(1500)
+        if enabled(15000):
+            return page, create
     page.reload(wait_until="domcontentloaded", timeout=25000)
     form = shopify_account_form(browser, identity["alias"], config.get("SHOPIFY_SHOP_PW"))
     if form is None:

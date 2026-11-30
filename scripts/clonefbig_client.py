@@ -22,7 +22,7 @@ from check_connections import CheckFailed, NoRedirect
 BUY_URL = "https://clonefbig.com/api/buy_product"
 PRODUCT_ID = 16
 ORDERS_DIR = Path(".local/clonefbig/orders")
-MAX_REPURCHASE = 2
+MAX_REPURCHASE = 3
 
 
 class PurchaseFailed(CheckFailed):

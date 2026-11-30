@@ -58,6 +58,8 @@ def confirm_login(context, page, expected):
         raise Blocked("token_invalid", "Instagram redirected the imported session back to the login form.")
     text = body_text(page)
     lowered = text.casefold()
+    if "/accounts/suspended" in page.url or "confirm you're human" in lowered or "confirm you are human" in lowered:
+        raise Blocked("account_suspended", "Instagram suspended this account and asks for a human check.")
     if any(marker in lowered for marker in CHALLENGE_MARKERS):
         raise Blocked("login_challenge", "Instagram asked for a login challenge instead of accepting the session.")
     if "isn't available" in lowered or "page not found" in lowered:

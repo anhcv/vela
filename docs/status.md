@@ -22,7 +22,7 @@ Bằng chứng nộp: `.local/evidence/ap/0002/20261130T180017-apply-brand-bce4f
 
 Tool: `scripts/ap_session.py`, `ap_api.py`, `ap_keepalive.py`, `ap_survey.py`, `ap_draft.py`, `ap_apply.py`, `ap_sync.py`, `ap_recycle.py`, `ap_run.py`, `ap_status.py`, `ap_dashboard.py`; CLI `vela links` xuất affiliate link cho Ads. Thiết kế và lệnh chạy ở [brand-apply.md](brand-apply.md), API ở [collabs-api.md](collabs-api.md), giọng văn ở [apply-style.md](apply-style.md).
 
-Việc còn chờ: (1) chờ brand phản hồi partnership `10552292`; (2) khi có brand duyệt, chạy `ap_sync --identity 2` rồi `vela links`; (3) chạy thêm brand còn quota (9 lượt) khi Anh giao; (4) chốt lịch chạy `ap_keepalive --due` và `ap_run --all`; (5) quyết định cooldown recycle declined (30/60/90 ngày) và có bật recycle pending không.
+Việc còn chờ: (1) chờ brand phản hồi partnership `10552292`; (2) khi có brand duyệt, chạy `ap_sync --identity 2` rồi `vela links`; (3) chạy thử manual toàn bộ quota 15 account rồi đo tốc độ; (4) đặt lịch `ap_keepalive --due` và `ap_run --all` sau vài lần chạy tay; (5) cooldown recycle đã chốt 7/14 ngày, bật recycle pending.
 
 ## Onboarding
 
@@ -52,7 +52,7 @@ Cả 5 identity đã ở `waitlist_ineligible`: Collabs hiển thị Instagram *
 | Identity | Handle Instagram | Collabs IG | Mốc |
 |---|---|---|---|
 | `0011` | `rajazevedo28832` | Connected | `waitlist_ineligible` |
-| `0013` | `wolf.4612126` | chưa | `blocked:ui_changed` — phiên IG bị đăng xuất (/accounts/login), import lại không giữ cookie |
+| `0013` | `rabbit.2221464` | Connected | `waitlist_ineligible` (19:20) — token cũ bị đăng xuất, đã thay token mới |
 | `0014` | `sadiakhan33769` | Connected | `waitlist_ineligible` |
 | `0015` | `vathud6740` | Connected | `waitlist_ineligible` |
 | `0016` | `pooafuwv615` | Connected | `waitlist_ineligible` |
@@ -60,7 +60,9 @@ Cả 5 identity đã ở `waitlist_ineligible`: Collabs hiển thị Instagram *
 | `0018` | `zrexjk3114` | Connected | `waitlist_ineligible` |
 | `0019` | `goose_3963446` | Connected | `waitlist_ineligible` (18:51) |
 
-Tính tới 30/11 18:55: **7/8** ID của lô này đạt `waitlist_ineligible`; `0013` còn vướng phiên IG (bị đăng xuất). Trong `0006`–`0010`, ba ID `0007`, `0008`, `0009` đã nối IG; `0006` và `0010` bị Instagram treo tài khoản nên cần người xử lý. `0012` và `0020` chưa tới Phase B. Token vẫn nằm trong `.local/instagram-tokens.json`; `0013` và `0019` dùng lại được, không cần mua mới.
+**Tổng: 19/20 tài khoản đã nối Instagram** (`0001`–`0019`). Chỉ còn `0020`: trial đã mở nhưng nút **Create account** không bật sau 3 lượt (đã blur + gõ lại mật khẩu + reload) — cần người. Chi phí phiên này: **17 token Instagram mua mới**, trong đó 4–6 token là thay thế cho tài khoản bị treo/đăng xuất.
+
+Tính tới 30/11 19:20: **cả 8 ID của lô này đã đạt `waitlist_ineligible`**. Trong `0006`–`0010`: `0006`, `0007`, `0008`, `0009`, `0010` đều đã nối IG (hai ID `0006`, `0010` phải thay token vì Instagram treo tài khoản). `0012` và `0020` chưa tới Phase B. Token vẫn nằm trong `.local/instagram-tokens.json`; `0013` và `0019` dùng lại được, không cần mua mới.
 
 Chạy lại/kiểm tra bằng `python scripts/ig_status.py --identity N`; chạy cả lô bằng `python scripts/ig_run.py --identities 2-5 --json` (exit 2 kèm incident nếu có identity dừng). Checkpoint nằm ở bảng `instagram_run` trong `.local/vela-identities.sqlite3`, token ở `.local/instagram-tokens.json` (git-ignore). Chi tiết và bài học live ở [handoff tự động Instagram](../handoffs/2026-11-30-instagram-automation.md), thiết kế ở [instagram-automation.md](instagram-automation.md).
 

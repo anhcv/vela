@@ -131,7 +131,7 @@ python scripts/ap_survey.py --identity 2 --brand "Tên brand" --reset
 - **Quota** là cửa sổ 7 ngày của **từng account**. Sau 7 ngày, application cũ trượt khỏi cửa sổ nên account có 10 lượt mới. Application đó **không biến mất** khỏi brand; brand vẫn giữ application và trạng thái chờ duyệt.
 - **Brand slot** là chính sách của Vela, không phải giới hạn của Collabs. Về mặt kỹ thuật, một account khác có quota riêng và có thể nộp cùng brand; Vela chủ động chặn bằng `brands.applied_creator` để lần đầu phủ nhiều brand nhất.
 - `applications.cohort_week` ghi tuần gửi (`YYYY-Www`, `%W` UTC) để đo hiệu quả theo tuần và làm mốc recycle. Dashboard có bảng “Theo tuần”.
-- Khi pool cạn hoặc đến lịch, chạy `ap_recycle.py`: brand `declined` quá `--declined-after-days` (mặc định 30) được mở slot; brand còn `submitted` mở khi quá `--pending-after-days` (mặc định 60; đặt 0 để không đụng). Brand `approved` **không bao giờ** recycle.
+- Khi pool cạn hoặc đến lịch, chạy `ap_recycle.py`: brand `declined` quá `--declined-after-days` (mặc định 7) được mở slot; brand còn `submitted` mở khi quá `--pending-after-days` (mặc định 14; đặt 0 để không đụng). Brand `approved` **không bao giờ** recycle.
 - Recycle xóa `applied_creator/claim`, tăng `recycle_count`, ghi `brand_recycles`, xóa `apply_answers` và đưa survey về `none` để lần sau đọc form mới. Account khác có thể nộp lại; application cũ vẫn nằm trong lịch sử.
 - `ap_run --recycle` gọi recycle trước khi chọn brand. Với lịch chạy 500 application/ngày, pool 16.284 brand cạn sau khoảng 33 ngày nếu không recycle; recycle declined giữ dòng brand quay vòng mà không đụng brand đã duyệt.
 
@@ -178,9 +178,9 @@ python scripts/ap_sync.py --identities 2-5 --json
 # Chạy song song nhiều account, mỗi account lấp đầy quota tuần
 python scripts/ap_run.py --all --commit --workers 3 --max-applications 500 --json
 
-# Mở lại brand đã từ chối sau cooldown (mặc định 30 ngày), không đụng brand approved
-python scripts/ap_recycle.py --declined-after-days 30 --dry-run --json
-python scripts/ap_recycle.py --declined-after-days 30 --json
+# Mở lại brand đã từ chối/pending sau cooldown (mặc định 7/14 ngày), không đụng brand approved
+python scripts/ap_recycle.py --declined-after-days 7 --pending-after-days 14 --dry-run --json
+python scripts/ap_recycle.py --declined-after-days 7 --pending-after-days 14 --json
 python scripts/ap_run.py --all --commit --workers 3 --recycle --json
 
 # Xuất link cho Ads
@@ -239,7 +239,7 @@ Tham số an toàn của `ap_run`: `--workers` (mặc định 3, tối đa 6), `
 
 1. **Chờ brand phản hồi** partnership `10552292`. Khi có APPROVED, `ap_sync` sẽ lưu `affiliate_link` vào `partnerships` và `vela links` xuất được ngay.
 2. **Mở rộng 50 account/ngày:** cần chạy `sp_run`/`ig_run` cho lô mới, rồi `ap_keepalive --due`/`ap_run --all` theo lịch. Đo thời gian mở browser khi mint phiên và tỷ lệ lỗi proxy.
-3. **Xoay vòng sau khi hết danh sách:** `ap_recycle.py` mở brand `declined` sau 30 ngày và `pending` sau 60 ngày (mặc định); brand `closed`/`invalid`/`mismatch` không được recycle tự động. Chưa có lịch tự động; theo dõi tỷ lệ phản hồi để chọn cooldown 30/60/90 ngày.
+3. **Xoay vòng sau khi hết danh sách:** `ap_recycle.py` mở brand `declined` sau 7 ngày và `pending` sau 14 ngày (mặc định); brand `closed`/`invalid`/`mismatch` không được recycle tự động. Chưa có lịch tự động; theo dõi tỷ lệ phản hồi để chỉnh cooldown.
 4. **Gender enum**: chỉ gửi khi brand yêu cầu; nếu API trả `userErrors`, sửa một lần trong `draft.creator_profile_payload`.
 5. **Harvest/payout + Ads** ở phiên sau; `PartnershipsAnalyticsQuery`, `Payouts` đã có trong inventory.
 6. **Điều khoản**: pipeline dùng API nội bộ của app. Trước khi tăng quy mô, cần xác nhận lại với Shopify/hỗ trợ và giữ tải trọng như người dùng thật.

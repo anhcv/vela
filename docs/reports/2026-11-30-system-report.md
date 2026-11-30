@@ -105,9 +105,10 @@ Nguồn policy: policy overview, dangerous products, inappropriate/sexual conten
 - **Phiên Collabs** sống 24 giờ và được server trượt hạn sau mỗi request authenticated. `ap_keepalive.py --due` gọi `UserDataQuery` mỗi ~6 giờ để giữ phiên; browser chỉ mở khi cookie đã chết. Đây là cách rẻ nhất để giữ 50+ account sống qua ngày.
 - **Quota** là cửa sổ 7 ngày của từng account. Sau 7 ngày, application cũ trượt khỏi cửa sổ nên account có 10 lượt mới; application đó **không** biến mất khỏi brand.
 - **Brand slot** là chính sách của Vela, không phải giới hạn Collabs. Vòng đầu, một brand chỉ một account nộp (`brands.applied_creator`) để phủ nhiều brand nhất. Brand đã duyệt bỏ qua vĩnh viễn.
-- **Recycle**: `ap_recycle.py` mở lại brand `declined` sau 30 ngày (mặc định); brand còn `submitted` chỉ mở khi đặt `--pending-after-days`; brand `approved` không bao giờ recycle. Recycle xóa answer cache và đưa survey về `none` để account khác đọc form mới.
+- **Recycle**: `ap_recycle.py` mở lại brand `declined` sau 7 ngày và `pending` sau 14 ngày (mặc định); brand `approved` không bao giờ recycle. Recycle xóa answer cache và đưa survey về `none` để account khác đọc form mới.
 - **Cohort tuần**: `applications.cohort_week` (`YYYY-Www`) là mốc đo và là đầu vào cho chính sách recycle. Dashboard có bảng theo tuần.
-- **Quy mô**: 16.284 brand allowed; ở 500 application/ngày, một vòng phủ hết khoảng 33 ngày. Recycle declined sau 30 ngày giữ dòng brand quay vòng mà không đụng brand đã duyệt. Đây là lý do cần recycle thay vì chờ quota tuần.
+- **Tuần tự tăng tốc**: giả định 50 account mới/ngày, mỗi account 10 application/tuần. Tuần 1 có 350 account → 3.500 application/tuần (500/ngày). Sang tuần 2, 350 account cũ gửi tiếp 10 + 350 account mới → 7.000/tuần (1.000/ngày). Tuần 3 là 10.500/tuần (1.500/ngày). Cộng dồn: hết tuần 1 = 3.500; hết tuần 2 = 10.500; còn 5.783 brand → tuần 3 chạy thêm ~3,9 ngày. **Phủ hết 16.283 brand còn lại trong khoảng 18 ngày** nếu giữ nhịp 50 account/ngày và không có brand chết/bị loại. Nếu chỉ tạo 50 account/tuần thì mất khoảng 8 tuần; nếu 80% brand còn sống, rút ngắn còn khoảng 14–15 ngày.
+- **Vì sao recycle 7/14**: brand declined quay lại sau 7 ngày, pending sau 14 ngày; mỗi lần recycle xóa cache đáp án nên application mới có bộ trả lời mới, không lặp văn bản. Điều này giữ pool không cạn trước khi mở rộng nguồn brand.
 - **Partnership/link**: `ap_sync` lưu `partnerships` (status, affiliate code/link, commission/discount rules); `vela links` xuất danh sách sẵn sàng cho Ads.
 
 ## 7. Dashboard

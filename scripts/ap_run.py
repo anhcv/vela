@@ -137,7 +137,7 @@ def run_identity(identity_id, args, events, budget, quiet=False):
                "submitted": [], "skipped": [],
                "needs_human": [], "errors": [], "state": "ok"}
     try:
-        with state.open_catalog() as db:
+        with state.open_catalog(init=False) as db:
             identity = state.identity(identity_id)
             creator = state.creator_for(db, identity_id)
             quota, remaining = local_remaining(db, identity_id)
@@ -197,13 +197,17 @@ def run_identity(identity_id, args, events, budget, quiet=False):
         summary["state"] = f"blocked:{reason}"
         summary["error"] = str(error)
         try:
-            with state.open_catalog() as db:
+            with state.open_catalog(init=False) as db:
                 creator = state.creator_for(db, identity_id)
                 payload = {"creator": creator["id"], "handle": creator["handle"],
                            "quota": applystore.quota(db, identity_id)}
         except Exception:
             payload = {}
         state.write_incident(identity_id, "run", reason, error, payload)
+    except Exception as error:  # noqa: BLE001 - one account must not crash the batch
+        summary["state"] = "blocked:unexpected"
+        summary["error"] = f"{type(error).__name__}: {error}"[:300]
+        state.write_incident(identity_id, "run", "unexpected", error, {})
     return summary
 
 
@@ -229,8 +233,8 @@ def main():
     parser.add_argument("--claim-ttl-minutes", type=int, default=90)
     parser.add_argument("--recycle", action="store_true",
                         help="release old declined/pending brand slots before selecting")
-    parser.add_argument("--recycle-declined-days", type=int, default=30)
-    parser.add_argument("--recycle-pending-days", type=int, default=60,
+    parser.add_argument("--recycle-declined-days", type=int, default=7)
+    parser.add_argument("--recycle-pending-days", type=int, default=14,
                         help="0 disables recycling still-pending applications")
     parser.add_argument("--recycle-limit", type=int, default=200)
     parser.add_argument("--no-sync-creators", action="store_true")

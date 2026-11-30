@@ -155,9 +155,9 @@ def run_identity(identity_id, max_repurchase=MAX_REPURCHASE, dry_run=False, even
                         retried_same_token = True
                         _emit(events, identity_id, "import", "retry", "same token", time.monotonic() - started, quiet=quiet)
                         continue
-                    if error.reason == "token_invalid" and attempts < max_repurchase + 1:
+                    if error.reason in {"token_invalid", "account_suspended"} and attempts < max_repurchase + 1:
                         _emit(events, identity_id, "import", "retry", "new token", time.monotonic() - started, quiet=quiet)
-                        retire_account(db, identity_id, "token_invalid")
+                        retire_account(db, identity_id, error.reason)
                         account = buy_identity(db, identity_id, load_config(), max_repurchase)
                         continue
                     update_run(db, identity_id, stage="blocked", reason=error.reason)

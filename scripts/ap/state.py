@@ -18,6 +18,12 @@ for path in (config.ROOT / "src", config.ROOT / "scripts"):
     if text not in sys.path:
         sys.path.insert(0, text)
 
+try:  # Windows consoles default to cp1252; brand names are UTF-8.
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except (AttributeError, ValueError):
+    pass
+
 from vela import applystore, store  # noqa: E402
 
 
@@ -66,10 +72,10 @@ def load_env(path=None):
         os.environ[key] = value
 
 
-def open_catalog():
+def open_catalog(init=True):
     if not config.CATALOG_DB.is_file():
         raise ApError("unexpected", "The catalog database is missing. Run vela init and import first.")
-    db = store.connect(config.CATALOG_DB, init=True)
+    db = store.connect(config.CATALOG_DB, init=init)
     db.row_factory = sqlite3.Row
     return db
 

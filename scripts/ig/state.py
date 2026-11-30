@@ -126,3 +126,4 @@ def retire_account(db, identity_id, reason):
     if account:
         store["retired"].append({**account, "identity_id": identity_id, "reason": reason})
         save_store(store)
+    return bool(account)

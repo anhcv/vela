@@ -14,7 +14,7 @@ from ig.pipeline import parse_identities, run_batch
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--identities", required=True, help="e.g. 2-5 or 6,8,10")
-    parser.add_argument("--max-repurchase", type=int, default=2, choices=range(0, 3))
+    parser.add_argument("--max-repurchase", type=int, default=3, choices=range(0, 4))
     parser.add_argument("--retry-transient", type=int, default=1, choices=range(0, 3),
                         help="retry network timeouts before writing an incident")
     parser.add_argument("--stop-on-error", action="store_true")
