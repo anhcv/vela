@@ -6,6 +6,7 @@ SQLite access, auto-replacement of dead Instagram accounts and the worker pool.
 """
 
 from contextlib import closing
+import json
 import os
 from pathlib import Path
 import re
@@ -343,6 +344,14 @@ class PoolTests(unittest.TestCase):
                 lease.release()
             runtime_pool.ProfileLease("profile-1", root=folder).acquire().release()
 
+    def test_lease_from_a_dead_process_is_reclaimed_immediately(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "profile-1.lock"
+            path.write_text(json.dumps({"pid": 999999, "at": "x"}), encoding="utf-8")
+            lease = runtime_pool.ProfileLease("profile-1", root=folder)
+            lease.acquire()
+            lease.release()
+
     def test_stale_lease_is_reclaimed(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "profile-1.lock"
@@ -628,6 +637,8 @@ class StartRecoveryTests(unittest.TestCase):
             patch.object(shopify_signup, "gpm_base_url", return_value="http://127.0.0.1:1/api/v1"),
             patch("sp_release.release_one", return_value=[9]) as release,
             patch("sp.state.connect_db", return_value=db),
+            patch("profile_queue.ensure_capacity", return_value=[]),
+            patch("profile_queue.note_start"),
             patch.object(shopify_signup.time, "sleep", lambda seconds: None),
         ):
             started = shopify_signup.start_profile({}, "p1")

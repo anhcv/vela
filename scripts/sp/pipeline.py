@@ -33,7 +33,7 @@ def classify(error):
     if explicit:
         return explicit
     message = str(error)
-    if re.search(r"method not allowed|shopify_method_not_allowed", message, re.I):
+    if re.search(r"method not allowed|shopify_method_not_allowed|trial click stayed unconfirmed", message, re.I):
         return "trial_unconfirmed"
     if re.search(r"connection (?:check|needs to be verified)|checking the connection", message, re.I):
         return "bot_check"
