@@ -43,12 +43,8 @@ def single_context(browser):
 def instagram_page(context):
     pages = [page for page in context.pages if (urlsplit(page.url).hostname or "").endswith("instagram.com")]
     if pages:
-        page = pages[-1]
-        page.bring_to_front()
-        return page
-    page = context.new_page()
-    page.bring_to_front()
-    return page
+        return pages[-1]
+    return context.new_page()
 
 
 def collabs_page(context):

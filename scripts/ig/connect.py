@@ -1,4 +1,10 @@
-"""Drive the official Collabs/Instagram connect screens."""
+"""Drive the official Collabs/Instagram connect screens.
+
+A screen that stops moving is recovered in up to two steps and then dropped as
+`needs_human`. The Instagram tab is never reloaded during OAuth: the recovery
+ladder parks it on about:blank and clicks Connect again from Collabs, because a
+reload loses the OAuth continuation state.
+"""
 
 import re
 import time
@@ -7,10 +13,17 @@ from urllib.parse import urlsplit
 from check_connections import CheckFailed, load_config
 from collabs_onboarding import advance_setup, match_step
 from corrected_identity_list import FINAL_IDENTITY_LIST, load_final_profile
+from labels import ig_category_choices
+from runtime_guard import (
+    BLANK_SCREEN_SECONDS, RECOVERY_LIMIT, STALL_SECONDS, RecoveryLadder, ScreenWatch,
+    add_recovery, body_text, buttons, capture_unknown, click_first, dismiss_overlay,
+    headings, write_json_evidence,
+)
 from shopify_signup import official_host
 
-from .browser import body_text, capture, collabs_page, profile_browser, single_context, wait_for_collabs
-from .config import COLLABS_HOST
+from .browser import capture, collabs_page, instagram_page, profile_browser, single_context, wait_for_collabs
+from .config import COLLABS_HOST, EVIDENCE_ROOT
+from .import_cookies import check_session_health
 from .state import Blocked, ensure_run, identity_categories, update_run
 from .token import parse_token
 
@@ -25,9 +38,29 @@ CATEGORY_BY_CONTENT = {
 CATEGORY_FALLBACK = ("Personal blog", "Product/service", "Art")
 CATEGORY_CHROME = {"back", "done", "messages", "cancel", "continue"}
 
+SCREEN_STALL_SECONDS = STALL_SECONDS
+UNKNOWN_SCREEN_SECONDS = 8.0
+MAX_RECOVERIES = RECOVERY_LIMIT
+
+PRIMARY_ACTIONS = {
+    "consent": ("Allow",),
+    "change": ("Change",),
+    "switch": ("Continue", "Switch", "OK"),
+    "choose_type": ("Next",),
+    "creator_benefits": ("Next",),
+    "category": ("Done",),
+    "cookie_consent": ("Decline optional cookies", "Allow all cookies"),
+    "facebook": ("Not now",),
+    "ready": ("Done",),
+    "profile_prompt": ("Next", "Skip", "Done"),
+}
+
 
 def category_choices(categories):
     for label in categories:
+        hit = ig_category_choices([label])
+        if hit:
+            return hit
         hit = CATEGORY_BY_CONTENT.get((label or "").strip().casefold())
         if hit:
             return hit
@@ -170,7 +203,6 @@ def start_connect(context, page, handle):
         ig = popup.value
     except PlaywrightTimeout:
         ig = page
-    ig.bring_to_front()
     try:
         ig.wait_for_load_state("domcontentloaded", timeout=30000)
     except PlaywrightTimeout:
@@ -178,10 +210,10 @@ def start_connect(context, page, handle):
     return ig
 
 
-def detect_instagram_screen(low):
+def _text_screen(low):
+    """Text-only classifier kept for a page that has no readable role tree."""
     if "is requesting access to" in low:
         return "consent"
-    # The professional-profile dialog floats above the category screen, so it wins.
     if "switch to a professional profile" in low or "switch to a professional account" in low:
         return "switch"
     if "change to professional profile" in low or "change to professional account" in low:
@@ -203,62 +235,138 @@ def detect_instagram_screen(low):
     return None
 
 
-def advance_instagram(ig, identity_id, categories, on_stage=None):
-    deadline = time.monotonic() + 300
+def classify_instagram_screen(url, headings_list, buttons_list, text):
+    """Structural first: host + path + heading + button role; text is the backup."""
+    path = urlsplit(url).path.casefold() if url else ""
+    host = (urlsplit(url).hostname or "").casefold() if url else ""
+    if host and not host.endswith("instagram.com"):
+        return None
+    heads = [str(item).casefold() for item in (headings_list or [])]
+    controls = [str(item).casefold() for item in (buttons_list or [])]
+    low = str(text or "").casefold()
+    if path.startswith("/oauth/") or path.startswith("/accounts/oauth"):
+        if "allow" in controls or "is requesting access to" in low:
+            return "consent"
+    if any("is requesting access to" in item for item in heads):
+        return "consent"
+    # The professional dialog floats above the category screen, so it wins.
+    if any(re.search(r"^switch to (a )?professional (profile|account)", item) for item in heads):
+        return "switch"
+    if any(re.search(r"^change to (a )?professional (profile|account)", item) for item in heads):
+        return "change"
+    if any("select a category" in item for item in heads):
+        return "category"
+    if any("which best describes you" in item for item in heads):
+        return "choose_type"
+    if any("connect to facebook" in item for item in heads):
+        return "facebook"
+    if any(re.search(r"creator (profile|account) is ready", item) for item in heads):
+        return "ready"
+    if any("use of cookies" in item for item in heads):
+        return "cookie_consent"
+    if any("flexible profile controls" in item or "simplified messaging" in item for item in heads):
+        return "creator_benefits"
+    if any("add profile photo" in item or "complete your profile" in item for item in heads):
+        return "profile_prompt"
+    if "oauth" in path and "allow" in controls:
+        return "consent"
+    return _text_screen(low)
+
+
+def detect_instagram_screen(source, text=None, headings_list=None, buttons_list=None):
+    """Accept a page (structural read) or a plain string (legacy text path)."""
+    if isinstance(source, str):
+        return classify_instagram_screen(None, headings_list, buttons_list, source)
+    page = source
+    sample = body_text(page) if text is None else text
+    heads = headings(page) if headings_list is None else headings_list
+    controls = buttons(page) if buttons_list is None else buttons_list
+    return classify_instagram_screen(page.url, heads, controls, sample)
+
+
+def _recover(ig, identity_id, symptom, screen, ladder, reconnect, events):
+    """Use the rung that matches the symptom; the hard cap is two actions."""
+    if symptom == "blank" and reconnect is not None and "restart" not in ladder.actions:
+        rung = "restart"
+    elif symptom == "blank":
+        rung = "dismiss" if "dismiss" not in ladder.actions else "reclick"
+    elif "dismiss" not in ladder.actions:
+        rung = "dismiss"
+    elif "reclick" not in ladder.actions:
+        rung = "reclick"
+    elif reconnect is not None and "restart" not in ladder.actions:
+        rung = "restart"
+    else:
+        rung = None
+    if rung is None or not ladder.take(rung):
+        raise Blocked(
+            "needs_human",
+            f"The Instagram screen '{screen or 'blank'}' did not advance after {ladder.count} recoveries.",
+        )
+    add_recovery(events, identity_id, rung, screen)
+    print(f"Identity {identity_id:04d}: recovery {rung} on {screen or 'blank'} screen.", flush=True)
+    if rung == "dismiss":
+        dismiss_overlay(ig)
+        return ig
+    if rung == "reclick":
+        names = PRIMARY_ACTIONS.get(screen) or ("Continue", "Next", "Done", "Allow", "Change")
+        click_first(ig, names)
+        return ig
+    if rung == "restart":
+        try:
+            ig.goto("about:blank", wait_until="domcontentloaded", timeout=15000)
+        except Exception:
+            pass
+        return reconnect()
+    return ig
+
+
+def advance_instagram(ig, identity_id, categories, on_stage=None, reconnect=None, events=None):
+    """Walk the conversion flow without a fixed overall screen timeout."""
+    ladder = RecoveryLadder(MAX_RECOVERIES)
+    watch = ScreenWatch(SCREEN_STALL_SECONDS)
     taken = set()
-    attempts = {}
     announced = None
-    blank_since = None
-    reloads = 0
-    while time.monotonic() < deadline:
-        if ig.is_closed():
-            return
-        host = urlsplit(ig.url).hostname or ""
+    unknown_since = None
+    while True:
+        if ig is None or ig.is_closed():
+            raise Blocked("needs_human", "The Instagram tab closed in the middle of the OAuth flow.")
+        parsed = urlsplit(ig.url)
+        host = parsed.hostname or ""
         if host.endswith(COLLABS_HOST):
             return
         text = body_text(ig)
-        low = text.casefold()
+        heads = headings(ig)
+        controls = buttons(ig) if hasattr(ig, "get_by_role") else []
+        screen = classify_instagram_screen(ig.url, heads, controls, text)
+        key = (screen or "unknown", parsed.path, heads[0] if heads else "")
+        stalled = watch.observe(key)
         if not text.strip():
-            if blank_since is None:
-                blank_since = time.monotonic()
-            elif time.monotonic() - blank_since > 20 and reloads < 3:
-                reloads += 1
-                blank_since = None
-                url = ig.url
-                print(f"Identity {identity_id:04d}: reloading a blank Instagram tab.", flush=True)
-                try:
-                    if reloads < 2:
-                        ig.reload(wait_until="domcontentloaded", timeout=60000)
-                    else:
-                        # A fresh tab renders pages this tab gave up on.
-                        ig = ig.context.new_page()
-                        ig.goto(url, wait_until="domcontentloaded", timeout=60000)
-                except Exception:
-                    pass
+            if stalled >= BLANK_SCREEN_SECONDS:
+                if reconnect is None:
+                    raise Blocked("needs_human", "The Instagram tab stayed blank and cannot be restarted.")
+                ig = _recover(ig, identity_id, "blank", None, ladder, reconnect, events)
+                watch.observe(("restarted", time.monotonic()))
+            else:
+                ig.wait_for_timeout(1000)
+            continue
+        if screen is None:
+            if unknown_since is None:
+                unknown_since = time.monotonic()
+                paths = capture_unknown(ig, identity_id, EVIDENCE_ROOT, label="unknown-screen", text=text)
+                print(f"Identity {identity_id:04d}: unrecognized Instagram screen; evidence {paths['text']}.", flush=True)
+            if time.monotonic() - unknown_since >= UNKNOWN_SCREEN_SECONDS:
+                raise Blocked("unknown_screen", "Instagram showed a screen the runtime does not recognize.")
             ig.wait_for_timeout(1000)
             continue
-        blank_since = None
-        screen = detect_instagram_screen(low)
-        if screen is None:
-            ig.wait_for_timeout(1200)
-            continue
+        unknown_since = None
         if screen != announced:
             print(f"Identity {identity_id:04d}: Instagram screen {screen}.", flush=True)
             announced = screen
-        attempts[screen] = attempts.get(screen, 0) + 1
-        if attempts[screen] == 3 and reloads < 2 and screen in {"switch", "change", "category"}:
-            # The conversion page sometimes keeps a stale dialog in the DOM.
-            # One reload replays the flow from a clean page, including the
-            # cookie prompt that follows it.
-            reloads += 1
-            attempts[screen] = 0
-            print(f"Identity {identity_id:04d}: reloading the Instagram conversion page.", flush=True)
-            try:
-                ig.reload(wait_until="domcontentloaded", timeout=60000)
-            except Exception:
-                pass
-        if attempts[screen] > 4:
-            raise Blocked("ui_changed", f"The Instagram screen '{screen}' did not advance.")
+        if stalled >= SCREEN_STALL_SECONDS:
+            ig = _recover(ig, identity_id, screen, screen, ladder, reconnect, events)
+            watch.observe(("recovered", screen, time.monotonic()))
+            continue
         if screen == "consent":
             if "consent" not in taken:
                 capture(ig, identity_id, "ig-consent")
@@ -270,9 +378,6 @@ def advance_instagram(ig, identity_id, categories, on_stage=None):
                 taken.add("granted")
                 if on_stage:
                     on_stage("oauth_allowed")
-            elif attempts[screen] == 3:
-                # A first Allow that did not take is retried once, not in a loop.
-                grant_access(ig)
         elif screen == "change":
             if "change" not in taken:
                 capture(ig, identity_id, "ig-change-professional")
@@ -292,7 +397,9 @@ def advance_instagram(ig, identity_id, categories, on_stage=None):
                 if click_button(ig, name, exact=False, js=True):
                     break
         elif screen == "category":
-            choose_category(ig, categories, identity_id)
+            chosen = choose_category(ig, categories, identity_id)
+            if chosen and "category" not in taken and on_stage:
+                on_stage("category_selected")
             taken.add("category")
         elif screen == "switch":
             action = next((name for name in ("Continue", "Switch", "OK") if visible_button(ig, name)), None)
@@ -315,7 +422,6 @@ def advance_instagram(ig, identity_id, categories, on_stage=None):
             capture(ig, identity_id, "ig-profile-prompt")
             click_button(ig, "Next", js=True) or click_button(ig, "Skip", js=True) or click_button(ig, "Done", js=True)
         ig.wait_for_timeout(2500)
-    raise Blocked("ui_changed", "The Instagram onboarding did not reach the consent screen.")
 
 
 def visible_button(page, name):
@@ -350,14 +456,20 @@ def category_option(page, label):
     return option
 
 
-CATEGORY_CHROME = {"back", "done", "messages", "cancel", "continue"}
-
-
 def choose_category(page, categories, identity_id):
     """Pick the best match, then any reasonable category, then anything shown."""
     from playwright.sync_api import Error as PlaywrightError
 
     field = page.get_by_placeholder(re.compile("search", re.I))
+    evidence = {"csv_categories": list(categories), "step": "instagram_category"}
+
+    def record(chosen, fallback=False, available=None):
+        evidence.update({
+            "chosen": chosen,
+            "fallback": fallback,
+            "available_sample": sorted(available or [])[:60],
+        })
+        write_json_evidence(EVIDENCE_ROOT / f"{identity_id:04d}", "ig-category-choice", evidence)
 
     def search(value):
         if not field.count():
@@ -375,9 +487,11 @@ def choose_category(page, categories, identity_id):
         page.wait_for_timeout(900)
         capture(page, identity_id, "ig-category")
         print(f"Identity {identity_id:04d}: Instagram category {label}.", flush=True)
-        if detect_instagram_screen(body_text(page).casefold()) == "switch":
+        if classify_instagram_screen(page.url, headings(page), buttons(page), body_text(page)) == "switch":
+            record(label)
             return True
         click_button(page, "Done", js=True)
+        record(label)
         return True
 
     for label in (*categories, *CATEGORY_FALLBACK):
@@ -389,22 +503,27 @@ def choose_category(page, categories, identity_id):
             return label
 
     search("")
+    labels = []
     for number in range(page.get_by_role("button").count()):
         button = page.get_by_role("button").nth(number)
         try:
             name = button.inner_text().strip()
         except PlaywrightError:
             continue
+        if name:
+            labels.append(name)
         if not name or name.casefold() in CATEGORY_CHROME:
             continue
         if js_click(button):
             page.wait_for_timeout(800)
             capture(page, identity_id, "ig-category")
             print(f"Identity {identity_id:04d}: Instagram category {name} (fallback).", flush=True)
-            if detect_instagram_screen(body_text(page).casefold()) != "switch":
+            if classify_instagram_screen(page.url, headings(page), buttons(page), body_text(page)) != "switch":
                 click_button(page, "Done", js=True)
+            record(name, fallback=True, available=labels)
             return name
     click_button(page, "Done", js=True)
+    record(None, fallback=True, available=labels)
     print(f"Identity {identity_id:04d}: no Instagram category matched; skipping.", flush=True)
     return None
 
@@ -437,7 +556,7 @@ def grant_access(page):
     if not click_button(page, "Allow", js=True):
         raise Blocked("ui_changed", "The Instagram consent screen has no Allow button.")
     page.wait_for_timeout(2500)
-    if detect_instagram_screen(body_text(page).casefold()) == "consent":
+    if classify_instagram_screen(page.url, headings(page), buttons(page), body_text(page)) == "consent":
         # The first click did not leave the screen; nudge the required toggle and
         # click Allow once more through the pointer.
         for toggle in page.locator('[role="switch"]').all():
@@ -508,7 +627,7 @@ def inspect_identity(db, identity_id):
             print(f"{host}{parsed.path[:50]} [{label}]", flush=True)
 
 
-def connect_identity(db, identity_id, account):
+def connect_identity(db, identity_id, account, events=None):
     run = ensure_run(db, identity_id)
     info = parse_token(account["token"])
     handle = account.get("handle") or info.handle
@@ -520,34 +639,14 @@ def connect_identity(db, identity_id, account):
         context = single_context(browser)
         page = collabs_page(context)
         ig = pending_instagram_tab(context)
-        if page is None and ig is None:
-            page = context.new_page()
-            page.goto("https://collabs.shopify.com/", wait_until="domcontentloaded", timeout=45000)
-            page.wait_for_timeout(3000)
-        if page is None:
-            page = context.new_page()
-            page.goto("https://collabs.shopify.com/", wait_until="domcontentloaded", timeout=45000)
-            page.wait_for_timeout(3000)
-        elif "/not-found" in urlsplit(page.url).path:
-            print(f"Identity {identity_id:04d}: the Collabs tab lost its page; reopening the app.", flush=True)
-            page.goto("https://collabs.shopify.com/", wait_until="domcontentloaded", timeout=45000)
-            page.wait_for_timeout(3000)
-        if page is not None:
-            page.bring_to_front()
-            if not wait_for_collabs(page):
-                from playwright.sync_api import TimeoutError as PlaywrightTimeout
-
-                try:
-                    page.reload(wait_until="domcontentloaded", timeout=60000)
-                except PlaywrightTimeout:
-                    pass
-                wait_for_collabs(page)
-            if "meet the requirements" in body_text(page).casefold():
-                update_run(db, identity_id, stage="waitlist_ineligible", handle=handle, reason=None)
-                print(f"Identity {identity_id:04d}: Collabs already shows the waitlist screen.", flush=True)
-                return handle
+        page = _open_collabs(context, page, identity_id)
+        if ig is None:
+            # Fail before the whole Collabs flow when the purchased session is
+            # already dead; the pipeline then retires and buys a replacement.
+            health_page = instagram_page(context)
+            check_session_health(context, health_page, handle)
         if ig is not None:
-            screen = detect_instagram_screen(body_text(ig, timeout=3000).casefold())
+            screen = detect_instagram_screen(ig)
             if screen is None or screen == "switch":
                 # A tab parked on the Instagram profile, or one whose switch dialog
                 # no longer responds, cannot be advanced. Park it and start a
@@ -561,6 +660,19 @@ def connect_identity(db, identity_id, account):
                 except Exception:
                     pass
                 ig = None
+        if page is not None:
+            if not wait_for_collabs(page):
+                from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+                try:
+                    page.reload(wait_until="domcontentloaded", timeout=60000)
+                except PlaywrightTimeout:
+                    pass
+                wait_for_collabs(page)
+            if "meet the requirements" in body_text(page).casefold():
+                update_run(db, identity_id, stage="waitlist_ineligible", handle=handle, reason=None)
+                print(f"Identity {identity_id:04d}: Collabs already shows the waitlist screen.", flush=True)
+                return handle
         if ig is not None:
             print(f"Identity {identity_id:04d}: resuming the Instagram conversion tab.", flush=True)
             update_run(db, identity_id, stage="connect_opened", reason=None)
@@ -568,20 +680,41 @@ def connect_identity(db, identity_id, account):
             if page is None or (not social_ready(page) and not ensure_social(page, identity_id, run["alias"])):
                 raise Blocked("collabs_state", "Collabs is not at Connect your social accounts and cannot be advanced.")
             ig = start_connect(context, page, handle)
+        current = {"ig": ig}
+
+        def reconnect():
+            old = current["ig"]
+            try:
+                old.goto("about:blank", wait_until="domcontentloaded", timeout=15000)
+            except Exception:
+                pass
+            target = collabs_page(context)
+            if target is None:
+                raise Blocked("collabs_state", "The Collabs tab disappeared during recovery.")
+            if not social_ready(target) and not ensure_social(target, identity_id, run["alias"]):
+                raise Blocked("collabs_state", "Collabs left the social screen during recovery.")
+            fresh = start_connect(context, target, handle)
+            if fresh is None:
+                raise Blocked("not_connected", "Collabs reported the account connected during recovery.")
+            current["ig"] = fresh
+            return fresh
+
         if ig is None:
             update_run(db, identity_id, stage="collabs_connected", handle=handle, reason=None)
         else:
             update_run(db, identity_id, stage="connect_opened", reason=None)
             advance_instagram(
-                ig, identity_id, categories,
+                current["ig"], identity_id, categories,
                 on_stage=lambda stage: update_run(db, identity_id, stage=stage, reason=None),
+                reconnect=reconnect,
+                events=events,
             )
+            ig = current["ig"]
             page = collabs_page(context)
             if page is None and not ig.is_closed() and official_host(ig.url, COLLABS_HOST):
                 page = ig
             if page is None:
                 raise Blocked("collabs_return_missing", "The Instagram tab did not return to Collabs.")
-            page.bring_to_front()
             if not wait_connected(page, handle):
                 capture(page, identity_id, "collabs-not-connected")
                 raise Blocked("not_connected", "Collabs did not show the Instagram handle as connected.")
@@ -592,3 +725,16 @@ def connect_identity(db, identity_id, account):
         update_run(db, identity_id, stage="waitlist_ineligible", handle=handle, reason=None)
         print(f"Identity {identity_id:04d}: Collabs onboarding finished; Instagram @{handle} connected.", flush=True)
         return handle
+
+
+def _open_collabs(context, page, identity_id):
+    if page is None:
+        page = context.new_page()
+        page.goto("https://collabs.shopify.com/", wait_until="domcontentloaded", timeout=45000)
+        page.wait_for_timeout(3000)
+        return page
+    if "/not-found" in urlsplit(page.url).path:
+        print(f"Identity {identity_id:04d}: the Collabs tab lost its page; reopening the app.", flush=True)
+        page.goto("https://collabs.shopify.com/", wait_until="domcontentloaded", timeout=45000)
+        page.wait_for_timeout(3000)
+    return page

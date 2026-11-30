@@ -1,9 +1,15 @@
-"""Buy one Instagram token from clonefbig and persist it before returning."""
+"""Buy one Instagram token from clonefbig and persist it before returning.
+
+Every purchase is serialized through `.local/locks/token.lock`, so two workers
+can never buy for two identities at the same moment. The checkpoint is written
+before the network call and the raw order is saved before the token is used.
+"""
 
 import time
 
 from check_connections import CheckFailed
 from clonefbig_client import MAX_REPURCHASE, PRODUCT_ID, buy_token
+from runtime_pool import token_purchase_mutex
 
 from .state import (
     ensure_run, load_store, save_store, token_fingerprint, token_ref,
@@ -13,6 +19,15 @@ from .token import parse_token
 
 
 def buy_identity(db, identity_id, config, limit=MAX_REPURCHASE):
+    mutex = token_purchase_mutex()
+    mutex.acquire(timeout=300)
+    try:
+        return _buy_locked(db, identity_id, config, limit)
+    finally:
+        mutex.release()
+
+
+def _buy_locked(db, identity_id, config, limit):
     run = ensure_run(db, identity_id)
     store = load_store()
     key = str(identity_id)

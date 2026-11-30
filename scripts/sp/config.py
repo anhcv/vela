@@ -26,4 +26,8 @@ NEXT_ACTION = {
     "email_state": "Mo hop thu va account profile de doi soat; khong mo lai link da dung.",
     "collabs_state": "Mo tab Collabs trong dung profile, doi chieu man hinh roi chay lai sp_collabs.py.",
     "unexpected": "Doc incident, xem anh evidence va log JSONL cua dung identity.",
+    "needs_human": "Da dung 2 lan phuc hoi ma man hinh khong tien; mo profile, doc 1 anh, xu ly tay roi moi chay lai.",
+    "unknown_screen": "Chup anh + body text da loc trong .local/evidence/sp/<id>; doi chieu giao dien roi sua detection.",
+    "profile_locked": "Mot worker khac dang giu lease profile; doi worker do xong hoac kiem tra .local/locks.",
+    "focus_unavailable": "Focus mutex khong lay duoc; dong bot browser khac roi chay lai.",
 }

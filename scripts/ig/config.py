@@ -55,4 +55,9 @@ NEXT_ACTION = {
     "unexpected_final_screen": "Man cuoi khong phai waitlist; chup anh va doi chieu voi muc tieu giai doan 1.",
     "purchase_ambiguous": "Dung, doi soat .local/clonefbig/orders truoc khi mua tiep.",
     "unexpected": "Doc incident + mot anh, doi chieu playbook; khong brute force.",
+    "needs_human": "Da dung 2 lan phuc hoi ma man hinh khong tien; mo profile, doc 1 anh, xu ly tay roi moi chay lai.",
+    "unknown_screen": "Chup anh + body text da loc trong .local/evidence/ig/<id>; doi chieu giao dien roi sua detection.",
+    "purchase_failed": "Doc order file da luu; sua loi cau hinh/so du roi chay lai dung ID.",
+    "profile_locked": "Mot worker khac dang giu lease profile; doi worker do xong hoac kiem tra .local/locks.",
+    "focus_unavailable": "Focus mutex khong lay duoc; dong bot browser khac roi chay lai.",
 }

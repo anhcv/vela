@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 
 from check_connections import CheckFailed, load_config
 
+from runtime_pool import focus_page
+
 from .browser import (
     body_text, capture, clear_instagram_cookies, instagram_page, profile_browser,
     single_context,
@@ -68,6 +70,50 @@ def confirm_login(context, page, expected):
     if handle and handle.casefold() != expected.casefold():
         raise Blocked("handle_mismatch", "Instagram is logged in as a different handle than the purchased token.")
     return handle or expected
+
+
+def check_session_health(context, page, expected):
+    """Fast liveness gate before the long Collabs flow.
+
+    A purchased Instagram session can die between import and connect. Checking
+    here turns a late failure into one retirement and a replacement token.
+    """
+    names = {cookie["name"] for cookie in context.cookies(INSTAGRAM)}
+    if not {"sessionid", "ds_user_id"} <= names:
+        raise Blocked("token_invalid", "Instagram did not keep the imported session cookies.")
+    if not (page.url or "").startswith("http"):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+        try:
+            page.goto(INSTAGRAM, wait_until="domcontentloaded", timeout=90000)
+        except PlaywrightTimeout:
+            raise Blocked("network_timeout", "Instagram did not load in time through this profile.") from None
+        page.wait_for_timeout(1500)
+    path = urlsplit(page.url).path.casefold()
+    lowered = body_text(page).casefold()
+    challenge = (
+        "/accounts/suspended" in path or "confirm you're human" in lowered
+        or "confirm you are human" in lowered
+        or "login_challenge" in path or "challenge" in path or "checkpoint" in path
+        or any(marker in lowered for marker in CHALLENGE_MARKERS)
+    )
+    if challenge and hasattr(page, "bring_to_front"):
+        # Only a challenge may take the shared focus mutex.
+        try:
+            focus_page(page)
+        except Exception:
+            pass
+    if "/accounts/suspended" in path:
+        raise Blocked("account_suspended", "Instagram suspended this account and asks for a human check.")
+    if "/accounts/login" in path:
+        raise Blocked("token_invalid", "Instagram sent the saved session back to the login form.")
+    if "challenge" in path or "checkpoint" in path:
+        raise Blocked("login_challenge", "Instagram requires a login challenge before this session continues.")
+    if "confirm you're human" in lowered or "confirm you are human" in lowered:
+        raise Blocked("account_suspended", "Instagram suspended this account and asks for a human check.")
+    if any(marker in lowered for marker in CHALLENGE_MARKERS):
+        raise Blocked("login_challenge", "Instagram asked for a login challenge instead of accepting the session.")
+    return True
 
 
 def import_identity(db, identity_id, account):

@@ -7,6 +7,21 @@ import time
 from urllib.parse import urlsplit
 
 from check_connections import CheckFailed
+from labels import matched_preferences, normalize, rank_controls
+from runtime_guard import RECOVERY_LIMIT
+
+
+class ScreenStalled(CheckFailed):
+    """Two recoveries did not move the Collabs screen; a human must look."""
+
+    def __init__(self, screen, detail=None):
+        suffix = f" Last error: {detail}" if detail else ""
+        super().__init__(
+            f"Collabs screen '{screen or 'unknown'}' did not advance after "
+            f"{RECOVERY_LIMIT} recoveries.{suffix}"
+        )
+        self.reason = "needs_human"
+        self.screen = screen
 
 
 STEPS = {
@@ -114,17 +129,21 @@ def choice_controls(page):
         if toggle:
             control = control.and_(toggles)
         if selected or control.is_enabled(timeout=5000):
-            controls[key] = (control, toggle, selected)
+            controls[key] = (control, toggle, selected, label)
     return controls
 
 
-def select_choices(page, step, preferences):
-    from playwright.sync_api import TimeoutError
+def select_choices(page, step, preferences, recorder=None):
+    try:
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+    except ModuleNotFoundError:
+        class PlaywrightTimeout(Exception):
+            pass
 
-    preferred = list(dict.fromkeys(label.casefold() for label in preferences))
+    csv_labels = list(dict.fromkeys(label for label in preferences))
     controls = choice_controls(page)
     more = page.get_by_role("button", name=VIEW_MORE).or_(page.get_by_role("link", name=VIEW_MORE)).filter(visible=True)
-    while sum(key in controls for key in preferred) < MAX_CHOICES and more.count():
+    while len(controls) < MAX_CHOICES and more.count():
         if more.count() != 1:
             raise CheckFailed("The Collabs View more control is ambiguous.")
         previous = set(controls)
@@ -138,10 +157,9 @@ def select_choices(page, step, preferences):
         else:
             raise CheckFailed("Collabs View more did not reveal additional selectable options.")
 
-    if step == "product_types":
-        preferred.extend(PRODUCT_TYPE_LABELS[key].casefold() for key in preferred.copy()
-                         if key not in controls and key in PRODUCT_TYPE_LABELS)
-    selected = {key for key, (_, _, checked) in controls.items() if checked}
+    preferred = rank_controls(csv_labels, controls.keys(), step)
+    matched = matched_preferences(csv_labels, controls.keys(), step)
+    selected = {key for key, (_, _, checked, _) in controls.items() if checked}
     if len(selected) > MAX_CHOICES or len(controls) < MAX_CHOICES:
         raise CheckFailed(f"Could not select exactly {MAX_CHOICES} options at Collabs {step}.")
     ordered = dict.fromkeys(key for key in (*preferred, *controls) if key in controls)
@@ -150,22 +168,33 @@ def select_choices(page, step, preferences):
             break
         if key in selected:
             continue
-        control, toggle, _ = controls[key]
+        control, toggle, _, _ = controls[key]
         try:
             if toggle:
                 control.click(timeout=5000)
             else:
                 check_option(control, timeout=5000)
-        except TimeoutError:
+        except PlaywrightTimeout:
             raise CheckFailed(f"Could not select an option at Collabs {step}.") from None
         selected.add(key)
-    checked = {key for key, (_, _, value) in choice_controls(page).items() if value}
+    current = choice_controls(page)
+    checked = {key for key, (_, _, value, _) in current.items() if value}
     if checked != selected or len(checked) != MAX_CHOICES:
         raise CheckFailed(f"Collabs did not retain all {MAX_CHOICES} selected options at {step}.")
-    print(f"Collabs {step}: {len(checked)} selected ({len(checked.intersection(preferred))} matched CSV preferences).", flush=True)
+    available = {key: current[key][3] for key in current}
+    if recorder is not None:
+        recorder({
+            "step": step,
+            "csv_labels": csv_labels,
+            "available": [available[key] for key in available],
+            "ranked": [available[key] for key in preferred if key in available],
+            "matched_csv": matched,
+            "selected": [available[key] for key in checked if key in available],
+        })
+    print(f"Collabs {step}: {len(checked)} selected ({len(matched)} matched CSV preferences).", flush=True)
 
 
-def apply_step(page, step, data):
+def apply_step(page, step, data, recorder=None):
     if step == "date_of_birth":
         field = page.locator('input[type="date"]:visible')
         if field.count() != 1:
@@ -185,10 +214,10 @@ def apply_step(page, step, data):
         else:
             raise CheckFailed("The Collabs country control is unavailable or ambiguous.")
     else:
-        select_choices(page, step, data[step])
+        select_choices(page, step, data[step], recorder)
 
 
-def advance_setup(page, data):
+def advance_setup(page, data, recorder=None):
     for _ in STEPS:
         if is_social_step(page):
             return True
@@ -203,7 +232,7 @@ def advance_setup(page, data):
         if button.count() != 1 or not button.is_visible():
             raise CheckFailed("The Collabs step does not expose exactly one expected navigation button.")
         if step != "values":
-            apply_step(page, step, data)
+            apply_step(page, step, data, recorder)
         button.click(timeout=8000)
         heading.wait_for(state="hidden", timeout=10000)
         page.get_by_role("heading", name=SETUP_HEADING).filter(visible=True).first.wait_for(timeout=10000)

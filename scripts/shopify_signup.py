@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import threading
 import time
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -25,7 +26,14 @@ from check_connections import (
     gpm_base_url, load_config,
 )
 from prepare_shopify_pilot import SIGNUP, gpm_request
-from collabs_onboarding import advance_setup, load_profile, match_step, step_data_ready, validate_profile
+from collabs_onboarding import (
+    ScreenStalled, advance_setup, load_profile, match_step, step_data_ready, validate_profile,
+)
+from runtime_guard import (
+    RECOVERY_LIMIT, STALL_SECONDS, RecoveryLadder, ScreenWatch, click_first, dismiss_overlay,
+    headings as screen_headings,
+)
+from runtime_pool import focus_page, retry_locked
 from corrected_identity_list import FINAL_COLUMNS, FINAL_IDENTITY_LIST, load_final_profile, read_rows
 
 
@@ -36,6 +44,25 @@ COLLABS_URL = "https://collabs.shopify.com/"
 MAIL_STAGES = {"prefilled", "trial_click_pending", "trial_opened", "account_click_pending", "submitted"}
 COLLABS_STAGES = {"trial_opened", "account_click_pending", "submitted", "email_found", "email_verify_pending", "verified"}
 SHOPIFY_SENDER = "mailer@shopify.com"
+COLLABS_RECOVERIES = 0
+_RECOVERY_LOCK = threading.Lock()
+
+
+def collabs_recoveries():
+    with _RECOVERY_LOCK:
+        return COLLABS_RECOVERIES
+
+
+def reset_collabs_recoveries():
+    global COLLABS_RECOVERIES
+    with _RECOVERY_LOCK:
+        COLLABS_RECOVERIES = 0
+
+
+def _count_collabs_recovery():
+    global COLLABS_RECOVERIES
+    with _RECOVERY_LOCK:
+        COLLABS_RECOVERIES += 1
 VERIFICATION_SUBJECT = re.compile(r"\b(confirm|verify|verification)\b.{0,48}\b(e-?mail|address)\b|\bemail verification\b", re.I)
 
 def export_identities(db, path):
@@ -228,11 +255,20 @@ BOT_CHECK_MARKERS = (
 
 def is_bot_check_text(text):
     """Shopify's edge sometimes answers with a connection check instead of the page."""
-    low = (text or "").casefold()
+    low = str(text or "").casefold()
     return any(marker in low for marker in BOT_CHECK_MARKERS)
 
 
 def bot_check_page(page):
+    """Challenge markup first; the phrase is only a secondary signal."""
+    try:
+        markers = page.locator(
+            '#challenge-form, #cf-challenge-running, iframe[src*="challenges.cloudflare.com"]'
+        ).count()
+        if isinstance(markers, int) and markers:
+            return True
+    except Exception:
+        pass
     try:
         return is_bot_check_text(page.locator("body").inner_text(timeout=2500))
     except Exception:
@@ -249,8 +285,9 @@ def settle_bot_check(page, timeout=60):
     if not bot_check_page(page):
         return True
     try:
-        page.bring_to_front()
+        focus_page(page)
     except Exception:
+        # A focus mutex timeout must not hide the challenge itself.
         pass
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -260,16 +297,41 @@ def settle_bot_check(page, timeout=60):
     return False
 
 
+def _count(locator):
+    try:
+        value = locator.count()
+        return value if isinstance(value, int) else None
+    except Exception:
+        return None
+
+
+def _has_email_field(page):
+    return _count(page.locator('input[type="email"]:visible'))
+
+
 def signup_page_issue(page):
-    """Recognize errors without recording URLs, page contents, or credentials."""
+    """Recognize errors without recording URLs, page contents, or credentials.
+
+    Host and path decide which screen this is; the heading and the absence of an
+    email form confirm 405. The body phrase is only the final fallback.
+    """
     if trial_tunnel_failed(page):
         return "proxy_tunnel_failed"
     if bot_check_page(page):
         return "connection_check"
-    if official_host(page.url, "admin.shopify.com") and urlsplit(page.url).path.rstrip("/") == "/signup":
-        body = page.locator("body").inner_text(timeout=4000).strip()
-        if body.casefold() == "method not allowed":
-            return "shopify_method_not_allowed"
+    if not official_host(page.url, "admin.shopify.com"):
+        return None
+    if urlsplit(page.url).path.rstrip("/") != "/signup":
+        return None
+    heads = screen_headings(page)
+    if any(re.search(r"method not allowed|^405\b", item, re.I) for item in heads):
+        return "shopify_method_not_allowed"
+    try:
+        body = page.locator("body").inner_text(timeout=4000).strip().casefold()
+    except Exception:
+        body = ""
+    if body == "method not allowed" and _has_email_field(page) in (None, 0):
+        return "shopify_method_not_allowed"
     return None
 
 
@@ -383,7 +445,6 @@ def submit_trial_click(db, run, page, accept_bundled_marketing):
     """Fill the entry form, click Start for free once, and confirm the next screen."""
     from playwright.sync_api import Error, TimeoutError
 
-    page.bring_to_front()
     email = fill_alias(page, run["alias"])
     if decline_marketing(page) and not accept_bundled_marketing:
         raise CheckFailed("This trial button includes marketing opt-in.")
@@ -518,7 +579,6 @@ def account_form_ready(page, create, browser, identity, config, notice):
     if form is None:
         raise CheckFailed("Shopify kept Create account disabled and the form did not survive a reload. Reconcile this profile.")
     page, create = form
-    page.bring_to_front()
     if not any(item.is_visible() for item in page.get_by_text(notice).all()):
         raise CheckFailed("The Shopify account notice no longer matches the approved screen after a reload.")
     if not enabled(20000):
@@ -539,7 +599,6 @@ def create_shopify_account(db, identity, run, config):
                         raise CheckFailed(f"Signup diagnostic: {issue}. Saved trial checkpoint is not proof of a valid account form; inspect before retrying.")
             raise CheckFailed("No matching new Shopify account form is ready.")
         page, create = form
-        page.bring_to_front()
         notice = re.compile(
             r"By clicking create account, you agree to the Terms and Privacy Policy, "
             r"and to receive marketing emails from Shopify\. Unsubscribe anytime\.",
@@ -649,7 +708,7 @@ def collabs_shell_blank(page):
     return text in {"", "skip to content"}
 
 
-def collabs_login(browser, alias, profile_data=None, account_pending=False):
+def collabs_login(browser, alias, profile_data=None, account_pending=False, recorder=None):
     from playwright.sync_api import TimeoutError
 
     if len(browser.contexts) != 1:
@@ -673,9 +732,11 @@ def collabs_login(browser, alias, profile_data=None, account_pending=False):
     page = choosers[0] if choosers else entries[0] if entries else context.new_page()
     if not entries and not choosers:
         page.goto(COLLABS_URL, wait_until="domcontentloaded", timeout=25000)
-    page.bring_to_front()
-    if advance_setup(page, profile_data):
-        return True
+    try:
+        if advance_setup(page, profile_data, recorder):
+            return True
+    except CheckFailed:
+        pass
     if official_host(page.url, "collabs.shopify.com"):
         step, _ = match_step(page)
         if step is not None and not step_data_ready(step, profile_data):
@@ -694,13 +755,19 @@ def collabs_login(browser, alias, profile_data=None, account_pending=False):
             options[0].click(timeout=8000)
 
     # Use only an account choice tied to this tab and the exact verified alias.
-    deadline = time.monotonic() + 20
+    watch = ScreenWatch(STALL_SECONDS)
+    ladder = RecoveryLadder(RECOVERY_LIMIT)
+    last_error = None
     choice_clicked = False
     reload_after = time.monotonic() + 8
     reloaded = False
+    deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
-        if advance_setup(page, profile_data):
-            return True
+        try:
+            if advance_setup(page, profile_data, recorder):
+                return True
+        except CheckFailed as error:
+            last_error = error
         if dismiss_passkey(page):
             page.wait_for_timeout(500)
             continue
@@ -708,12 +775,31 @@ def collabs_login(browser, alias, profile_data=None, account_pending=False):
             # A white Collabs shell usually finishes loading after one reload.
             page.reload(wait_until="domcontentloaded", timeout=30000)
             reloaded = True
-            deadline = time.monotonic() + 20
+            watch.observe(("reloaded", time.monotonic()))
             continue
-        if official_host(page.url, "collabs.shopify.com"):
-            step, _ = match_step(page)
-            if step is not None and not step_data_ready(step, profile_data):
-                return False
+        step, _ = match_step(page)
+        if step is not None and not step_data_ready(step, profile_data):
+            return False
+        parsed = urlsplit(page.url)
+        key = (step or "auth", parsed.netloc, parsed.path)
+        stalled = watch.observe(key)
+        if stalled >= STALL_SECONDS:
+            if ladder.take("dismiss"):
+                _count_collabs_recovery()
+                print(f"Collabs recovery: dismissing the overlay on {key[0]}.", flush=True)
+                dismiss_overlay(page)
+                last_error = None
+                continue
+            if ladder.take("reclick"):
+                _count_collabs_recovery()
+                print(f"Collabs recovery: clicking the primary action on {key[0]}.", flush=True)
+                click_first(page, (
+                    "Next", "Continue", "Log in with Shopify", "Continue with Shopify",
+                    "Sign in with Shopify", "Sounds good",
+                ))
+                last_error = None
+                continue
+            raise ScreenStalled(key[0], last_error)
         auth_pages = [
             candidate for candidate in context.pages
             if official_host(candidate.url, "accounts.shopify.com")
@@ -748,7 +834,7 @@ def collabs_login(browser, alias, profile_data=None, account_pending=False):
         )
     except TimeoutError:
         pass
-    return advance_setup(page, profile_data)
+    return advance_setup(page, profile_data, recorder)
 
 
 def current_run(db, identity_id):
@@ -778,15 +864,18 @@ def current_run(db, identity_id):
 
 
 def transition(db, run, stage, message_id=None):
-    with db:
-        updated = db.execute(
-            """UPDATE signup_run
-               SET stage = ?, updated_at = ?, message_id = COALESCE(?, message_id)
-               WHERE identity_id = ? AND stage = ?""",
-            (stage, int(time.time()), message_id, run["identity_id"], run["stage"]),
-        )
-        if updated.rowcount != 1:
-            raise CheckFailed("Signup changed in another process. Read its status before continuing.")
+    def write():
+        with db:
+            updated = db.execute(
+                """UPDATE signup_run
+                   SET stage = ?, updated_at = ?, message_id = COALESCE(?, message_id)
+                   WHERE identity_id = ? AND stage = ?""",
+                (stage, int(time.time()), message_id, run["identity_id"], run["stage"]),
+            )
+        return updated.rowcount
+
+    if retry_locked(write) != 1:
+        raise CheckFailed("Signup changed in another process. Read its status before continuing.")
 
 
 def collabs_progress(db, identity_id):
@@ -1007,6 +1096,19 @@ def save_mail_result(db, run, message_id):
         print("One verification candidate matched. Verify it in the assigned profile.")
 
 
+def collabs_recorder(identity_id):
+    """Write the labels actually chosen to local evidence, never to the DB."""
+    from runtime_guard import write_json_evidence
+    from sp.config import EVIDENCE_DIR
+
+    folder = EVIDENCE_DIR / f"{identity_id:04d}"
+
+    def record(payload):
+        write_json_evidence(folder, f"collabs-{payload.get('step', 'selection')}", payload)
+
+    return record
+
+
 def run_action(db, args):
     identity, run = current_run(db, args.identity)
     stage = run["stage"] if run else "ready_to_fill"
@@ -1156,6 +1258,7 @@ def run_action(db, args):
             reached = collabs_login(
                 browser, identity["alias"], profile_data,
                 account_pending=stage in {"trial_opened", "account_click_pending"},
+                recorder=collabs_recorder(args.identity),
             )
             if not reached:
                 steps = [
