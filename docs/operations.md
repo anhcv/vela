@@ -60,6 +60,24 @@ python scripts/sp_run.py --identities 27-30 --workers 2 --json
 - JSON cuối batch có `metrics`: n/median/p90 từng bước, lỗi theo reason, số lần phục hồi, token/ID, số lần chờ focus. Bản đầy đủ ở `.local/logs/{sp|ig}/metrics-*.json`.
 - Dừng dải tự động khi 3 ID cùng một reason (`SAME_REASON_LIMIT`); đây là lỗi tool, không phải lỗi tài khoản.
 
+### Hàng đợi profile theo hạn mức proxy
+
+Proxy/GPM chỉ cho khoảng **8–10 hard session đồng thời** và có lúc chạm quota ngày; RAM đỉnh khi 20+ browser mở đo được ~19,8 GB. Vì vậy:
+
+- `scripts/profile_queue.py` giữ ledger `.local/profile-slots.json`; trước mỗi lần start, `start_profile` gọi `ensure_capacity` (mặc định 8 active) và `sp_release.release_one` một ID đã xong nếu đầy.
+- Mọi lần start đi qua `profile_start.lock`; không start song song nhiều profile mới.
+- Không reset profile, không tạo profile mới chỉ để retry. ID kẹt người dùng `needs_human`.
+- Trước khi apply song song, mint session Collabs **tuần tự** bằng `ap_session.py`; `ap_run` sau đó chỉ đi HTTP.
+
+### Chuỗi 3 giai đoạn
+
+```powershell
+python scripts/chain_run.py --identities 21-30 --stages onboard,instagram --workers 1 --json
+python scripts/chain_run.py --identities 21-30 --stages apply --commit --workers 2 --json
+```
+
+`chain_run` gọi lần lượt `sp_run` → `ig_run` → `vela sync-creators` → mint session tuần tự → `ap_run`. Không gọi model. Nếu Clonefbig hết số dư, bước IG trả `purchase_failed` (HTTP 402) và chain dừng ở exit 2; không mua lặp.
+
 ### Xử lý passkey, xác minh email và form treo
 
 Bốn màn hình dưới đây từng làm lô `0006`–`0010` dừng lại. Script hiện xử lý hoặc báo đúng bước:

@@ -1,28 +1,75 @@
 # Vela · Trạng thái hiện tại
 
-Cập nhật 30/11/2026. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành.
+Cập nhật 01/12/2026. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành.
 
-## Apply brand (mới 30/11/2026)
+## Runtime 50/ngày (01/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Onboarding + IG | **29 tài khoản** đã tới `waiting_social` + `waitlist_ineligible`: `0001`–`0019`, `0021`–`0030`. `0020` đã restart và tới `waiting_social`, chờ IG. |
+| Code runtime | Watchdog 60s + 2 lần phục hồi, nhận diện màn theo cấu trúc, nhãn UI↔CSV, `--workers 1..3`, profile lease, focus mutex, health gate, tự mua lại token, `chain_run`, `profile_queue`, `sp_restart`. **151 test xanh**. |
+| Đo N=1/N=2 | 10/10 ID `0021`–`0030` hoàn tất; N=2 chậm nhất **4,05 phút/ID**; 0 mua token trùng; 0 `purchase_ambiguous`. |
+| Chặn hiện tại | **Clonefbig hết số dư** → không mua được token IG cho `0020`, `0032`–`0040` (HTTP 402). Proxy chỉ ~8–10 hard session đồng thời. `0031` còn 405 trial. |
+| Apply | 19 account cũ 10/10 (190 app). Đang chạy 10 app/account cho `0021`–`0030`; các account chưa có IG chưa thể sync creator/apply. |
+
+Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-optimization.md), [handoff runtime](../handoffs/2026-11-30-runtime-50day.md).
+
+## Đã chạy hết quota (30/11/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Catalog | Schema 7, **18.992 brand**; 16.272 allowed, 2.539 restricted, 179 prohibited, 2 unknown |
+| Tài khoản | **19 creator**; **cả 19 account đã đủ 10/10 application** |
+| Application | **190 đã nộp**: **2 approved**, 187 submitted, 1 declined; **177 partnership record** (172 PENDING, 2 JOINED, 1 REJECTED, 2 DRAFT); **1 affiliate link** |
+| Quota | 0 còn lại; quota trượt sau 7 ngày (khoảng 07/12) |
+| Survey | 812 brand đã survey; **24 closed** (21 disabled + 3 unauthorized), **10 mismatch**, 6 `needs_human` |
+| Sự cố | Carabux (adult) đã nộp trước khi có policy description; đã prohibited, không nộp lại |
+| Link | `https://jeans4you.shop/VATHUD6740` (identity `0015`); Zero Waste MVMT approved nhưng brand chưa cấp link |
+| Backup | `.local/archive/vela.sqlite3.paused-20261130T200800.bak` và bản identity cùng tên (trước khi chạy tiếp) |
+
+**Bước tiếp theo:** chờ 7 ngày để quota trượt, rồi recycle 7/14 và chạy vòng mới. Chưa đặt Task Scheduler; Anh muốn chạy tay vài lượt trước.
+
+```powershell
+$env:PYTHONPATH='src'; $env:PYTHONUTF8='1'
+python scripts/ap_status.py
+python scripts/ap_sync.py --all --json
+python scripts/ap_recycle.py --declined-after-days 7 --pending-after-days 14 --dry-run --json
+python scripts/ap_run.py --all --commit --workers 2 --recycle --json
+python scripts/ap_dashboard.py
+```
+
+### Quyết định đã chốt (giữ khi làm tiếp)
+
+1. **Một brand một account**: brand đã có application thì account khác bỏ qua; brand đã duyệt bỏ qua vĩnh viễn.
+2. **Recycle 7/14 ngày**, cho phép cả brand `pending`; mỗi lần recycle xóa cache đáp án để application mới có bộ trả lời mới.
+3. **Restricted bị loại khỏi pool apply**; chỉ allowed được chọn tự động.
+4. **Câu hỏi cá nhân được populate** bằng facts mặc định (height, size, comfort, parent, follower range, engagement ratio, country) thay vì chặn; override trong `creators.facts_json`.
+5. **Brand lỗi form/link chết** bị đánh dấu terminal `closed`/`invalid`/`mismatch`/`dead`; reset bằng `ap_survey --brand "..." --reset`.
+6. **Mục tiêu mở rộng**: 50 account mới/ngày → tuần 1 500 app/ngày, tuần 2 1.000/ngày, tuần 3 1.500/ngày; 16.272 brand còn lại phủ hết khoảng **18 ngày** lý thuyết.
+7. **Parallel**: `ap_run --workers 2–3` chạy song song theo account; mỗi account tuần tự, gap 10–20 giây.
+
+### Vấn đề còn mở sau lượt chạy
+
+- **Carabux**: application đã gửi trước khi bị chặn; brand đã prohibited. Không có API rút application; theo dõi phản hồi.
+- **2 approved / 1 link**: Jeans4you.shop (`0015`) có link; Zero Waste MVMT (`0001`) approved nhưng chưa có affiliate link. `ap_sync` đã map `JOINED` là approved; chạy lại sync định kỳ để lấy link còn thiếu.
+- **13 partnership chưa match brand**: 177/190; do store id workbook dạng placeholder và tên khác (BFM vs Brazilian Folk Magik, INSTINCTS vs Coastal Lane…). Cần map tay trước khi dùng link cho Ads.
+- **6 `needs_human`**: 5 option select còn lệch, 1 câu AI chứa “curate”; sẽ xử lý ở lượt sau.
+- **10 mismatch**: link trỏ nhầm brand (BFM/INSTINCTS/Celestial Gem…) — đã loại, không nộp.
+- **24 closed**: 21 brand `COMMUNITY_SIGN_UP_DISABLED` + 3 `UNAUTHORIZED`; không thử lại.
+- **`ap_run` exit code 1** ở vài lượt có account bị chặn; dữ liệu vẫn đúng, cần sửa để scheduler đọc chuẩn.
+
+## Apply brand (mốc hiện tại)
 
 | Hạng mục | Bằng chứng |
 |---|---|
-| Catalog | Schema 6, **18.992 brand**; đủ GID, store id, category cho 18.990 brand; 2 brand thiếu metadata |
-| Policy Google Ads | **16.284 allowed, 2.529 restricted, 177 prohibited, 2 unknown**; **pool apply = allowed = 16.284**; restricted chỉ để review |
-| Tài khoản | **15 creator** đã đồng bộ (`0001`–`0005`, `0007`–`0009`, `0011`, `0012`, `0014`–`0018`); `0006`, `0010`, `0013`, `0019` còn lỗi IG |
-| API Collabs | Đã xác minh live: ping/CSRF, `UserDataQuery`, `ApplicationQuery`, `CreatorProfile`, `PartnershipsQuery`, survey/submit mutation; 70 operation name đã inventory |
-| Survey | 5 brand của `0002`; **Manly Bands bị đánh dấu `closed`** (ApplicationQuery `UNAUTHORIZED`) để không thử lại |
-| Application | **1 đã nộp:** `0002` × Ambered Ember lúc 18:00 30/11, partnership `10552292`, trạng thái **PENDING**, cohort `2026-W48` |
-| Partnership/link | Bảng `partnerships` đã có record PENDING; `vela links` trả rỗng vì chưa duyệt |
-| Quota | API `submittedApplications=1`, limit 10; local 1/7 ngày; còn **9** |
-| Phiên | `session_keepalive` cho `0002`; cookie trượt 24h, ping 6h; 14 account còn lại mint phiên ở lần chạy đầu |
-| Dashboard | `reports/dashboard.html` + `reports/dashboard.json`; live `python scripts/ap_dashboard.py --serve --port 8788`; ảnh `.local/evidence/dashboard-*.png` |
-| AI key | Đã điền `DEEPSEEK_API_KEY`; draft Ambered Ember dùng `deepseek-chat`, 3 câu free text, 0 `needs_human` |
+| Catalog | Schema 7, **18.992 brand**; 16.272 allowed, 2.539 restricted, 179 prohibited, 2 unknown |
+| Tài khoản | **19 creator**, tất cả 10/10 |
+| Application | **190 đã nộp**, **2 duyệt**, 187 submitted, 1 declined, 177 partnership record, **1 link** |
+| Survey | 812 brand; 24 closed, 10 mismatch; 6 needs_human |
+| Dashboard | `reports/dashboard.html` + `reports/dashboard.json`; live `ap_dashboard.py --serve --port 8788` |
+| AI key | `DEEPSEEK_API_KEY` đã có; draft dùng `deepseek-chat`, thinking tắt |
 
-Bằng chứng nộp: `.local/evidence/ap/0002/20261130T180017-apply-brand-bce4ff6fcb8aa23e.json`; ảnh `/collabs/pending` ở `.local/evidence/probe/0002-20261130T180047-pending.png`. Sau khi nộp, `/collabs` mở được dashboard thay vì “Nothing to see here”, và tab Pending có partnership PENDING.
-
-Tool: `scripts/ap_session.py`, `ap_api.py`, `ap_keepalive.py`, `ap_survey.py`, `ap_draft.py`, `ap_apply.py`, `ap_sync.py`, `ap_recycle.py`, `ap_run.py`, `ap_status.py`, `ap_dashboard.py`; CLI `vela links` xuất affiliate link cho Ads. Thiết kế và lệnh chạy ở [brand-apply.md](brand-apply.md), API ở [collabs-api.md](collabs-api.md), giọng văn ở [apply-style.md](apply-style.md).
-
-Việc còn chờ: (1) chờ brand phản hồi partnership `10552292`; (2) khi có brand duyệt, chạy `ap_sync --identity 2` rồi `vela links`; (3) chạy thử manual toàn bộ quota 15 account rồi đo tốc độ; (4) đặt lịch `ap_keepalive --due` và `ap_run --all` sau vài lần chạy tay; (5) cooldown recycle đã chốt 7/14 ngày, bật recycle pending.
+Tool: `scripts/ap_session.py`, `ap_api.py`, `ap_keepalive.py`, `ap_survey.py`, `ap_draft.py`, `ap_apply.py`, `ap_sync.py`, `ap_recycle.py`, `ap_run.py`, `ap_status.py`, `ap_dashboard.py`; CLI `vela links` xuất affiliate link cho Ads. Thiết kế ở [brand-apply.md](brand-apply.md), API ở [collabs-api.md](collabs-api.md), giọng văn ở [apply-style.md](apply-style.md). Báo cáo tổng hợp: [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md).
 
 ## Onboarding
 
@@ -31,7 +78,9 @@ Việc còn chờ: (1) chờ brand phản hồi partnership `10552292`; (2) khi 
 | `0001` | `email_verify_pending` | `waiting_social` | Đã thấy màn hình social trên live theo handoff. Chờ xác nhận email Shopify. Instagram đã nối tay trước phiên này — xem mục Instagram bên dưới. |
 | `0002`–`0005` | `email_verify_pending` | `waiting_social` | Đã xác nhận 5 categories và 5 product types mỗi profile trên live theo bàn giao. Chờ xác nhận email Shopify. |
 | `0006`–`0010` | `verified` | `waiting_social` | Cả 5 ID đã tạo Shopify account, xác thực email và dừng tại **Connect your social accounts** ngày 30/11. Bằng chứng ở mục lô bên dưới. |
-| `0011`–`0020` | 8 ID `email_verify_pending`, 1 `account_click_pending`, 1 `trial_click_pending` | 8 ID `waiting_social` | Chạy bằng `sp_run` ngày 30/11 (4 lượt). `0011`, `0013`–`0019` ở `waiting_social` nhưng **chưa xác thực được email**. `0012` dừng ở bước tạo account (Shopify trả 403), `0020` chưa qua trial click. Chi tiết ở [log thử nghiệm](experiments/2026-11-30-0011-0020.md). |
+| `0011`–`0020` | 9 ID `email_verify_pending`, `0012` `verified` | 9 ID `waiting_social`; `0020` `waiting_social` | `0020` được restart an toàn ngày 01/12 (`sp_restart.py`): tạo được Shopify account, onboarding Collabs xong. `0012` đã có IG. |
+| `0021`–`0030` | `email_verify_pending` | `waiting_social` | IG `waitlist_ineligible` cả 10; N=1/N=2 đo ngày 30/11–01/12. |
+| `0031`–`0040` | `0031` `trial_click_pending`; `0032` `email_verify_pending`; `0033` `email_found`; `0034` `trial_click_pending`; `0035`–`0040` `ready_to_fill` | `0032` `waiting_social`; còn lại `not_started` | `0031` bị 405 trial; `0033`/`0034` còn dở; `0035`–`0040` chưa cấp profile. IG bị chặn bởi số dư Clonefbig. |
 
 Đã đọc lại cả 5 checkpoint bằng `python scripts/shopify_signup.py status --identity N`. Khi thao tác tiếp, đối chiếu thêm màn hình hiện tại trong đúng profile. Nguồn ghi nhận live ở [handoff onboarding](../handoffs/2026-11-29-api-setup-and-five-profiles.md) và [handoff Instagram](../handoffs/2026-11-29-instagram.md).
 

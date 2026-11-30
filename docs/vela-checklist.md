@@ -82,7 +82,7 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 
 ## Giai đoạn 2 · Brand, hồ sơ và affiliate link
 
-- [x] Dùng catalog đã nhập, bổ sung GID/store/category và lọc policy Google Ads: 18.990/18.992 brand có category; 177 prohibited, 2.529 restricted, 2 unknown. **Pool apply = allowed = 16.284**; restricted bị loại khỏi pool. Chi tiết số đo ở [brand-apply.md](brand-apply.md#4-catalog-kiểm-tra-file-gốc-và-bản-nhập).
+- [x] Dùng catalog đã nhập, bổ sung GID/store/category và lọc policy Google Ads: 18.990/18.992 brand có category; 179 prohibited, 2.539 restricted, 2 unknown. **Pool apply = allowed = 16.272**; restricted bị loại khỏi pool. Chi tiết số đo ở [brand-apply.md](brand-apply.md#4-catalog-kiểm-tra-file-gốc-và-bản-nhập).
 - [x] **Đã xây quy tắc phân công:** một brand chỉ bị loại khỏi pool khi **đã có tài khoản được duyệt** (`brands.approved_creator`); mỗi cặp creator–brand chỉ nộp một lần; quota 7 ngày chặn theo API + local. Xem `applystore.candidate_rows`.
 - [x] Câu hỏi form lấy qua API creator (`ApplicationQuery`), lưu `brands.survey_json`; chỉ gửi model phần free text, không gửi email/handle.
 - [x] Soạn đáp án: rule layer cho câu boilerplate, `deepseek-chat` (thinking tắt) cho câu còn lại, cache theo `(brand, persona)`, kiểm tra dash/cụm AI/option/số liệu trước khi lưu. Chưa nghiệm thu chất lượng vì `.env` chưa có khoá.
@@ -139,7 +139,19 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 - [x] Sửa các lỗi lặp lại thành code: `retry-trial`, `account_form_ready`, `unused_accounts_entry`, `settle_bot_check`, nhận diện `connection_check`, nhận diện "professional account"/"creator account is ready", cookie consent, parking tab treo, fallback click checkbox.
 - [x] Nâng giới hạn mua lại token lên 3 và thêm `scripts/ig_recover.py` cho tài khoản bị treo/đăng xuất.
 - [x] Xác minh proxy tách biệt theo profile: 5/5 profile có session riêng và /24 riêng (`scripts/sp_ipcheck.py`).
-- [ ] Watchdog 60s/màn + worker pool có khoá profile: chưa làm, đang nằm trong phiên tối ưu.
+- [x] Watchdog 60s/màn + worker pool có khoá profile: đã làm ngày 01/12 (runtime_guard.py, runtime_pool.py, sp_run/ig_run --workers 1..3); 151 test xanh.
+- [x] Hàng đợi profile theo hạn mức proxy (profile_queue.py + sp_release.py) và chain 3 giai đoạn (chain_run.py); mint session Collabs tuần tự trước khi apply song song.
+- [x] Restart an toàn ID kẹt tạo account (sp_restart.py): chỉ reset khi không có thư/Admin/trial checkout; 0020 đã qua, 0031 còn 405.
+
+## Nghiệm thu runtime tối ưu (01/12/2026)
+
+- [x] 0021-0030: **10/10** đạt waiting_social + IG waitlist_ineligible.
+- [x] N=2 (0027-0030): chậm nhất **4,05 phút/ID**, trung bình 3,65 phút/ID.
+- [x] 0 mua token trùng, 0 purchase_ambiguous; 0022 thay 1 token token_invalid qua health gate.
+- [x] Watchdog/phục hồi/unknown_screen/needs_human/lease/focus/metrics có test offline; chạy live không cần thao tác browser tay.
+- [ ] ≥90% ID không cần AI can thiệp trên một lô sạch: chưa chứng minh; lô 0031-0034 bị giới hạn proxy/số dư token.
+- [ ] IG cho 0020, 0032-0040: **chặn bởi Clonefbig HTTP 402** (hết số dư), cần nạp tiền rồi chạy ig_run.
+- [ ] Apply đủ 10 cho 0021-0030: đang chạy; các ID chưa có IG chưa thể sync creator/apply.
 
 ## Quyết định cần Anh review
 

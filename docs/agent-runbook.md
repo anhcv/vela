@@ -49,7 +49,8 @@ Không làm: theo dõi từng màn hình, đọc toàn bộ tài liệu lại, c
 | `unknown_screen` | Màn hình IG lạ | Đọc `.local/evidence/ig/<id>/unknown-screen-*.txt` + ảnh; sửa detection rồi chạy lại đúng ID | Chờ hết giờ |
 | `needs_human` | 2 lần phục hồi mà màn hình không tiến | Mở profile, đọc 1 ảnh, xử lý tay | Reload tab OAuth |
 | `connect_not_opened` | Bấm Connect không rời màn social | `ig_connect --inspect`, kiểm tra tab IG, chạy lại | Bấm Connect liên tục |
-| `purchase_failed` | Mua token lỗi đã phân loại | Đọc order file, sửa cấu hình/số dư rồi chạy lại | Mua tiếp khi chưa rõ |
+| `purchase_failed` | Mua token lỗi đã phân loại (HTTP 402 = hết số dư Clonefbig) | Nạp số dư Clonefbig rồi chạy lại đúng ID; không mua lặp | Mua tiếp khi chưa rõ |
+| `session_mint_failed` | Không mint được session Collabs trước khi apply | Chạy `ap_session --identity N`, kiểm tra GPM/proxy; mint tuần tự, không song song | Apply khi chưa có session |
 | `profile_locked` | Worker khác giữ profile | Chờ lease nhả | Xoá lock thủ công |
 
 ## 3. Bậc thang phục hồi (khi `next_action` chưa đủ)
@@ -143,3 +144,6 @@ Chạy **1–2 ID trước**; chỉ chạy cả dải khi 2 ID đó qua sạch. 
 | 30/11 | Connect click xong tab vẫn ở Collabs | chờ tab rời Collabs; dùng `el.click()` vì tab background |
 | 30/11 | Consent có switch "required" tắt, Allow disabled | bật switch bằng click/force, chờ Allow enabled tối đa 20s |
 | 30/11 | "Connected" hiện nhưng chưa có nút Next | chờ Next tối đa 30s thay vì báo `ui_changed` ngay |
+| 01/12 | 0020/0031 kẹt Create account; restart từ đầu | `sp_restart.py` chỉ reset khi không có thư/Admin/trial checkout; 0020 qua, 0031 còn 405 |
+| 01/12 | Clonefbig HTTP 402 | hết số dư; dừng IG cho ID mới, không mua lặp |
+| 01/12 | GPM `ProxyCheckFailed` khi mint session | `profile_queue` + `sp_release`; mint tuần tự, chờ cooldown |
