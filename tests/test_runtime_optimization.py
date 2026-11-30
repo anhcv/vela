@@ -190,6 +190,12 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual(caught.exception.reason, "unknown_screen")
             self.assertTrue(list(Path(folder).rglob("*-unknown-screen.png")) or list(Path(folder).rglob("*.txt")))
 
+    def test_proxy_tunnel_error_is_a_network_retry_not_an_unknown_screen(self):
+        page = FakePage("chrome-error://chromewebdata/", text="ERR_TUNNEL_CONNECTION_FAILED")
+        with self.assertRaises(IgBlocked) as caught:
+            ig_connect.advance_instagram(page, 21, ["Health/beauty"])
+        self.assertEqual(caught.exception.reason, "network_timeout")
+
     def test_two_recoveries_then_needs_human(self):
         page = FakePage(
             "https://www.instagram.com/accounts/convert_to_professional_account/",
@@ -530,6 +536,21 @@ class SpGuardTests(unittest.TestCase):
             with self.assertRaises(SpBlocked) as caught:
                 sp_pipeline.run_identity(None, 1, quiet=True)
         self.assertEqual(caught.exception.reason, "profile_locked")
+
+    def test_returning_with_a_pending_trial_retries_instead_of_running_collabs(self):
+        pending = {"identity_id": 1, "profile_id": "profile-1", "profile_ready": True,
+                   "shopify": "trial_click_pending", "collabs": "not_started"}
+        with (
+            patch.object(sp_pipeline, "status", return_value=pending),
+            patch.object(sp_pipeline.steps, "advance_signup", return_value=""),
+            patch.object(sp_pipeline.steps, "retry_trial") as retry,
+            patch.object(sp_pipeline.steps, "run_collabs") as collabs,
+        ):
+            with self.assertRaises(SpBlocked) as caught:
+                sp_pipeline.run_identity(None, 1, quiet=True)
+        self.assertEqual(caught.exception.reason, "trial_unconfirmed")
+        self.assertGreaterEqual(retry.call_count, 1)
+        collabs.assert_not_called()
 
     def test_parallel_batch_uses_one_connection_per_worker(self):
         temp = tempfile.TemporaryDirectory()

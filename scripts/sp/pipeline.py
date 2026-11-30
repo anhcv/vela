@@ -168,7 +168,9 @@ def _run_steps(db, identity_id, row, seconds, create_account, events, quiet):
                 raise
             row = status(db, identity_id)
             _emit(events, identity_id, "advance-signup", "ok", row["shopify"], time.monotonic() - started, quiet=quiet)
-            if row["shopify"] == "account_click_pending":
+            if row["shopify"] in {"trial_click_pending", "account_click_pending"}:
+                # resume_signup can return with a still-pending click; the next
+                # loop iteration owns the reconcile/retry step, never Collabs.
                 continue
 
             if row["shopify"] == "email_found":

@@ -358,6 +358,13 @@ def advance_instagram(ig, identity_id, categories, on_stage=None, reconnect=None
         if host.endswith(COLLABS_HOST):
             return
         text = body_text(ig)
+        if (ig.url or "").startswith("chrome-error") or any(
+            marker in text.casefold()
+            for marker in ("err_tunnel_connection_failed", "err_proxy_connection_failed", "err_connection_reset")
+        ):
+            # A proxy tunnel drop is transport, not an unknown UI. The runner
+            # retries network_timeout once instead of writing needs_human.
+            raise Blocked("network_timeout", "Instagram navigation failed at the proxy tunnel.")
         heads = headings(ig)
         controls = buttons(ig) if hasattr(ig, "get_by_role") else []
         screen = classify_instagram_screen(ig.url, heads, controls, text)
