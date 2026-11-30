@@ -2,25 +2,36 @@
 
 The runner advances one identity as far as the step tools allow. Failures are
 reduced to one incident file per identity; the runner continues with the rest.
+Up to three identities may run in parallel, each holding a lease on its own GPM
+profile and its own SQLite connection.
 """
 
 from contextlib import closing
+from queue import Empty, Queue
+import random
 import re
+import threading
 import time
 
 from check_connections import CheckFailed
+from runtime_metrics import summarize, write_metrics
+from runtime_pool import LockBusy, ProfileLease, between_identities, focus_waits, start_offset
 
 from . import steps
-from .config import NEXT_ACTION
+from .config import LOGS_DIR, NEXT_ACTION
 from .state import (
     Blocked, clear_incident, connect_db, status, write_incident, write_log,
 )
 
 DONE = "waiting_social"
 TRANSIENT_REASONS = {"gpm_unavailable"}
+SAME_REASON_LIMIT = 3
 
 
 def classify(error):
+    explicit = getattr(error, "reason", None)
+    if explicit:
+        return explicit
     message = str(error)
     if re.search(r"connection (?:check|needs to be verified)|checking the connection", message, re.I):
         return "bot_check"
@@ -57,6 +68,7 @@ def plan(row):
 def _emit(events, identity_id, step, state, detail=None, seconds=None, quiet=False):
     event = {
         "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "epoch": round(time.time(), 3),
         "identity_id": identity_id,
         "step": step,
         "status": state,
@@ -88,6 +100,20 @@ def run_identity(db, identity_id, seconds=120, create_account=True, dry_run=Fals
         _emit(events, identity_id, "prepare", "ok", seconds=time.monotonic() - started, quiet=quiet)
         row = status(db, identity_id)
 
+    lease = None
+    if row.get("profile_id"):
+        try:
+            lease = ProfileLease(row["profile_id"]).acquire(timeout=0)
+        except LockBusy:
+            raise Blocked("profile_locked", "Another worker already holds this GPM profile.", "prepare") from None
+    try:
+        return _run_steps(db, identity_id, row, seconds, create_account, events, quiet)
+    finally:
+        if lease is not None:
+            lease.release()
+
+
+def _run_steps(db, identity_id, row, seconds, create_account, events, quiet):
     for _ in range(3):
         if row["shopify"] == "account_click_pending":
             started = time.monotonic()
@@ -165,62 +191,140 @@ def run_identity(db, identity_id, seconds=120, create_account=True, dry_run=Fals
     return f"waiting_social:{row['shopify']}"
 
 
-def _summary(results, events, started_at, dry_run=False):
+def _attempt(db, identity_id, seconds, stop_on_error, dry_run, quiet, events, retry_transient):
+    started = time.monotonic()
+    for attempt in range(retry_transient + 1):
+        try:
+            value = run_identity(
+                db, identity_id, seconds=seconds, dry_run=dry_run, events=events, quiet=quiet,
+            )
+            return value, None, time.monotonic() - started
+        except Blocked as error:
+            if error.reason in TRANSIENT_REASONS and attempt < retry_transient:
+                _emit(events, identity_id, "run", "retry", error.reason, quiet=quiet)
+                time.sleep(5)
+                continue
+            try:
+                payload = status(db, identity_id)
+            except CheckFailed:
+                payload = {}
+            write_incident(identity_id, error.step, error.reason, error, payload)
+            return f"blocked:{error.reason}", error.reason, time.monotonic() - started
+        except CheckFailed as error:
+            try:
+                payload = status(db, identity_id)
+            except CheckFailed:
+                payload = {}
+            reason = classify(error)
+            write_incident(identity_id, "run", reason, error, payload)
+            _emit(events, identity_id, "run", "stopped", reason, quiet=quiet)
+            return f"stopped:{reason}", reason, time.monotonic() - started
+        except Exception as error:  # noqa: BLE001 - one bad identity must not stop the batch
+            write_incident(identity_id, "run", "unexpected", error, {})
+            _emit(events, identity_id, "run", "error", type(error).__name__, quiet=quiet)
+            return f"error:{type(error).__name__}", "unexpected", time.monotonic() - started
+    return "blocked:unexpected", "unexpected", time.monotonic() - started
+
+
+def _summary(results, events, started_at, timings, workers, dry_run=False, reasons=None, extra=None):
     ok = sum(1 for value in results.values() if value == "done" or value.startswith("waiting_social"))
     email_pending = [key for key, value in results.items() if "email_pending" in value]
     log_path = None if dry_run else write_log(events, started_at)
+    metrics = summarize(events, results, timings, workers=workers, started_at=started_at, reasons=reasons)
+    metrics["focus_waits"] = focus_waits()
+    if extra:
+        metrics.update(extra)
+    if not dry_run:
+        stamp = time.strftime("%Y%m%dT%H%M%S", time.localtime(started_at))
+        metrics["path"] = str(write_metrics(LOGS_DIR, stamp, metrics))
     return {
         "ok": ok,
         "total": len(results),
         "results": {str(key): value for key, value in results.items()},
         "email_pending": email_pending,
         "log": str(log_path) if log_path else None,
+        "metrics": metrics,
     }
 
 
-def run_batch(identities, seconds=120, stop_on_error=False, dry_run=False, quiet=False, retry_transient=1):
+def run_batch(identities, seconds=120, stop_on_error=False, dry_run=False, quiet=False, retry_transient=1,
+              workers=1):
     started_at = time.time()
     events = []
     results = {}
-    with closing(connect_db()) as db:
+    timings = {}
+    reasons = {}
+    workers = max(1, min(int(workers), 3))
+    jitter = len(identities) > 1
+
+    def record(identity_id, value, reason, elapsed):
+        results[identity_id] = value
+        timings[identity_id] = elapsed
+        if reason:
+            reasons[reason] = reasons.get(reason, 0) + 1
+
+    def enough(reason):
+        return reason is not None and reasons.get(reason, 0) >= SAME_REASON_LIMIT
+
+    if workers == 1:
+        with closing(connect_db()) as db:
+            for identity_id in identities:
+                value, reason, elapsed = _attempt(
+                    db, identity_id, seconds, stop_on_error, dry_run, quiet, events, retry_transient,
+                )
+                record(identity_id, value, reason, elapsed)
+                if stop_on_error and reason:
+                    break
+                if enough(reason):
+                    break
+                if jitter and not dry_run:
+                    time.sleep(between_identities())
         for identity_id in identities:
-            for attempt in range(retry_transient + 1):
-                try:
-                    results[identity_id] = run_identity(
-                        db, identity_id, seconds=seconds, dry_run=dry_run, events=events, quiet=quiet,
+            results.setdefault(identity_id, "skipped:reason_threshold")
+    else:
+        queue = Queue()
+        for identity_id in identities:
+            queue.put(identity_id)
+        lock = threading.Lock()
+        stop = threading.Event()
+
+        def worker(index):
+            delay = start_offset(index)
+            if delay:
+                time.sleep(delay)
+            db = connect_db()
+            try:
+                while not stop.is_set():
+                    try:
+                        identity_id = queue.get_nowait()
+                    except Empty:
+                        break
+                    value, reason, elapsed = _attempt(
+                        db, identity_id, seconds, stop_on_error, dry_run, quiet, events, retry_transient,
                     )
-                    break
-                except Blocked as error:
-                    if error.reason in TRANSIENT_REASONS and attempt < retry_transient:
-                        _emit(events, identity_id, "run", "retry", error.reason, quiet=quiet)
-                        time.sleep(5)
-                        continue
-                    try:
-                        payload = status(db, identity_id)
-                    except CheckFailed:
-                        payload = {}
-                    write_incident(identity_id, error.step, error.reason, error, payload)
-                    results[identity_id] = f"blocked:{error.reason}"
-                    if stop_on_error:
-                        return _summary(results, events, started_at, dry_run)
-                    break
-                except CheckFailed as error:
-                    try:
-                        payload = status(db, identity_id)
-                    except CheckFailed:
-                        payload = {}
-                    reason = classify(error)
-                    write_incident(identity_id, "run", reason, error, payload)
-                    results[identity_id] = f"stopped:{reason}"
-                    _emit(events, identity_id, "run", "stopped", reason, quiet=quiet)
-                    if stop_on_error:
-                        return _summary(results, events, started_at, dry_run)
-                    break
-                except Exception as error:  # noqa: BLE001 - one bad identity must not stop the batch
-                    write_incident(identity_id, "run", "unexpected", error, {})
-                    results[identity_id] = f"error:{type(error).__name__}"
-                    _emit(events, identity_id, "run", "error", type(error).__name__, quiet=quiet)
-                    if stop_on_error:
-                        return _summary(results, events, started_at, dry_run)
-                    break
-    return _summary(results, events, started_at, dry_run)
+                    with lock:
+                        record(identity_id, value, reason, elapsed)
+                    if stop_on_error and reason:
+                        stop.set()
+                        break
+                    if enough(reason):
+                        stop.set()
+                        break
+                    if jitter and not dry_run:
+                        time.sleep(between_identities())
+            finally:
+                db.close()
+
+        threads = [threading.Thread(target=worker, args=(index,), name=f"sp-worker-{index}")
+                   for index in range(workers)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        for identity_id in identities:
+            results.setdefault(identity_id, "skipped:reason_threshold")
+
+    import shopify_signup
+
+    return _summary(results, events, started_at, timings, workers, dry_run, reasons,
+                    {"collabs_recoveries": shopify_signup.collabs_recoveries()})

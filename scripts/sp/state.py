@@ -23,9 +23,9 @@ class Blocked(CheckFailed):
 def connect_db():
     if not IDENTITY_DB.is_file():
         raise CheckFailed("The identity database is missing. Run prepare_shopify_pilot.py first.")
-    db = sqlite3.connect(IDENTITY_DB)
-    db.row_factory = sqlite3.Row
-    return db
+    from runtime_pool import connect
+
+    return connect(IDENTITY_DB)
 
 
 def table_exists(db, name):

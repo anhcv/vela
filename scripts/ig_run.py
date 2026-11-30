@@ -18,6 +18,8 @@ def main():
     parser.add_argument("--retry-transient", type=int, default=1, choices=range(0, 3),
                         help="retry network timeouts before writing an incident")
     parser.add_argument("--stop-on-error", action="store_true")
+    parser.add_argument("--workers", type=int, default=1, choices=range(1, 4), metavar="1..3",
+                        help="identities in parallel; token purchases stay serial")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--quiet", action="store_true")
@@ -29,6 +31,7 @@ def main():
         dry_run=args.dry_run,
         quiet=args.quiet or args.json,
         retry_transient=args.retry_transient,
+        workers=args.workers,
     )
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))

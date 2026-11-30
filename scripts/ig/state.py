@@ -55,9 +55,9 @@ def token_ref(identity_id):
 
 
 def connect_db(path=None):
-    db = sqlite3.connect(path or IDENTITY_DB)
-    db.row_factory = sqlite3.Row
-    return db
+    from runtime_pool import connect
+
+    return connect(path or IDENTITY_DB)
 
 
 def ensure_run(db, identity_id):
@@ -79,16 +79,22 @@ def ensure_run(db, identity_id):
 
 
 def update_run(db, identity_id, **fields):
+    from runtime_pool import retry_locked
+
     unknown = set(fields) - RUN_FIELDS
     if unknown:
         raise CheckFailed("Unexpected Instagram checkpoint field.")
     fields["updated_at"] = int(time.time())
     columns = ", ".join(f"{name} = ?" for name in fields)
-    with db:
-        db.execute(
-            f"UPDATE instagram_run SET {columns} WHERE identity_id = ?",
-            (*fields.values(), identity_id),
-        )
+
+    def write():
+        with db:
+            db.execute(
+                f"UPDATE instagram_run SET {columns} WHERE identity_id = ?",
+                (*fields.values(), identity_id),
+            )
+
+    retry_locked(write)
 
 
 def stage_rank(stage):
