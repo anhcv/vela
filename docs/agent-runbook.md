@@ -1,0 +1,120 @@
+# Vela · Agent runbook (đọc khi runner dừng)
+
+File này viết cho **agent đang chạy**, không phải để đọc tuần tự. Mục tiêu: từ lúc runner trả exit 2 đến lúc chạy lại đúng ID, không phải suy luận lại từ đầu.
+
+## 0. Quy trình 5 bước (luôn làm đúng thứ tự này)
+
+1. **Đọc checkpoint, không đọc log dài**
+   ```powershell
+   python scripts/sp_status.py --identities N-M --json --incidents
+   python scripts/ig_status.py --identity N --json --incidents
+   ```
+2. **Mỗi incident đã có sẵn `reason`, `next_action`, `evidence`, `stage`. Làm đúng `next_action`.** Tra bảng ở mục 2/3 nếu cần lệnh chính xác.
+3. **Chỉ mở 1 ảnh** trong `evidence` khi `next_action` không đủ để quyết định. Ảnh phải là ảnh chụp tại thời điểm lỗi; nếu ảnh cũ hơn incident thì chụp lại bằng tool chẩn đoán.
+4. **Nếu ≥3 ID cùng `reason` ở cùng một bước → dừng cả dải.** Đó gần như chắc chắn là lỗi tool, không phải lỗi tài khoản. Sửa code, chạy test, chạy lại **1 ID**, rồi mới chạy cả dải.
+5. **Sau mỗi lần sửa tool**: `python -m unittest discover -s tests` phải xanh trước khi chạy lại. Ghi vào log: file/hàm đã sửa.
+
+Không làm: theo dõi từng màn hình, đọc toàn bộ tài liệu lại, chạy lại cả dải để "xem có hết lỗi không".
+
+## 1. Bảng mã lý do · Shopify/Collabs (`.local/incidents/sp/<id>.json`)
+
+| reason | Nghĩa | Lệnh xử lý | Cấm |
+|---|---|---|---|
+| `gpm_unavailable` | GPM/proxy từ chối mở profile (10013, tunnel) | Runner đã tự retry 1 lần. Vẫn lỗi: `python scripts/sp_ipcheck.py --identities N` rồi chạy lại sau vài phút | Đổi proxy, tạo profile mới |
+| `trial_unconfirmed` | Bấm **Start for free** xong không xác nhận được | `python scripts/shopify_signup.py retry-trial --identity N` (tối đa 2 lần/ID) | Bấm lại dồn dập |
+| `bot_check` | Trang "Your connection needs to be verified" | Giữ tab foreground, chờ 60s, chạy lại đúng ID | Bấm lại nhiều lần, đổi IP |
+| `account_form_missing` | Không còn form Accounts đúng alias | `python scripts/sp_doctor.py --identity N`, đọc 1 ảnh; form đã đi thì `reconcile-account` | Mở lại signup khi chưa đối soát |
+| `account_pending` | **Create account** chưa mở Admin/thư | `python scripts/sp_status.py --identity N --incidents` rồi `python scripts/sp_account.py --identity N --retry` đúng một lần | Bấm lại quá 1 lần khi chưa có bằng chứng mới |
+| `email_state` | Thư/link xác minh không khớp | `python scripts/sp_email.py --identity N --wait 180`; có `email_found` thì `--verify` | Mở lại link cũ khi không có `--reopen` |
+| `collabs_state` | Collabs không ở bước social | `python scripts/sp_doctor.py --identity N`; nếu tab `/not-found` thì mở lại `https://collabs.shopify.com/` rồi `python scripts/sp_collabs.py --identity N` | Đóng tab, tạo tài khoản mới |
+| `tabs_ambiguous` | Nhiều tab cùng loại | `sp_doctor`, ghi danh sách tab; không xác định được thì dừng ID | Đóng tab của người dùng |
+| `unexpected` | Lỗi chưa phân loại | Đọc incident + 1 ảnh, đối chiếu mục 5; nếu là lỗi tool thì sửa code + test | Brute force |
+
+## 2. Bảng mã lý do · Instagram (`.local/incidents/ig/<id>.json`)
+
+| reason | Nghĩa | Lệnh xử lý | Cấm |
+|---|---|---|---|
+| `token_invalid` | Session bị đẩy về `/accounts/login` | Runner tự thử cùng token 1 lần rồi mua thay (tối đa 3). Thủ công: `python scripts/ig_recover.py --identity N --reason token_invalid` | Dùng lại token đã bị từ chối cho ID khác |
+| `account_suspended` | `/accounts/suspended`, "Confirm you're human" | `python scripts/ig_recover.py --identity N --reason account_suspended` rồi chạy lại | Tự vượt challenge, dùng lại token treo |
+| `login_challenge` | IG đòi xác minh người | Dừng ID, ghi `needs_human` | Tự vượt OTP/captcha |
+| `ui_changed` | Không nhận diện/không tiến triển màn hình | `python scripts/ig_connect.py --identity N --inspect` để xem tab + màn; đọc 1 ảnh; so với mục 6 rồi sửa `scripts/ig/connect.py` | Reload giữa luồng OAuth; tăng timeout |
+| `collabs_state` | Tab Collabs không ở bước social | Mở lại `https://collabs.shopify.com/`, `ensure_social` tự chạy; lặp lại thì `sp_doctor` | Xoá tab |
+| `not_connected` | Collabs chưa hiện handle | Chờ 30s, chạy lại; vẫn lỗi thì `ig_connect --inspect` xem tab IG | Bấm Allow lần hai khi chưa rõ trạng thái |
+| `network_timeout` | Mạng/proxy chậm | Runner tự retry 1 lần | Mua token mới vì lỗi mạng |
+| `purchase_ambiguous` | Không rõ đã tạo đơn chưa | Đối soát `.local/clonefbig/orders/` trước mọi thứ khác | Mua tiếp |
+| `handle_mismatch` / `account_missing` / `token_format` | Token không khớp tài khoản | `python scripts/ig_recover.py --identity N --reason <reason>` | Sửa DB tay |
+
+## 3. Bậc thang phục hồi (khi `next_action` chưa đủ)
+
+**Instagram, một màn không tiến triển:**
+1. Esc/đóng overlay.
+2. Bấm lại nút chính **một lần**.
+3. Đưa tab IG về `about:blank` rồi bấm **Connect** lại từ Collabs (không reload tab đang OAuth).
+4. Bỏ ID, ghi incident.
+
+**Shopify, kẹt ở trial/account:**
+1. `reconcile` trước, chỉ `retry` khi form đúng alias còn mở.
+2. Chờ 2–5 phút nếu là 405/403 (chặn mềm theo nhịp độ, tự hết).
+3. Bỏ ID nếu sau 2 vòng vẫn vậy.
+
+## 4. Phải dừng và báo người ngay
+
+- `purchase_ambiguous` hoặc nghi mua trùng.
+- `login_challenge`, OTP, MFA, quyền merchant.
+- Nút **Create account** vẫn `disabled` sau blur + gõ lại mật khẩu + reload (2 vòng).
+- ≥3 ID lỗi cùng bước, và đã sửa tool 2 lần mà vẫn lỗi cùng màn.
+- GPM lỗi liên tiếp >3 lần.
+
+## 5. Bằng chứng
+
+- Chụp **tại thời điểm lỗi**, vào `.local/evidence/{sp|ig}/<id>/`, tên có timestamp + nhãn (`ui_changed`, `consent`, `trial-checkout`).
+- Không chụp/không ghi: mật khẩu, token, cookie, OTP, URL xác minh, proxy string. Chỉ host + path đã lọc.
+- Incident phải có `reason`, `stage`, `evidence`, `next_action` — thiếu `next_action` là lỗi tool, bổ sung map tương ứng.
+
+## 6. Những gì code đã tự làm — đừng làm lại bằng tay
+
+| Tự động | Ở đâu |
+|---|---|
+| Retry trial click khi 405/bot-check (tối đa 2) | `shopify_signup.retry_trial`, `sp_run` |
+| Blur/gõ lại mật khẩu/reload khi Create account chưa bật | `account_form_ready` |
+| Nhận trial checkout `/signup/<uuid>/subscribe/checkout` là đã tạo tài khoản | `shopify_account_created` |
+| Nhận tab Accounts trống email là entry chưa dùng | `unused_accounts_entry` |
+| Chờ bot-check 60s, đưa tab lên trước đúng một lần | `settle_bot_check` |
+| Cookie consent của Instagram, parking tab `/accounts/suspended` cũ | `ig/connect.py` |
+| Mua lại token khi `token_invalid`/`account_suspended` (tối đa 3) | `ig/pipeline.py` + `ig_recover.py` |
+| Fallback click checkbox Collabs | `collabs_onboarding.check_option` |
+
+## 7. Trước khi chạy một dải mới (chạy đúng 4 lệnh này)
+
+```powershell
+python scripts/check_connections.py gpm                 # phải HTTP 200
+python scripts/sp_status.py --identities N-M            # biết stage đầu vào
+python scripts/ig_status.py --identity N                # token/stage
+python scripts/sp_ipcheck.py --identities N-M           # IP phải khác nhau theo profile
+```
+
+Chạy **1–2 ID trước**; chỉ chạy cả dải khi 2 ID đó qua sạch. Đặt ngưỡng dừng: 3 lỗi liên tiếp cùng bước → dừng.
+
+## 8. Sự thật đã kiểm chứng (đừng suy diễn lại)
+
+- Mỗi profile có hard session riêng → **IP riêng**; đo 5/5 profile khác /24. Chạy song song không tạo "nhiều signup từ một IP". Rủi ro thật là nhịp độ, domain email dùng chung và fingerprint.
+- Một ID thành công ~3 phút: Phase A 2–4 phút; `buy` 0,3s; `import` 13s; `connect` 59s (median).
+- Email Shopify **không chặn** Collabs. `email_verify_pending` là ngõ cụt của runner; đừng đốt thời gian vào đó khi mục tiêu là `waiting_social` + IG.
+- Link xác minh email dùng một lần; mở lại chỉ nhận "link is invalid".
+- Instagram đổi chữ liên tục ("professional profile"→"account", "creator profile is ready"→"account is ready"). So khớp chuỗi là nợ; ưu tiên host+path+role.
+- Tab cũ `/accounts/suspended` làm runner chọn sai luồng → phải parking trước.
+
+## 9. Nhật ký lỗi đã gặp (tra nhanh)
+
+| Ngày | Triệu chứng | Fix |
+|---|---|---|
+| 30/11 | 10/10 ID dừng ở trial, "Method Not Allowed" | `retry-trial` + cột `trial_retries` |
+| 30/11 | `account_form_missing` dù đang ở trial checkout | nhận `/signup/<uuid>/subscribe/checkout`; bắt `TimeoutError` khi click điều hướng |
+| 30/11 | Create account không bật (0014, 0020) | `account_form_ready` (blur, gõ lại, reload) |
+| 30/11 | 0020 dừng ở "connection needs to be verified" | `bot_check_page` + `settle_bot_check` |
+| 30/11 | 0012 bị 403 khi tạo account | không sửa code: chạy lại sau vài phút là qua |
+| 30/11 | IG kẹt ở "change"/"ready"/"switch" | nhận diện thêm "account" |
+| 30/11 | IG màn cookie consent | thêm screen + decline |
+| 30/11 | Tab IG chết/Collabs `/not-found` | parking tab, mở lại Collabs |
+| 30/11 | Checkbox Collabs không giữ | fallback `el.click()` |
+| 30/11 | 6/10 bị IG treo tài khoản | `ig_recover` + mua lại (tối đa 3) |

@@ -17,6 +17,7 @@ from .buy import buy_identity
 from .config import EVIDENCE_ROOT, INCIDENTS_DIR, LOGS_DIR
 from .connect import connect_identity
 from .import_cookies import import_identity
+from .config import NEXT_ACTION
 from .state import (
     Blocked, connect_db, ensure_run, load_store, retire_account, stage_rank, update_run,
 )
@@ -63,6 +64,7 @@ def write_incident(identity_id, step, error, run=None):
         "stage": run["stage"] if run is not None else None,
         "handle": run["handle"] if run is not None else None,
         "evidence": str(latest_evidence(identity_id)) if latest_evidence(identity_id) else None,
+        "next_action": NEXT_ACTION.get(getattr(error, "reason", "unexpected"), NEXT_ACTION["unexpected"]),
         "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
     path = INCIDENTS_DIR / f"{identity_id:04d}.json"

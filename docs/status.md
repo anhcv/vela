@@ -68,7 +68,7 @@ Chạy lại/kiểm tra bằng `python scripts/ig_status.py --identity N`; chạ
 
 ## Tra cứu khi gặp lỗi
 
-Mọi lỗi đã gặp khi chạy thật (Shopify trial 405, bot-check, Create account không bật, link xác minh đã dùng, Collabs quay lại bước đầu, Instagram đổi chữ, cookie consent, tài khoản bị treo, token chết) đã được gom thành bảng triệu chứng → xử lý ở [troubleshooting-playbook.md](troubleshooting-playbook.md). Đọc mục 0 trước: cùng một lỗi lặp ở nhiều ID gần như luôn là lỗi tool.
+Mọi lỗi đã gặp khi chạy thật (Shopify trial 405, bot-check, Create account không bật, link xác minh đã dùng, Collabs quay lại bước đầu, Instagram đổi chữ, cookie consent, tài khoản bị treo, token chết) đã được gom thành bảng triệu chứng → xử lý ở [agent-runbook.md](agent-runbook.md). Đọc mục 0 trước: cùng một lỗi lặp ở nhiều ID gần như luôn là lỗi tool.
 
 ## Nhận việc tiếp theo
 

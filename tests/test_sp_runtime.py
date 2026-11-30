@@ -130,5 +130,29 @@ class SpRunnerTests(unittest.TestCase):
         self.assertEqual(pipeline.classify(CheckFailed("Collabs social screen not reached")), "collabs_state")
 
 
+class ReasonCoverageTests(unittest.TestCase):
+    """An incident without a machine-readable next action costs an agent a whole session."""
+
+    def test_every_blocked_reason_has_a_next_action(self):
+        import re
+        from ig.config import NEXT_ACTION as IG_NEXT
+        from sp.config import NEXT_ACTION as SP_NEXT
+
+        root = Path(__file__).resolve().parents[1] / "scripts"
+        missing = []
+        for folder, mapping in (("ig", IG_NEXT), ("sp", SP_NEXT)):
+            for path in sorted((root / folder).glob("*.py")):
+                text = path.read_text(encoding="utf-8")
+                for reason in sorted(set(re.findall(r'Blocked\(\s*"([a-z_]+)"', text))):
+                    if reason not in mapping:
+                        missing.append(f"{folder}:{reason}")
+        self.assertEqual(missing, [])
+
+    def test_incidents_carry_the_next_action(self):
+        from ig.config import NEXT_ACTION
+        self.assertIn("ig_recover.py", NEXT_ACTION["account_suspended"])
+        self.assertIn("needs_human", NEXT_ACTION["login_challenge"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -135,7 +135,7 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 
 ## Bài học vận hành (30/11/2026)
 
-- [x] Gom toàn bộ lỗi đã gặp vào [playbook sự cố](troubleshooting-playbook.md), kèm triệu chứng, nguyên nhân và cách phòng ngừa.
+- [x] Gom toàn bộ lỗi đã gặp vào [agent runbook](agent-runbook.md), kèm triệu chứng, nguyên nhân và cách phòng ngừa.
 - [x] Sửa các lỗi lặp lại thành code: `retry-trial`, `account_form_ready`, `unused_accounts_entry`, `settle_bot_check`, nhận diện `connection_check`, nhận diện "professional account"/"creator account is ready", cookie consent, parking tab treo, fallback click checkbox.
 - [x] Nâng giới hạn mua lại token lên 3 và thêm `scripts/ig_recover.py` cho tài khoản bị treo/đăng xuất.
 - [x] Xác minh proxy tách biệt theo profile: 5/5 profile có session riêng và /24 riêng (`scripts/sp_ipcheck.py`).

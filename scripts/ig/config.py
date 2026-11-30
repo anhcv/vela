@@ -36,3 +36,23 @@ CREATE TABLE IF NOT EXISTS instagram_run (
 )
 """
 RUN_FIELDS = {"handle", "token_ref", "token_sha256", "purchase_trans_id", "purchase_attempts", "stage", "reason"}
+
+# Every blocked identity gets one machine-readable next action so a later agent
+# does not have to rediscover the recovery path from a transcript.
+NEXT_ACTION = {
+    "token_invalid": "Thu lai cung token mot lan, roi de runner mua token thay (toi da 3).",
+    "account_suspended": "Chay scripts/ig_recover.py --identity N --reason account_suspended roi chay lai; token treo khong dung lai.",
+    "login_challenge": "Dung ID, ghi needs_human; khong tu vuot challenge.",
+    "handle_mismatch": "Doi chieu handle trong token voi profile; retire token neu lech.",
+    "account_missing": "Tai khoan khong ton tai hoac da bi xoa; retire va mua token thay.",
+    "token_format": "Token khong dung dinh dang; doc lai token store truoc khi lam gi them.",
+    "network_timeout": "Chay lai mot lan; neu lap lai thi kiem tra proxy cua profile.",
+    "collabs_state": "Mo tab Collabs trong dung profile, dua ve /onboarding/socials roi chay lai.",
+    "collabs_return_missing": "Tab Instagram khong quay ve Collabs; bam Connect lai tu Collabs.",
+    "connect_button_missing": "Collabs khong co nut Connect; chay ig_connect --inspect de xem tab.",
+    "not_connected": "Collabs chua hien handle; doi 30s roi chay lai, khong bam Allow lan hai khi chua ro.",
+    "ui_changed": "Doc anh evidence, doi chieu playbook muc Instagram; sua detection roi chay lai dung ID.",
+    "unexpected_final_screen": "Man cuoi khong phai waitlist; chup anh va doi chieu voi muc tieu giai doan 1.",
+    "purchase_ambiguous": "Dung, doi soat .local/clonefbig/orders truoc khi mua tiep.",
+    "unexpected": "Doc incident + mot anh, doi chieu playbook; khong brute force.",
+}
