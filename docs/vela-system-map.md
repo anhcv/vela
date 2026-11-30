@@ -1,0 +1,166 @@
+# Vela · Sơ đồ hệ thống và danh mục tác vụ
+
+Cập nhật 30/11/2026 · Bản thiết kế để tổ chức lại luồng đang có.
+
+Vela lấy **một quan hệ creator–brand** làm đơn vị vận hành. Một creator có thể có nhiều hồ sơ merchant. Khi một hồ sơ được duyệt và có link, link đó mới trở thành đầu vào của nhánh quảng cáo. Vela ghép kết quả affiliate với chi phí quảng cáo rồi cập nhật lãi/lỗ theo từng quan hệ.
+
+## Sơ đồ đích
+
+```mermaid
+flowchart TD
+    A[CLI, Telegram hoặc lịch] --> B[Điều phối và hàng đợi]
+    B --> C[Creator, Shopify và Collabs]
+    C --> D{Cần chủ tài khoản?}
+    D -->|Có| E[Xác minh hoặc cấp quyền]
+    E -->|Có bằng chứng| B
+    D -->|Đã đủ điều kiện| F[Catalog và chọn brand]
+    F --> G[Form, bản nháp và hồ sơ merchant]
+    G --> H{Hồ sơ đã duyệt và có link?}
+    H -->|Còn chờ| B
+    H -->|Đủ| P[Partnership có link]
+    P -->|Offer cho phép, ngân sách đã duyệt| I[Google Ads]
+    P --> J[Đơn, hoa hồng, hoàn và payout]
+    I --> K[Số liệu và chi phí Ads]
+    J --> L[Sổ cái và đối soát]
+    K --> L
+    L --> M[Báo cáo và cảnh báo]
+    M -->|Lượt tiếp theo| B
+```
+
+Với creator mới, lời mời hoặc form của merchant có thể là chính đường vào Collabs. Trong trường hợp đó, tác vụ chọn brand và chuẩn bị form chạy trước khi hồ sơ creator hoàn tất. Luồng có thể tiếp tục ngay khi có bằng chứng của bước đang chờ. Shopify mô tả hai đường vào này trong [hướng dẫn creator](https://help.shopify.com/en/manual/promoting-marketing/collabs/creators/setup).
+
+## Điểm xuất phát và trạng thái
+
+| Hạng mục | Bằng chứng ngày 30/11/2026 |
+| --- | --- |
+| Lứa `0001`–`0005` | Checkpoint cập nhật ở [trạng thái Vela](status.md). |
+| Gmail và Shopify email | Handoff ghi Gmail bắt được thư thật đúng alias `0001`. Mở link đã về Shopify Admin. Trạng thái vẫn chờ bằng chứng email đã xác thực. |
+| Lõi nghiệp vụ | SQLite schema 2, **18.992 brand trong catalog**, **0 creator**, **0 hồ sơ merchant**. Dry run trên workbook cho đúng 18.992 URL duy nhất. Tên và tình trạng của từng brand cần kiểm tra khi chọn offer. |
+| Kiểm thử | **57/57 test local đạt**. Diễn tập cô lập đi qua 1 → 2 → 5 lượt tới `waiting_social`, bổ sung lô 1.000 identity và 29 test cho luồng Instagram. |
+
+Bằng chứng live là từ lượt đã ghi trong handoff. Phiên này kiểm tra mã, checkpoint, workbook và test local. Hai file SQLite hiện giữ hai nhóm dữ liệu riêng. `vela-identities.sqlite3` giữ identity, GPM và onboarding. `vela.sqlite3` giữ catalog, creator, application, link và sổ cái. Chưa có cầu nối vận hành từ `identity_id` sang `creator_id` trong luồng hiện hành.
+
+## Runtime tự động cho Instagram
+
+Từ 30/11/2026, luồng Instagram được tách thành thư viện `scripts/ig/` và các tool gọi riêng. Runner `scripts/ig_run.py` chạy cả dải mà không gọi model; AI chỉ được gọi khi runner trả exit `2` và có file incident.
+
+| Bước | Tool | AI cần? |
+|---|---|---|
+| Xem trạng thái | `ig_status.py` | Không |
+| Mua token | `ig_buy.py` | Không (chỉ người khi đơn mơ hồ) |
+| Nhập cookie, xác nhận login | `ig_import.py` | Không |
+| Chuyển professional, cấp quyền, hoàn tất Collabs | `ig_connect.py` | Không (chỉ sửa tool khi `ui_changed`) |
+| Chạy cả lô | `ig_run.py` | Không |
+| Xử lý sự cố | Agent đọc incident + ảnh | Có |
+
+Chi tiết bảng bước, exit code, log và cách debug từng bước ở [automation-runtime.md](automation-runtime.md). File cũ `instagram_connect.py` vẫn chạy được như shim tương thích.
+
+## Hiện trạng và phân công AI (30/11/2026)
+
+| Giai đoạn | Bước chính | Tool hiện có | Tự động | AI cần? |
+|---|---|---|---|---|
+| Identity | Cấp profile GPM, mở tab đăng ký | `prepare_shopify_pilot.py` | Có | Không |
+| Shopify | Điền alias, mở trial, tạo tài khoản | `shopify_signup.py run` | Có, có điều kiện | Không |
+| Email | Tìm thư xác thực, mở link | `shopify_signup wait-email` / `verify-email` + Gmail API | Bán tự động | Không |
+| Collabs | Onboarding hồ sơ creator | `shopify_signup.py collabs` + `collabs_onboarding.py` | Có | Không |
+| Instagram | Mua token → nhập cookie → professional → OAuth → guidelines | `scripts/ig_*` + `ig_run.py` | Có | Chỉ khi incident |
+| Brand | Chọn brand/offer, nhập câu hỏi form | `vela brands`, `draft_application.py` | Chưa | Có (soạn nháp) |
+| Merchant | Nộp hồ sơ, theo dõi duyệt và link | `vela application`, UI chính thức | Thủ công | Hỗ trợ |
+| Ads | Campaign, số liệu, đối soát | `ads_review.py` | Một phần | Không |
+| Sổ cái | Commission, refund, payout, báo cáo | `vela ledger`, `report`, `cohorts` | Có | Không |
+| Vận hành | Telegram, backup, chạy thường trú | `telegram_console.py` | Một phần | Không |
+
+**Ranh giới AI:** các bước lặp lại (identity, Shopify, email, Collabs, Instagram, sổ cái, đối soát) chạy bằng Python. AI chỉ dùng để soạn nháp form, đọc incident giao diện và phân tích dữ liệu chưa chuẩn hóa. Người xử lý OTP/MFA, duyệt chi tiền, nộp hồ sơ khi chưa được cấp quyền.
+
+Chi tiết bảng bước Instagram, exit code và incident ở [automation-runtime.md](automation-runtime.md).
+
+## Tác vụ có thể gọi theo từng khâu
+
+Mỗi hàng là một bước có đầu ra quan sát được. Tên ở cột đầu là tên tác vụ đề xuất cho bộ điều phối. Cột “Hiện có” ghi điểm gọi hiện hữu và phần còn thiếu.
+
+### 1. Creator, profile và onboarding
+
+| Tác vụ | Đầu vào → đầu ra hoặc bằng chứng | Hiện có |
+| --- | --- | --- |
+| `check_connections` | Dịch vụ cần kiểm tra → kết quả GPM, Gmail hoặc proxy | `check_connections.py`. Có bằng chứng kết nối live từ lượt trước. |
+| `prepare_identity` | CSV identity đã xác thực → identity, alias và hard session | `prepare_shopify_pilot.py` nhập danh sách khi khởi tạo DB trống. Cần mapping `identity_id` ↔ `creator_id`. |
+| `prepare_profile` | Identity đã chọn → xác nhận đúng GPM profile và tab | `prepare_shopify_pilot.py --identity N` gộp tạo/đối soát profile và mở browser. Đã dùng trong pilot. |
+| `read_onboarding_status` | `identity_id` → hai checkpoint Shopify và Collabs | `shopify_signup.py status --identity N`. Hiện trả text. |
+| `open_shopify_trial` | Đúng phiên → xác nhận form tài khoản đã tải | Các action `prefill` và `start-trial`. Có bằng chứng live ở pilot. |
+| `create_shopify_account` | Form đúng alias và đủ điều kiện → xác nhận Shopify đã nhận đăng ký | `prefill-account` và `create-account`. Trạng thái chờ sau thao tác cần đọc lại màn hình hoặc thư trước khi thử lại. |
+| `find_verification_email` | Identity và thời gian gửi → thư xác thực khớp | `wait-email`. Đã nhận được thư thật cho `0001`. |
+| `confirm_shopify_email` | Thư khớp, đúng profile → bằng chứng đã xác thực | `verify-email` mở link. Cần xác nhận độc lập từ UI. Action `verified` là ghi nhận sau khi có bằng chứng. |
+| `prepare_collabs_onboarding` | Tài khoản và hồ sơ creator hợp lệ → màn hình social | `collabs` gộp chọn tài khoản, ngày sinh, quốc gia, nội dung, loại sản phẩm và Values. Đã tới màn hình social trong pilot. Nếu cần tách tiếp, giữ từng bước dưới một worker browser theo cùng profile. |
+| `buy_instagram_token` | Identity và `CLONEFBIG_API_KEY` → token lưu ở `.local`, handle trong CSV/SQLite | `clonefbig_client.py` + `instagram_connect.py buy`. Đã mua thật cho `0002`–`0005`. |
+| `connect_instagram` | Đúng profile, token còn hiệu lực → Instagram professional, Collabs **Connected** | `ig_connect.py` (một identity) và `ig_run.py` (cả dải). Đã chạy cho `0002`–`0005`, dừng ở `waitlist_ineligible`. |
+| `confirm_instagram` | Checkpoint và ảnh bằng chứng → handle khớp hoặc lệch | `ig_status.py` + incident ở `.local/incidents/ig/` + ảnh `.local/evidence/ig/<id>/`. `0001` mới backfill từ ảnh chụp. |
+
+### 2. Brand, hồ sơ merchant và link
+
+| Tác vụ | Đầu vào → đầu ra hoặc bằng chứng | Hiện có |
+| --- | --- | --- |
+| `register_creator` | Creator và tham chiếu quyền sử dụng → `creator_id` trong sổ nghiệp vụ | CLI `register` sẵn sàng local. Cần gắn với checkpoint onboarding. |
+| `import_catalog` | Workbook → CSV chuẩn → catalog SQLite | `import_brand_workbook.py` và `vela import-catalog` sẵn sàng local. |
+| `select_brand` | Creator, thị trường và tiêu chí → brand được chọn, nguồn lời mời/form | `vela brands` có tìm/lọc catalog. Cần tiêu chí nghiệp vụ và bằng chứng offer phù hợp. |
+| `capture_application_form` | Brand và đường vào hợp lệ → câu hỏi và dữ kiện đã xác minh | Cần bước nhập form chuẩn hóa. Có thể lấy mẫu thật đã ẩn danh từ người vận hành. |
+| `draft_application` | Câu hỏi và dữ kiện đã xác minh → JSON nháp hoặc thiếu dữ kiện | `draft_application.py` có offline và adapter DeepSeek/Gemini. Đã test fixture. Chưa nghiệm thu trên form thật trong phiên này. |
+| `review_and_submit_application` | Bản nháp đã duyệt → bằng chứng nộp và mốc `submitted` | UI chính thức hoặc kênh được phép. CLI `application` ghi trạng thái quan sát được. Chưa có tích hợp tự nộp. |
+| `sync_application_decision` | Nguồn trạng thái được phép → phê duyệt hoặc từ chối | CLI ghi trạng thái và lưu lịch sử. Chưa có connector tự lấy kết quả. |
+| `record_affiliate_link` | Phê duyệt và link có nguồn → link gắn đúng creator–brand | CLI ghi được link và phân biệt `approved` với đã có link. Chưa có connector lấy link. |
+| `record_offer_terms` | Điều khoản có nguồn → quyền chạy Ads và tham chiếu | `vela terms` đã có. Dùng người kiểm tra quyền paid search, brand bidding, direct link và điều kiện cụ thể của một offer. |
+
+### 3. Ads, đối soát và vận hành
+
+| Tác vụ | Đầu vào → đầu ra hoặc bằng chứng | Hiện có |
+| --- | --- | --- |
+| `prepare_campaign` | Link, quyền chạy Ads, thị trường và ngân sách → cấu hình campaign chờ duyệt | Chưa có tích hợp ghi MCC. Có thể soạn nháp offline. |
+| `launch_or_pause_campaign` | Cấu hình đã duyệt hoặc yêu cầu dừng → trạng thái Ads đọc lại được | Cần adapter Google Ads hoặc ghi nhận thao tác trên UI. `/pause` trên Vela hiện chỉ dừng ghi nghiệp vụ local. |
+| `import_ads_metrics` | File export hoặc API được cấp quyền → chi phí, clicks theo ngày/campaign | `ads_review.py` nhận CSV chuẩn. Cần tích hợp MCC chỉ đọc để kéo theo lịch. |
+| `import_affiliate_events` | Export/API được phép → commission, hoàn, payout theo event ID | `vela ledger` ghi từng sự kiện xác nhận. Cần bước nhập tự động hoặc nhập lô. |
+| `reconcile_profit` | Sự kiện affiliate, chi phí, mapping campaign, cùng kỳ/đơn vị tiền → lãi và phần chưa gán | `ads_review.py` đối soát CSV. `vela report` đọc sổ cái. Dùng một nguồn báo cáo cho mỗi số tổng để tránh cộng trùng. |
+| `report_status` | Trạng thái công việc và báo cáo → CLI/Telegram | `status`, `report`, `cohorts` và Telegram console local đã có. Tích hợp Telegram live và chạy thường trú chưa nghiệm thu. |
+| `dispatch_and_resume` | Lệnh, lịch hoặc bằng chứng mới → chạy bước đủ điều kiện, lưu và tiếp tục | `shopify_signup.py run` nối một phần onboarding. Chưa có hàng đợi xuyên Collabs, merchant, Ads và sổ cái. |
+
+Thiết kế dùng UI chính thức cho bước chủ tài khoản và dùng nguồn dữ liệu/API được phép cho tự động hóa Collabs. Trước khi cam kết connector creator, xác nhận quyền và kênh hỗ trợ cho từng thao tác trong [điều khoản Collabs](https://collabs.shopify.com/terms). Google Ads có [API reporting](https://developers.google.com/google-ads/api/docs/reporting/overview) để làm nhánh đọc sau khi có quyền trên tài khoản Ads.
+
+## Giao diện chung để ghép các tác vụ
+
+- **Đầu vào.** `task`, ID nghiệp vụ, tham chiếu dữ liệu và `idempotency_key` để một yêu cầu gửi lại vẫn quy về cùng tác vụ. Ví dụ với nhập sự kiện, khóa theo nguồn và event ID. Với nộp hồ sơ, khóa theo creator, brand, và lần nộp được duyệt.
+- **Đầu ra.** JSON gồm `status`, `checkpoint`, `evidence_ref`, `reason_code` và `next_check_at` khi cần chờ. Dùng mã trạng thái `done`, `waiting`, `needs_human`, `retryable_error`, `failed`. Đây là giao diện đề xuất. Các lệnh cũ có thể bọc lại, đọc được trạng thái rõ ràng thì giữ nguyên logic bên trong.
+- **Khôi phục.** Giữ khóa theo profile với tác vụ browser. Ghi checkpoint trước và sau thao tác ngoài hệ thống. Khi mất phản hồi sau submit hoặc bật Ads, đối chiếu phía nguồn trước lần chạy tiếp. Khi chờ thư, OAuth hay duyệt hồ sơ, lưu checkpoint rồi nhả worker.
+- **Bằng chứng.** Liên kết `identity_id` ↔ `creator_id` ↔ hồ sơ creator–brand ↔ mã campaign/mã sự kiện. Mỗi lần cập nhật chỉ ghi bằng chứng cần thiết. Hai DB có thể giữ nguyên trong đợt đầu và nối bằng một mapping được kiểm tra.
+
+## Model và effort đề xuất
+
+| Việc | Model và effort | Cách chạy để tiết kiệm |
+| --- | --- | --- |
+| Mọi tác vụ đã có đầu vào rõ và quy tắc cố định | **Không dùng model** | Python/SQL chạy trực tiếp. Bao gồm lịch, GPM, kiểm tra trạng thái, chờ thư, catalog, ghi sự kiện, đối soát và lệnh Telegram cố định. |
+| Lệnh tự nhiên cho Hermes, phân loại ngoại lệ rõ từ log đã rút gọn | **`deepseek-flash`, `none`** | Một lượt đọc yêu cầu, chọn đúng tác vụ trong danh sách cho phép và chuyển ID. Kết quả đủ rõ thì hiển thị trực tiếp. Kiểm thử quyền gọi và việc tắt thinking trên provider triển khai. |
+| Câu hỏi mở trong form | **Offline trước, `deepseek-flash` với thinking tắt khi cần viết** | Adapter DeepSeek hiện đã gửi `thinking.type=disabled`. Chỉ đưa câu hỏi và dữ kiện liên quan đã ẩn danh, gom theo một form. Đầu ra thiếu bằng chứng chuyển về người duyệt. |
+| Model đối chứng cho bản nháp | **`gemini-2.5-flash-lite`, mặc định tắt thinking**, nếu dự án API có quyền | Adapter đã có. Dùng cùng bộ form đã ẩn danh để so sánh với DeepSeek. |
+| Chẩn đoán thay đổi UI hoặc sai lệch dữ liệu khó | **`deepseek-flash`, `low`** trước. Dùng **`deepseek-v4-pro`, `high`** cho ca khó dành cho người vận hành | Cung cấp checkpoint, thông báo lỗi và bằng chứng sạch của đúng bước. Người vận hành xử lý các tình huống liên quan quyền truy cập, MFA, điều khoản offer hoặc quyết định chi tiền. |
+
+Hermes hỗ trợ cấu hình effort theo model. DeepSeek API chấp nhận `none`, `low`, `high` và `max`. `none` tắt thinking, còn `medium` ánh xạ sang `high`. Dùng thiết lập gốc của provider khi đo. [Cấu hình Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/configuration) · [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) · [Gemini thinking](https://ai.google.dev/gemini-api/docs/thinking) · [Quyền truy cập model Gemini](https://ai.google.dev/gemini-api/docs/deprecations).
+
+Đo **chi phí mỗi bản nháp đạt** cùng tỷ lệ đúng schema, tỷ lệ câu bám dữ kiện, thời gian sửa và độ trễ. Ví dụ minh họa nếu mỗi form dùng 800 token đầu vào chưa cache và 200 token đầu ra, 1.000 form dùng một lượt `deepseek-flash` tốn khoảng **0,24–0,48 USD** theo giá trực tiếp ngoài giờ cao điểm và giờ cao điểm. Giá thực tế thay đổi theo độ dài, lượt gọi lại, cache và provider. [Bảng giá DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/).
+
+## So với bản đồ đích
+
+| Điểm trong bản đồ | Hiện trạng 30/11/2026 | Khoảng trống |
+|---|---|---|
+| Điều phối và hàng đợi | `ig_run.py` điều phối một dải Instagram, có log/incident/exit code | Chưa có hàng đợi chung cho identity, brand và Ads |
+| Nhánh "cần chủ tài khoản?" | Instagram đã tự động bằng token mua sẵn; người chỉ vào khi IG challenge/OTP | Chưa có cảnh báo Telegram khi incident |
+| Đơn vị creator–brand | Thiết kế đúng, dữ liệu thật chưa có | Chưa nối `identity_id` với `creator_id` |
+| Hồ sơ merchant | Có CLI ghi trạng thái, chưa có form thật | Cần một offer và form thật để nghiệm thu |
+| Ads và đối soát | Có đối soát CSV, chưa nối MCC | Chờ quyền chỉ đọc MCC |
+| Báo cáo và cảnh báo | Có CLI report và incident file | Chưa có kênh cảnh báo tự động |
+| Chạy thường trú | Có Telegram console local | Chưa cấu hình live và Task Scheduler |
+
+## Thứ tự ghép chuỗi
+
+1. **Nối hai nhóm dữ liệu.** Thêm mapping creator–identity và đầu ra JSON cho các lệnh đọc trạng thái. Nhánh IG đã nghiệm thu cho `0001`–`0005`; xác thực email Shopify vẫn là mốc riêng chờ bằng chứng.
+2. **Đi hết một hồ sơ thật.** Chọn một brand, nhập form đã ẩn danh, kiểm tra nháp, ghi nộp, ghi kết quả và kiểm link. Dùng đúng một cặp creator–brand để đo thời gian và số điểm cần người xử lý.
+3. **Nối dữ liệu hiệu quả.** Nhập một export Ads và một bộ commission/hoàn/payout cùng kỳ. Sau khi đối soát đúng bằng file, gắn nguồn Ads chỉ đọc và cân nhắc thao tác ghi campaign với duyệt ngân sách.
+4. **Thử chạy liên tục.** Bật bộ điều phối và lệnh Telegram cố định. Nghiệm thu dừng, khởi động lại, chờ rồi tiếp tục, và gửi cùng sự kiện hai lần. Dùng Hermes cho câu lệnh tự nhiên khi luồng gọi script trực tiếp đã ổn định.
+
+Nguồn trong repo · [AGENTS.md](../AGENTS.md), [runbook](operations.md), [handoff Instagram](../handoffs/2026-11-29-instagram.md), [kế hoạch](../PLAN.md).

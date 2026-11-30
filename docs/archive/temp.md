@@ -1,0 +1,13 @@
+Đọc AGENTS.md và tiếp tục thiết kế hệ thống tự động để  kết nối Instagram account cho VELA-SHOPIFY-0001. Giữ nguyên các tab đang mở và xác nhận đúng handle trong Collabs sau khi kết nối.  
+
+Đây là quy trình sẽ làm để kết nối instagram account vào Collab account:
+1. Gọi API dịch vụ clonefbig để mua token instagram account (nhìn screenshot). Sử dụng CLONEFBIG_API_KEY trong .env để làm giá trị cho param api_key trong post data. param id trong post data là 16, param amount là 1. Không có coupon. Thử nghiệm tool để chạy lệnh gọi này và QUAN TRỌNG: nhớ lưu chuỗi token data trả về vào final identity list file cho identity tương ứng để không bị mất.
+2. Mở browser của identity tương ứng, mở tab mới vào instagram.com, sau đó mở extension "Get Cookie For FPlus" và paste chuỗi token data đã lấy được ở bước 1 vào ô Cookie. Sau đó bấm Import. Instagram sẽ tự login vào tài khoản instagram.
+3. Quay lại tab Collabs, bấm vào "connect account" Instagram. Tab sẽ tự chuyển qua trang Instagram account và bắt đầu đề nghị chuyển qua "professional mode". Làm tiếp các bước như trong các hình chụp màn hình đính kèm. Chỗ "select a category" ưu tiên chọn category phù hợp với identity đang dùng. Chọn "Not now" khi có đề nghị connect to facebook. Tiếp tục các bước, cuối cùng chọn "Allow" để cho phép Collabs kết nối với Instagram account. Tiếp tục bấm "Next" và "Sounds good" đến màn hình cuối. Collab vẫn sẽ hiện màn hình "You don't meet the requirements, yet". Nhưng tới đây là hoàn thành giai đoạn 1 tạo tài khoản Collab rồi. 
+
+Toàn bộ quy trình này đã thực hiện cho identity 0001. Nên ta sẽ xây dựng hệ thống tự động này và tiếp tục thử nghiệm cho identity 0002 - 0005. Viết script chính xác theo quy trình và đặt câu hỏi khi có gì không rõ ràng. Nguyên tắc là tự động hóa tất cả, đừng dừng lại để yêu cầu người dùng thao tác. Nếu có gì không rõ thì hỏi ngay ở giai đoạn thiết kế hệ thống này.
+
+Phần tiếp theo sẽ là giai đoạn thiết kế phần nộp đơn tới brands. Sẽ miêu tả và xây dựng trong session khác.
+
+
+amitali53076|kamrol@28|GACORITJA3DHY4GY|csrftoken=su6uGrgAzyxr85LpogVKNV6zWICAPyEe; datr=sfIKay_TskcKOOmyWc2F80Np; ig_did=77F31C4A-0C61-460A-9621-654DF4E91C61; mid=awrysQAEAAFkiFRqTJldf3S4wLvw; rur=RMN,79776509411,1827415616:01ff460f3e08a895c0d4fc19fd93c981c9eff6bb0c8f45384e7e039b7b60cd7634e08e21; ds_user_id=79776509411; sessionid=79776509411%3ADiKrX9miF6IJLR%3A27%3AAYkoDAZSu3v2c5W6rbL-6exWv-iQ8xKgovw3zNqg5w; wd=1920x1200; ps_l=0; ps_n=0||+880 1908-339884

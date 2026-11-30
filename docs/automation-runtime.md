@@ -1,0 +1,108 @@
+# Vela · Runtime tự động và phân công AI
+
+Cập nhật 30/11/2026. Tài liệu này chốt cách biến các lượt chạy thủ công thành công thành runtime lặp lại được, và chỗ nào thực sự cần AI. Thiết kế luồng Instagram nằm ở [instagram-automation.md](instagram-automation.md); bản đồ tác vụ tổng thể ở [vela-system-map.md](vela-system-map.md).
+
+## 1. Nguyên tắc
+
+- **Việc lặp lại chạy bằng Python, không gọi model.** Mua token, nhập cookie, bấm các màn hình, ghi checkpoint đều là mã tất định. Agent không nằm trong vòng lặp thành công.
+- **Mỗi bước là một file tool gọi riêng**, có CLI riêng, exit code riêng và có thể chạy lại mà không làm lại bước trước.
+- **AI chỉ xử lý sự cố**: đọc một file incident, xem một ảnh, quyết định sửa selector, đổi token hay dừng. Không đọc log dài, không theo dõi từng màn hình.
+- **Chi phí đắt nhất là tiền mua token**, không phải token LLM. Guard: chỉ mua khi identity chưa có token; thay tối đa 2 lần và chỉ khi Instagram từ chối session rõ ràng.
+
+## 2. Bảng bước
+
+| # | Bước | Tool gọi riêng | Đầu vào | Đầu ra / checkpoint | AI cần? |
+|---|---|---|---|---|---|
+| 0 | Chọn identity | `ig_status.py` | DB + CSV | Danh sách identity, stage, handle | Không |
+| 1 | Mua token | `ig_buy.py` | `CLONEFBIG_API_KEY`, identity | `token_purchased`; token ở `.local/instagram-tokens.json`; handle vào CSV | Không. Chỉ cần người khi `purchase_ambiguous` |
+| 2 | Nhập cookie + xác nhận login | `ig_import.py` | Token đã lưu, profile GPM | `cookie_imported` → `ig_logged_in` | Không. `token_invalid` tự thử lại và mua thay; `login_challenge` mới cần người |
+| 3 | Chuyển professional + cấp quyền Collabs | `ig_connect.py` | Profile đã login, tab Collabs | `connect_opened` → `ig_professional` → `oauth_allowed` → `collabs_connected` → `guidelines_done` → `waitlist_ineligible` | Không. `ui_changed`/selector lệch mới cần AI sửa tool |
+| 4 | Điều phối cả lô | `ig_run.py` | Dải identity | Chạy tuần tự các bước trên, tự thử lại network timeout, dừng identity lỗi và đi tiếp | Không |
+| 5 | Đọc kết quả | `ig_status.py --json` | DB | Một object JSON; kèm incident nếu có | Không |
+| 6 | Xử lý sự cố | Agent + ảnh evidence | File `.local/incidents/ig/<id>.json` | Quyết định: sửa tool, thử lại, hay bỏ identity | **Có** |
+
+Luồng chuẩn:
+
+```powershell
+python scripts/ig_run.py --identities 6-10 --json
+```
+
+- Exit `0`: cả dải ở `waitlist_ineligible`.
+- Exit `2`: có identity dừng; đọc incident của đúng ID đó.
+- Exit `1`: lỗi cấu hình/chương trình, không phải lỗi một identity.
+
+## 3. Vì sao chạy lặp lại không tốn token LLM
+
+| Trước | Sau |
+|---|---|
+| Agent theo dõi từng màn hình, đọc log dài, tự quyết định bấm gì | Một lệnh `ig_run.py`, một dòng summary, exit code |
+| Mỗi lượt phải suy luận lại luồng Instagram | Luồng nằm trong code; agent không tham gia khi thành công |
+| Lỗi nằm rải trong log | Mỗi lỗi gói vào một file incident có `step`, `reason`, `stage`, `handle`, đường dẫn ảnh |
+| Token mua rồi mới phát hiện mất | Token lưu trước khi dùng; checkpoint chặn mua lặp |
+
+Portable contract để tích hợp hoặc chạy tự động:
+
+```json
+{
+  "ok": 2,
+  "total": 3,
+  "results": {"6": "waitlist_ineligible", "7": "blocked:ui_changed", "8": "waitlist_ineligible"},
+  "log": ".local/logs/ig/run-20261130T151142.jsonl"
+}
+```
+
+## 4. Debug từng bước
+
+| Việc | Lệnh | Ghi chú |
+|---|---|---|
+| Xem trạng thái | `python scripts/ig_status.py --identity 7` | Một dòng; không mở browser |
+| Xem JSON + incident | `python scripts/ig_status.py --identity 7 --json --incidents` | Dùng khi cần máy đọc |
+| Diễn tập không tác dụng phụ | `python scripts/ig_run.py --identities 7 --dry-run` | Chỉ đọc DB/kho token |
+| Mua token | `python scripts/ig_buy.py --identity 7` | Từ chối mua nếu đã có token |
+| Nhập cookie | `python scripts/ig_import.py --identity 7` | Cần profile GPM mở được |
+| Chạy phần Collabs/IG | `python scripts/ig_connect.py --identity 7` | Cần tab Collabs hoặc tab conversion đang mở |
+| Xem tab và màn hình, không click | `python scripts/ig_connect.py --identity 7 --inspect` | In host, path và tên màn hình từng tab |
+| Xem log lần chạy | `.local/logs/ig/run-*.jsonl` | Mỗi dòng một sự kiện JSON |
+| Xem bằng chứng | `.local/evidence/ig/<id>/*.png` | Ảnh từng mốc, không chứa cookie |
+
+Mỗi tool dừng ở stage của riêng nó; chạy lại chỉ tiếp tục từ checkpoint. Không có bước nào phụ thuộc vào việc agent còn nhớ ngữ cảnh.
+
+## 5. Khi nào thực sự cần AI
+
+| Tình huống | Vì sao cần AI | Hành động gợi ý |
+|---|---|---|
+| `ui_changed` | Instagram đổi giao diện, selector không còn khớp | Xem ảnh incident, sửa `scripts/ig/connect.py`, thêm test |
+| `login_challenge` | IG đòi xác minh người dùng | Dừng, xử lý thủ công; không tự vượt |
+| `purchase_ambiguous` | Có thể đã tạo đơn | Đối soát clonefbig trước khi chạy lại |
+| `collabs_state` / nhiều tab | Trạng thái Collabs không khớp giả định | Mở profile, đối chiếu tab, sửa tool nếu lặp lại |
+| `category_missing` | Không còn xảy ra: đã có fallback | Chỉ kiểm tra nếu fallback cũng không chọn được |
+
+Không cần AI: `network_timeout` (chạy lại), tab trắng (tool tự reload/mở tab mới), `token_invalid` (tool tự thử và mua thay trong giới hạn), hết identity (tool bỏ qua).
+
+## 6. Vận hành định kỳ
+
+Chạy tay hoặc đặt Windows Task Scheduler cho một lệnh duy nhất:
+
+```powershell
+python D:\Mara\projects\vela\scripts\ig_run.py --identities 2-5 --json
+```
+
+Khuyến nghị:
+
+- Lần đầu của một dải: chạy tay để duyệt chi phí mua token.
+- Các lần sau (retry, chạy tiếp): thêm `--max-repurchase 0` để không phát sinh mua mới.
+- Đặt `--stop-on-error` khi cần dừng cả lô để người xem ngay; mặc định là đi tiếp identity khác.
+- `--retry-transient 1` (mặc định) tự thử lại một lần khi gặp `network_timeout`; các lý do khác không tự thử để tránh che lỗi.
+- Đọc `.local/logs/ig/run-*.jsonl` khi cần điều tra; không đưa log vào chat.
+
+## 7. So với bản đồ cũ
+
+| Hạng mục | Trước 30/11 | Sau khi tách tool |
+|---|---|---|
+| Điểm vào | `instagram_connect.py` một file ~1.000 dòng | `scripts/ig/` (thư viện) + 5 CLI nhỏ; file cũ thành shim tương thích |
+| Chạy cả lô | `batch` trong file lớn, không có log/incident | `ig_run.py` có JSON, log JSONL, incident, exit code |
+| Debug | Sửa file lớn, chạy lại cả pipeline | Chạy đúng một bước bằng CLI riêng |
+| AI | Có mặt trong lúc chạy để xử lý màn hình | Chỉ đọc incident khi exit 2 |
+| Checkpoint | Bảng `instagram_run` | Giữ nguyên, không đổi schema |
+
+Phần chưa làm: hàng đợi identity tự động từ CSV, cảnh báo Telegram khi incident, và chạy nền thường trú. Khi cần, thêm một scheduler gọi `ig_run.py`; không cần sửa các bước.

@@ -1,0 +1,1092 @@
+"""Resume one human-assisted Shopify trial signup in its assigned GPM profile."""
+
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
+import csv
+from email.utils import getaddresses
+from html import unescape
+from importlib.util import find_spec
+import json
+import logging
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import time
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
+
+from check_connections import (
+    CheckFailed, GMAIL_MESSAGES, NoRedirect, RECIPIENT_HEADERS, gmail_session,
+    gpm_base_url, load_config,
+)
+from prepare_shopify_pilot import SIGNUP, gpm_request
+from collabs_onboarding import advance_setup, load_profile, match_step, step_data_ready, validate_profile
+from corrected_identity_list import FINAL_COLUMNS, FINAL_IDENTITY_LIST, load_final_profile, read_rows
+
+
+IDENTITY_DB = Path(".local/vela-identities.sqlite3")
+IDENTITY_EXPORT = FINAL_IDENTITY_LIST.with_name("identity-export.csv")
+SIGNUP_PATHS = {"/signup", "/free-trial"}
+COLLABS_URL = "https://collabs.shopify.com/"
+MAIL_STAGES = {"prefilled", "trial_click_pending", "trial_opened", "account_click_pending", "submitted"}
+COLLABS_STAGES = {"trial_opened", "account_click_pending", "submitted", "email_found", "email_verify_pending", "verified"}
+SHOPIFY_SENDER = "mailer@shopify.com"
+VERIFICATION_SUBJECT = re.compile(r"\b(confirm|verify|verification)\b.{0,48}\b(e-?mail|address)\b|\bemail verification\b", re.I)
+
+def export_identities(db, path):
+    identities = read_rows(FINAL_IDENTITY_LIST, FINAL_COLUMNS)
+    for fields in identities.values():
+        fields[4] = "no"
+    for row in db.execute("SELECT id, alias, profile_id FROM identity"):
+        fields = identities.get(row["id"])
+        if fields is None:
+            continue
+        if fields[1].strip() != row["alias"]:
+            raise CheckFailed(f"Identity {row['id']:04d} has different aliases in the CSV and SQLite.")
+        if row["profile_id"]:
+            fields[4] = "yes"
+    with path.open("x", encoding="utf-8-sig", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(FINAL_COLUMNS)
+        writer.writerows(identities.values())
+
+
+def signup_url(url):
+    parsed = urlsplit(url)
+    return (
+        parsed.scheme == "https" and parsed.netloc == "www.shopify.com"
+        and parsed.path.rstrip("/") in SIGNUP_PATHS
+    )
+
+
+def fill_alias(page, alias, allow_url=signup_url, timeout_ms=15000, previous_alias=None):
+    if not allow_url(page.url):
+        raise CheckFailed("The selected page is outside the allowed signup entry.")
+    fields = page.locator("input[type=email]:visible")
+    fields.first.wait_for(state="visible", timeout=timeout_ms)
+    # Shopify's entry page can render a primary and a footer signup form.
+    primary = page.locator("input[type=email]#ctaemail[name=ctaemail]:visible")
+    field = primary if primary.count() else fields
+    if not allow_url(page.url) or field.count() != 1:
+        raise CheckFailed("Signup page changed or has multiple email fields. Review the browser.")
+    if field.get_attribute("name", timeout=timeout_ms) == "ctaemail_btf":
+        raise CheckFailed("Only the secondary signup field is available. Wait for the primary form and retry.")
+    current = field.input_value(timeout=timeout_ms)
+    if current and current not in {alias, previous_alias}:
+        raise CheckFailed("The form already contains another address. Review it before continuing.")
+    if current != alias:
+        field.fill(alias, timeout=timeout_ms)
+    if not allow_url(page.url) or field.input_value(timeout=timeout_ms) != alias:
+        raise CheckFailed("The browser did not retain the assigned alias.")
+    return field
+
+
+def decline_marketing(page):
+    label = re.compile(
+        r"(?:receive|get|send me|subscribe to).{0,55}(?:marketing|promotional|offers)"
+        r"|^(?:marketing|promotional) emails?$",
+        re.I,
+    )
+    controls = page.get_by_role("checkbox", name=label)
+    mandatory = False
+    for control in controls.all():
+        if not control.is_visible():
+            continue
+        if control.get_attribute("required") is not None or control.get_attribute("aria-required") == "true":
+            mandatory = True
+        elif control.is_checked():
+            control.uncheck(timeout=5000)
+    bundled = page.get_by_text(
+        re.compile(r"you agree to receive (?:Shopify )?marketing emails", re.I)
+    )
+    return mandatory or any(not item.evaluate("(element) => !!element.closest('label')") for item in bundled.all() if item.is_visible())
+
+
+def get_signup_page(browser):
+    pages = [page for context in browser.contexts for page in context.pages]
+    tabs = [page for page in pages if signup_url(page.url)]
+    if len(tabs) == 1:
+        return tabs[0]
+    if len(tabs) > 1:
+        raise CheckFailed("Several Shopify signup tabs are open. Leave one entry tab for this attempt.")
+    for page in pages:
+        host = urlsplit(page.url).hostname or ""
+        if host == "shopify.com" or host.endswith((".shopify.com", ".myshopify.com")):
+            raise CheckFailed("A Shopify session is already open on a different page. Reconcile it before reopening signup.")
+    if len(browser.contexts) != 1:
+        raise CheckFailed("Cannot uniquely identify the Shopify browser context.")
+    page = browser.contexts[0].new_page()
+    page.goto(SIGNUP, wait_until="domcontentloaded", timeout=25000)
+    return page
+
+
+@contextmanager
+def gpm_browser(config, profile_id):
+    if find_spec("playwright") is None:
+        local_packages = Path(__file__).resolve().parent.parent / ".local" / "playwright-python"
+        if (local_packages / "playwright").is_dir():
+            sys.path.append(str(local_packages))
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ModuleNotFoundError:
+        raise CheckFailed("Playwright is unavailable. Follow the installation command in docs/operations.md.") from None
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", profile_id):
+        raise CheckFailed("Invalid assigned GPM profile ID.")
+    base = gpm_base_url(config)
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    try:
+        data = gpm_request(opener, f"{base}/profiles/start/{profile_id}")
+    except URLError as error:
+        code = getattr(error.reason, "winerror", None) or getattr(error.reason, "errno", None)
+        if code == 10013:
+            raise CheckFailed("Local socket access denied (10013). Run the read-only troubleshooting preflight in the intended execution environment; do not retry signup yet.") from None
+        raise CheckFailed(f"GPM Local API transport failed (code {code}). Check the service and execution environment before retrying.") from None
+    if not isinstance(data, dict) or data.get("profile_id") != profile_id:
+        raise CheckFailed("GPM could not confirm the assigned browser.")
+    port = data.get("remote_debugging_port")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise CheckFailed("GPM did not provide a local browser debugging port.")
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.connect_over_cdp(
+                f"http://127.0.0.1:{port}", timeout=12000, is_local=True, no_defaults=True,
+            )
+        except Error:
+            raise CheckFailed("GPM reported a browser start, but Playwright could not attach over local CDP.") from None
+        yield browser
+
+
+def fill_in_gpm(config, profile_id, alias, previous_alias=None):
+    with gpm_browser(config, profile_id) as browser:
+        from playwright.sync_api import Error, TimeoutError
+
+        try:
+            page = get_signup_page(browser)
+            fill_alias(page, alias, previous_alias=previous_alias)
+            return decline_marketing(page)
+        except TimeoutError:
+            raise CheckFailed("Shopify signup or its email field did not become ready in time. No signup was submitted.") from None
+        except Error:
+            raise CheckFailed("Playwright attached, but the signup page closed, changed or could not load.") from None
+
+
+def official_host(url, hostname):
+    parsed = urlsplit(url)
+    return parsed.scheme == "https" and parsed.netloc == hostname
+
+
+def shopify_admin_onboarding(url):
+    return official_host(url, "admin.shopify.com") and urlsplit(url).path.startswith("/store/")
+
+
+def shopify_account_created(url):
+    """Account creation lands on store onboarding or its trial checkout, sometimes behind a check."""
+    if not official_host(url, "admin.shopify.com"):
+        return False
+    path = urlsplit(url).path.rstrip("/")
+    return path.startswith("/store/") or re.fullmatch(
+        r"/signup/[0-9a-fA-F-]{8,}(?:/.*)?", path,
+    ) is not None
+
+
+ACCOUNT_PROFILE_PATH = re.compile(r"/accounts/\d+/personal")
+
+
+def verified_account_profile(page, alias):
+    """Shopify lands a valid verification link on the account profile page."""
+    parsed = urlsplit(page.url)
+    if parsed.scheme != "https" or parsed.netloc != "accounts.shopify.com" or not ACCOUNT_PROFILE_PATH.fullmatch(parsed.path):
+        return False
+    try:
+        from playwright.sync_api import Error
+    except ModuleNotFoundError:
+        return False
+    try:
+        email = page.get_by_text(alias, exact=True)
+        badge = page.get_by_text(re.compile(r"^verified$", re.I))
+        return email.count() >= 1 and any(item.is_visible() for item in badge.all())
+    except Error:
+        return False
+
+
+def signup_page_issue(page):
+    """Recognize errors without recording URLs, page contents, or credentials."""
+    if trial_tunnel_failed(page):
+        return "proxy_tunnel_failed"
+    if official_host(page.url, "admin.shopify.com") and urlsplit(page.url).path.rstrip("/") == "/signup":
+        body = page.locator("body").inner_text(timeout=4000).strip()
+        if body.casefold() == "method not allowed":
+            return "shopify_method_not_allowed"
+    return None
+
+
+def account_form_matches(page, alias):
+    if not official_host(page.url, "accounts.shopify.com"):
+        return False
+    email = page.locator('input[type="email"]:visible')
+    password = page.locator('input[type="password"][autocomplete="new-password"]:visible')
+    return email.count() == 1 and password.count() == 1 and email.input_value(timeout=4000).casefold() == alias.casefold()
+
+
+def trial_tunnel_failed(page):
+    if urlsplit(page.url).scheme != "chrome-error":
+        return False
+    return page.locator("#main-frame-error").evaluate_all(
+        "elements => elements.some(el => el.outerHTML.includes('ERR_TUNNEL_CONNECTION_FAILED'))"
+    )
+
+
+def start_shopify_trial(db, identity, run, accept_bundled_marketing):
+    with gpm_browser(load_config(), identity["profile_id"]) as browser:
+        from playwright.sync_api import Error, TimeoutError
+
+        page = get_signup_page(browser)
+        page.bring_to_front()
+        email = fill_alias(page, run["alias"])
+        if decline_marketing(page) and not accept_bundled_marketing:
+            raise CheckFailed("This trial button includes marketing opt-in.")
+        agreement = re.compile(r"by (?:clicking|continuing|creating).{0,120}agree to.{0,100}(?:terms|agreement)", re.I)
+        if page.get_by_text(agreement).count():
+            raise CheckFailed("This screen asks to accept an agreement. Leave it for the account owner.")
+        form = email.locator("xpath=ancestor::form[1]")
+        button = form.get_by_role("button", name=re.compile(r"^start (?:for free|free trial)$", re.I)).filter(visible=True)
+        if button.count() != 1 or not button.is_visible() or not signup_url(page.url):
+            raise CheckFailed("Could not uniquely identify the Start for free button.")
+        button.click(trial=True, timeout=8000)
+        transition(db, run, "trial_click_pending")
+        try:
+            button.click(timeout=8000)
+            page.wait_for_url(
+                lambda url: any(official_host(url, host) for host in ("accounts.shopify.com", "admin.shopify.com"))
+                or (official_host(url, "www.shopify.com") and not signup_url(url)),
+                wait_until="domcontentloaded", timeout=20000,
+            )
+        except Error as error:
+            if "net::ERR_TUNNEL_CONNECTION_FAILED" in str(error) or trial_tunnel_failed(page):
+                raise CheckFailed("Chromium could not establish the proxy tunnel after the trial click (ERR_TUNNEL_CONNECTION_FAILED).") from None
+            if isinstance(error, TimeoutError):
+                print("Trial click pending. The next screen was not confirmed.")
+                return
+            raise
+        issue = signup_page_issue(page)
+        if issue:
+            raise CheckFailed(f"Signup diagnostic: {issue}. Trial outcome is unconfirmed; do not submit again without reconciliation.")
+        try:
+            page.locator('input[type="password"][autocomplete="new-password"]:visible').first.wait_for(state="visible", timeout=15000)
+        except TimeoutError:
+            print("Trial click pending. Account form not confirmed; inspect the existing tab before retrying.")
+            return
+        if not account_form_matches(page, run["alias"]):
+            raise CheckFailed("Account form does not match the assigned identity. Trial outcome remains pending.")
+        transition(db, current_run(db, run["identity_id"])[1], "trial_opened")
+        print("Shopify account form confirmed for the assigned email.")
+
+
+def reconcile_trial(db, identity, run):
+    with gpm_browser(load_config(), identity["profile_id"]) as browser:
+        pages = [page for context in browser.contexts for page in context.pages]
+        accounts = [page for page in pages if official_host(page.url, "accounts.shopify.com")]
+        if len(accounts) == 1 and account_form_matches(accounts[0], run["alias"]):
+            transition(db, run, "trial_opened")
+            print("Shopify account form confirmed for the assigned email.")
+            return
+        for page in pages:
+            issue = signup_page_issue(page)
+            if issue:
+                raise CheckFailed(f"Signup diagnostic: {issue}. Trial outcome is unconfirmed; inspect the existing tab before retrying.")
+        if any(trial_tunnel_failed(page) for page in pages):
+            raise CheckFailed("The browser is still on ERR_TUNNEL_CONNECTION_FAILED. Resume when Shopify's account form loads in this profile.")
+
+
+def shopify_account_form(browser, alias, password):
+    pages = [
+        page for context in browser.contexts for page in context.pages
+        if official_host(page.url, "accounts.shopify.com")
+    ]
+    if not pages:
+        return None
+    if len(pages) != 1:
+        raise CheckFailed("Several Shopify account tabs are open. Cannot choose the account form safely.")
+    page = pages[0]
+    create = page.get_by_role("button", name=re.compile(r"^create (?:a |your |my |Shopify )?account$", re.I))
+    field = page.locator('input[type="password"][autocomplete="new-password"]:visible')
+    email = page.locator('input[type="email"]:visible')
+    if create.count() != 1 or not create.is_visible() or field.count() != 1 or email.count() != 1:
+        return None
+    if email.input_value(timeout=4000).casefold() != alias.casefold():
+        raise CheckFailed("The Shopify account form shows a different email.")
+    if not password:
+        raise CheckFailed("SHOPIFY_SHOP_PW is missing from .env.")
+    existing = field.input_value(timeout=4000)
+    if existing and existing != password:
+        raise CheckFailed("The password field already contains a different value.")
+    if not existing:
+        field.fill(password, timeout=5000)
+    if field.input_value(timeout=4000) != password:
+        raise CheckFailed("Shopify did not retain the configured password.")
+    return page, create
+
+
+def create_shopify_account(db, identity, run, config):
+    with gpm_browser(config, identity["profile_id"]) as browser:
+        from playwright.sync_api import TimeoutError, expect
+
+        form = shopify_account_form(browser, identity["alias"], config.get("SHOPIFY_SHOP_PW"))
+        if form is None:
+            for context in browser.contexts:
+                for page in context.pages:
+                    issue = signup_page_issue(page)
+                    if issue:
+                        raise CheckFailed(f"Signup diagnostic: {issue}. Saved trial checkpoint is not proof of a valid account form; inspect before retrying.")
+            raise CheckFailed("No matching new Shopify account form is ready.")
+        page, create = form
+        page.bring_to_front()
+        notice = re.compile(
+            r"By clicking create account, you agree to the Terms and Privacy Policy, "
+            r"and to receive marketing emails from Shopify\. Unsubscribe anytime\.",
+            re.I,
+        )
+        if not any(item.is_visible() for item in page.get_by_text(notice).all()):
+            raise CheckFailed("The Shopify account notice no longer matches the approved screen.")
+        try:
+            expect(create).to_be_enabled(timeout=15000)
+        except AssertionError:
+            raise CheckFailed("Shopify has not enabled Create account. Check for a pending verification or form error.") from None
+        # Shopify can place its own signup control over the accessible
+        # button to run the normal challenge flow. Click the visible control.
+        interactive_signup = page.locator("form.signup-form signup-button.captcha__submit:visible")
+        point = create.evaluate("""(button) => {
+            const rect = button.getBoundingClientRect();
+            const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            return hit?.closest('form.signup-form signup-button.captcha__submit') ? {x, y} : null;
+        }""") if interactive_signup.count() == 1 else None
+        if point is None:
+            try:
+                create.click(trial=True, timeout=8000)
+            except TimeoutError:
+                raise CheckFailed("Shopify's Create account control is not ready for an ordinary click.") from None
+        elif not create.is_enabled():
+            raise CheckFailed("The Shopify Create account button is disabled.")
+        transition(db, run, "account_click_pending")
+        try:
+            if point is None:
+                create.click(timeout=8000)
+            else:
+                # The web component is the actual pointer target; its own
+                # handlers and any resulting challenge remain in the flow.
+                if not interactive_signup.evaluate("""(element, point) => {
+                    const hit = document.elementFromPoint(point.x, point.y);
+                    return hit === element || element.contains(hit);
+                }""", point):
+                    raise CheckFailed("Shopify's Create account control moved before the click.")
+                page.mouse.click(point["x"], point["y"])
+            page.wait_for_url(
+                shopify_account_created,
+                timeout=18000, wait_until="domcontentloaded",
+            )
+        except TimeoutError:
+            print("Create account was attempted. Inspect the browser or mailbox before retrying.")
+            return
+        # The first admin response can be a Cloudflare check. It clears on its
+        # own and then continues to the trial checkout or the store.
+        deadline = time.monotonic() + 150
+        while time.monotonic() < deadline:
+            if shopify_admin_onboarding(page.url) or "/subscribe/" in urlsplit(page.url).path:
+                break
+            if page.title() not in {"Just a moment...", "Verifying your connection..."}:
+                break
+            page.wait_for_timeout(2000)
+        if not (shopify_admin_onboarding(page.url) or "/subscribe/" in urlsplit(page.url).path):
+            print("Create account reached Shopify, but the admin page is unconfirmed. Inspect the browser before retrying.")
+            return
+        transition(db, current_run(db, run["identity_id"])[1], "submitted")
+        print("Shopify opened store onboarding after account creation.")
+
+
+PASSKEY_PATH = "/enroll-passkeys"
+
+
+def passkey_prompt(page):
+    return official_host(page.url, "accounts.shopify.com") and urlsplit(page.url).path.rstrip("/") == PASSKEY_PATH
+
+
+def dismiss_passkey(page):
+    """Shopify offers a passkey after signup and after account selection; skip it."""
+    if not passkey_prompt(page):
+        return False
+    from playwright.sync_api import TimeoutError
+
+    not_now = page.get_by_role("button", name=re.compile(r"^not now$", re.I))
+    try:
+        if not_now.count() == 1 and not_now.is_visible() and not_now.is_enabled():
+            not_now.click(timeout=5000)
+            return True
+    except TimeoutError:
+        return False
+    return False
+
+
+def collabs_shell_blank(page):
+    """A white Collabs shell has no content beyond its skip link."""
+    if not official_host(page.url, "collabs.shopify.com"):
+        return False
+    if urlsplit(page.url).path.rstrip("/") not in ("", "/"):
+        return False
+    try:
+        from playwright.sync_api import Error
+    except ModuleNotFoundError:
+        return False
+    try:
+        text = re.sub(r"\s+", " ", page.locator("body").inner_text(timeout=2000)).strip().casefold()
+    except Error:
+        return False
+    return text in {"", "skip to content"}
+
+
+def collabs_login(browser, alias, profile_data=None, account_pending=False):
+    from playwright.sync_api import TimeoutError
+
+    if len(browser.contexts) != 1:
+        raise CheckFailed("Cannot uniquely identify the browser context for Collabs.")
+    context = browser.contexts[0]
+    entries = [page for page in context.pages if official_host(page.url, "collabs.shopify.com")]
+    if len(entries) > 1:
+        raise CheckFailed("Several Collabs tabs are open. Reuse the intended session before retrying.")
+    accounts = [page for page in context.pages if official_host(page.url, "accounts.shopify.com")]
+    choosers = [
+        page for page in accounts if page.get_by_text("to continue to Shopify Collabs", exact=True).first.is_visible()
+    ]
+    if len(choosers) > 1:
+        raise CheckFailed("Several Shopify Collabs account choosers are open.")
+    # A passkey prompt or profile tab left over from account creation is not a
+    # Collabs session, and must not stop this attempt from opening its own tab.
+    if account_pending and not entries and not choosers and not any(
+        shopify_admin_onboarding(page.url) for page in context.pages
+    ):
+        return False
+    page = choosers[0] if choosers else entries[0] if entries else context.new_page()
+    if not entries and not choosers:
+        page.goto(COLLABS_URL, wait_until="domcontentloaded", timeout=25000)
+    page.bring_to_front()
+    if advance_setup(page, profile_data):
+        return True
+    if official_host(page.url, "collabs.shopify.com"):
+        step, _ = match_step(page)
+        if step is not None and not step_data_ready(step, profile_data):
+            return False
+        sign_in = page.get_by_role(
+            "button", name=re.compile(r"^(log[ -]?in|sign[ -]?in|continue) with shopify$", re.I),
+        ).or_(page.get_by_role(
+            "link", name=re.compile(r"^(log[ -]?in|sign[ -]?in|continue) with shopify$", re.I),
+        ))
+        try:
+            sign_in.first.wait_for(state="visible", timeout=8000)
+        except TimeoutError:
+            pass
+        options = [item for item in sign_in.all() if item.is_visible()]
+        if len(options) == 1 and official_host(page.url, "collabs.shopify.com"):
+            options[0].click(timeout=8000)
+
+    # Use only an account choice tied to this tab and the exact verified alias.
+    deadline = time.monotonic() + 20
+    choice_clicked = False
+    reload_after = time.monotonic() + 8
+    reloaded = False
+    while time.monotonic() < deadline:
+        if advance_setup(page, profile_data):
+            return True
+        if dismiss_passkey(page):
+            page.wait_for_timeout(500)
+            continue
+        if not reloaded and time.monotonic() > reload_after and collabs_shell_blank(page):
+            # A white Collabs shell usually finishes loading after one reload.
+            page.reload(wait_until="domcontentloaded", timeout=30000)
+            reloaded = True
+            deadline = time.monotonic() + 20
+            continue
+        if official_host(page.url, "collabs.shopify.com"):
+            step, _ = match_step(page)
+            if step is not None and not step_data_ready(step, profile_data):
+                return False
+        auth_pages = [
+            candidate for candidate in context.pages
+            if official_host(candidate.url, "accounts.shopify.com")
+            and (candidate == page or candidate.opener() == page)
+        ]
+        if len(auth_pages) == 1 and not choice_clicked:
+            account = auth_pages[0]
+            option = account.get_by_role("button", name=alias, exact=True).or_(
+                account.get_by_role("link", name=alias, exact=True)
+            )
+            if not option.count() and account.get_by_text("to continue to Shopify Collabs", exact=True).first.is_visible():
+                label = account.get_by_text(alias, exact=True)
+                if label.count() == 1 and label.is_visible():
+                    option = label.locator(
+                        "xpath=ancestor-or-self::*[self::a or self::button or @role='button'][1]",
+                    )
+            if option.count() == 1 and option.is_visible():
+                option.click(timeout=8000)
+                choice_clicked = True
+                page.wait_for_timeout(500)
+                continue
+        # Account selection, if available, is rendered after redirection.
+        try:
+            page.get_by_role("heading", name=re.compile("connect your social accounts", re.I)).first.wait_for(
+                state="visible", timeout=1000,
+            )
+        except TimeoutError:
+            continue
+    try:
+        page.get_by_role("heading", name=re.compile("connect your social accounts", re.I)).first.wait_for(
+            state="visible", timeout=8000,
+        )
+    except TimeoutError:
+        pass
+    return advance_setup(page, profile_data)
+
+
+def current_run(db, identity_id):
+    identity = db.execute("SELECT alias, profile_id FROM identity WHERE id = ?", (identity_id,)).fetchone()
+    if identity is None or not identity["profile_id"]:
+        raise CheckFailed("This identity has no assigned GPM profile.")
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS signup_run (
+            identity_id INTEGER PRIMARY KEY REFERENCES identity(id),
+            alias TEXT NOT NULL,
+            profile_id TEXT NOT NULL UNIQUE,
+            stage TEXT NOT NULL,
+            started_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            message_id TEXT UNIQUE
+        )
+    """)
+    row = db.execute("SELECT * FROM signup_run WHERE identity_id = ?", (identity_id,)).fetchone()
+    if row is not None and (row["alias"], row["profile_id"]) != (identity["alias"], identity["profile_id"]):
+        raise CheckFailed("The assigned alias or profile changed. Reconcile this signup before continuing.")
+    return identity, row
+
+
+def transition(db, run, stage, message_id=None):
+    with db:
+        updated = db.execute(
+            """UPDATE signup_run
+               SET stage = ?, updated_at = ?, message_id = COALESCE(?, message_id)
+               WHERE identity_id = ? AND stage = ?""",
+            (stage, int(time.time()), message_id, run["identity_id"], run["stage"]),
+        )
+        if updated.rowcount != 1:
+            raise CheckFailed("Signup changed in another process. Read its status before continuing.")
+
+
+def collabs_progress(db, identity_id):
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS collabs_run (
+            identity_id INTEGER PRIMARY KEY REFERENCES identity(id),
+            alias TEXT NOT NULL,
+            profile_id TEXT NOT NULL UNIQUE,
+            profile_data TEXT,
+            stage TEXT NOT NULL DEFAULT 'not_started'
+        )
+    """)
+    return db.execute("SELECT * FROM collabs_run WHERE identity_id = ?", (identity_id,)).fetchone()
+
+
+def ensure_collabs_progress(db, identity_id, identity):
+    row = collabs_progress(db, identity_id)
+    if row is None:
+        with db:
+            db.execute(
+                "INSERT OR IGNORE INTO collabs_run (identity_id, alias, profile_id) VALUES (?, ?, ?)",
+                (identity_id, identity["alias"], identity["profile_id"]),
+            )
+        row = collabs_progress(db, identity_id)
+    if (row["alias"], row["profile_id"]) != (identity["alias"], identity["profile_id"]):
+        raise CheckFailed("The Collabs data belongs to a different alias or browser profile.")
+    return row
+
+
+def collabs_profile_data(identity_id, identity, setup):
+    alias = identity["alias"]
+    if FINAL_IDENTITY_LIST.is_file():
+        return load_final_profile(FINAL_IDENTITY_LIST, identity_id, alias)
+    if setup["profile_data"]:
+        return validate_profile(json.loads(setup["profile_data"]), alias)
+    raise CheckFailed("Provide data/final_identity_list.csv with the verified identity fields.")
+
+
+class GmailRetry(Exception):
+    def __init__(self, seconds):
+        self.seconds = seconds
+
+
+def gmail_get(session, deadline, url, **params):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise GmailRetry(0)
+    response = session.get(url, params=params, timeout=min(8, remaining), allow_redirects=False)
+    if response.status_code in {429, 500, 502, 503, 504}:
+        delay = response.headers.get("Retry-After", "")
+        raise GmailRetry(int(delay) if delay.isascii() and delay.isdigit() and len(delay) <= 9 else 0)
+    if response.status_code != 200:
+        raise CheckFailed(f"Gmail search returned HTTP {response.status_code}. Review the connection.")
+    return response.json()
+
+
+def verification_candidates(session, deadline, alias, started_at):
+    listing = gmail_get(
+        session, deadline, GMAIL_MESSAGES,
+        q=f"after:{started_at - 1} from:{SHOPIFY_SENDER}", maxResults=50,
+    )
+    if listing.get("nextPageToken"):
+        raise CheckFailed("Too many recent Shopify messages. Reconcile this attempt in Gmail.")
+    matches = set()
+    for item in listing.get("messages", []):
+        message_id = item["id"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", message_id):
+            raise CheckFailed("Gmail returned an unexpected message identifier.")
+        message = gmail_get(
+            session, deadline, f"{GMAIL_MESSAGES}/{message_id}",
+            format="metadata", metadataHeaders=["From", "Subject", *RECIPIENT_HEADERS],
+        )
+        if int(message["internalDate"]) < started_at * 1000:
+            continue
+        headers = {}
+        for header in message.get("payload", {}).get("headers", []):
+            headers.setdefault(header["name"].casefold(), []).append(header["value"])
+        senders = getaddresses(headers.get("from", []))
+        recipients = getaddresses([
+            value for name in RECIPIENT_HEADERS for value in headers.get(name.casefold(), [])
+        ])
+        subjects = headers.get("subject", [])
+        if (
+            len(senders) == 1 and senders[0][1].casefold() == SHOPIFY_SENDER
+            and any(address.casefold() == alias.casefold() for _, address in recipients)
+            and len(subjects) == 1 and VERIFICATION_SUBJECT.search(subjects[0])
+        ):
+            matches.add(message_id)
+    return matches
+
+
+def wait_for_email(session, alias, started_at, seconds):
+    from requests.exceptions import ConnectionError, Timeout
+
+    deadline = time.monotonic() + seconds
+    pause = 2
+    while time.monotonic() < deadline:
+        retry_after = 0
+        try:
+            matches = verification_candidates(session, deadline, alias, started_at)
+        except GmailRetry as error:
+            retry_after = error.seconds
+        except (ConnectionError, Timeout):
+            pass
+        else:
+            if len(matches) > 1:
+                raise CheckFailed("Several verification emails match. Review them in Gmail before proceeding.")
+            if matches:
+                return matches.pop()
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(remaining, max(pause, retry_after)))
+        pause = min(pause * 2, 20)
+    return None
+
+
+def find_verification_email(config, alias, started_at, seconds):
+    with gmail_session(config) as session:
+        return wait_for_email(session, alias, started_at, seconds)
+
+
+def message_text(payload):
+    if payload.get("mimeType") in {"text/plain", "text/html"}:
+        content = payload.get("body", {}).get("data")
+        if content:
+            yield base64.urlsafe_b64decode(content + "=" * (-len(content) % 4)).decode("utf-8", errors="replace")
+    for part in payload.get("parts", []):
+        yield from message_text(part)
+
+
+def verification_link(message, alias, started_at):
+    payload = message.get("payload", {})
+    headers = {}
+    for header in payload.get("headers", []):
+        headers.setdefault(header["name"].casefold(), []).append(header["value"])
+    mx_results = [
+        value for value in headers.get("authentication-results", [])
+        if re.match(r"^\s*mx\.google\.com\s*;", value, re.I)
+    ]
+    authenticated = len(mx_results) == 1 and re.search(
+        r"\bdmarc=pass\b[^;]*\bheader\.from=shopify\.com\b", mx_results[0], re.I,
+    )
+    senders = getaddresses(headers.get("from", []))
+    recipients = getaddresses([
+        value for name in RECIPIENT_HEADERS for value in headers.get(name.casefold(), [])
+    ])
+    if (
+        not authenticated or len(senders) != 1 or senders[0][1].casefold() != SHOPIFY_SENDER
+        or not any(address.casefold() == alias.casefold() for _, address in recipients)
+        or int(message["internalDate"]) < started_at * 1000
+    ):
+        raise CheckFailed("The verification message did not pass the sender, recipient and time checks.")
+    urls = set()
+    for body in message_text(payload):
+        for link in re.findall(r"https://[^\s\"'<>]+", unescape(body)):
+            url = urlsplit(link)
+            if (
+                official_host(link, "accounts.shopify.com")
+                and re.fullmatch(r"/email-verifications/[A-Za-z0-9._~%/-]+", url.path)
+                and not url.fragment and not url.query
+            ):
+                urls.add(link)
+    if len(urls) != 1:
+        raise CheckFailed("Could not identify one direct Shopify email verification link.")
+    return urls.pop()
+
+
+def verify_shopify_email(db, identity, run):
+    config = load_config()
+    message_id = run["message_id"]
+    if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", message_id):
+        raise CheckFailed("An assigned verification message is required.")
+    with gmail_session(config) as session:
+        message = gmail_get(session, time.monotonic() + 12, f"{GMAIL_MESSAGES}/{message_id}", format="full")
+    url = verification_link(message, run["alias"], run["started_at"])
+    with gpm_browser(config, identity["profile_id"]) as browser:
+        from playwright.sync_api import Error
+
+        if len(browser.contexts) != 1:
+            raise CheckFailed("Cannot uniquely identify the browser context for email verification.")
+        tab = browser.contexts[0].new_page()
+        transition(db, run, "email_verify_pending")
+        verified = False
+        try:
+            tab.goto(url, wait_until="domcontentloaded", timeout=15000)
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline:
+                if verified_account_profile(tab, run["alias"]):
+                    verified = True
+                    break
+                success = tab.get_by_text(
+                    re.compile(r"^(?:your )?email(?: address)? (?:has been |is now )?verified[.!]?$", re.I),
+                )
+                if success.count() and success.first.is_visible():
+                    verified = True
+                    break
+                if not official_host(tab.url, "accounts.shopify.com"):
+                    break
+                tab.wait_for_timeout(500)
+            if verified and not official_host(tab.url, "accounts.shopify.com"):
+                raise CheckFailed("Email verification did not end on the expected Shopify origin.")
+        except Error:
+            verified = False
+        if not verified:
+            print("Opened Shopify verification once; the result needs reconciliation.")
+            return
+        transition(db, current_run(db, run["identity_id"])[1], "verified")
+        print("Shopify confirmed email verification.")
+
+
+def save_mail_result(db, run, message_id):
+    if message_id is None:
+        print(f"No matching email yet. Shopify stays {run['stage']}; rerun to resume the mailbox wait.")
+        return
+    current = current_run(db, run["identity_id"])[1]
+    if current["stage"] in MAIL_STAGES and current["started_at"] == run["started_at"]:
+        transition(db, current, "email_found", message_id)
+        print("One verification candidate matched. Verify it in the assigned profile.")
+
+
+def run_action(db, args):
+    identity, run = current_run(db, args.identity)
+    stage = run["stage"] if run else "ready_to_fill"
+    if args.action == "status":
+        print(f"Signup stage: {stage}.")
+        setup = collabs_progress(db, args.identity)
+        print(f"Collabs stage: {setup['stage'] if setup else 'not_started'}.")
+        return
+    if args.action == "diagnose":
+        print(f"Signup stage: {stage}.")
+        setup = collabs_progress(db, args.identity)
+        print(f"Collabs stage: {setup['stage'] if setup else 'not_started'}.")
+        with gpm_browser(load_config(), identity["profile_id"]) as browser:
+            pages = [page for context in browser.contexts for page in context.pages]
+            issues = {issue for page in pages if (issue := signup_page_issue(page))}
+            matched = sum(account_form_matches(page, identity["alias"]) for page in pages)
+            if issues:
+                for issue in sorted(issues):
+                    print(f"Browser diagnostic: {issue}.")
+                print("Keep the current profile and reconcile the outcome before another signup submission.")
+            elif matched == 1:
+                print("Browser diagnostic: matching Shopify account form is visible.")
+            else:
+                print("Browser diagnostic: no unique matching account form or recognized error.")
+        return
+    if args.action == "set-collabs-profile":
+        data = load_profile(args.file, identity["alias"])
+        ensure_collabs_progress(db, args.identity, identity)
+        with db:
+            db.execute(
+                "UPDATE collabs_run SET profile_data = ? WHERE identity_id = ?",
+                (json.dumps(data, ensure_ascii=False), args.identity),
+            )
+        print("Collabs onboarding data saved for the assigned identity, alias and profile.")
+        return
+    if args.action == "prefill":
+        if stage not in {"ready_to_fill", "prefilled"}:
+            raise CheckFailed("Signup has progressed beyond prefill. Use status to resume.")
+        now = int(time.time())
+        prior = None
+        if run is not None and stage == "ready_to_fill":
+            prior = db.execute("SELECT previous_alias FROM identity WHERE id = ?", (args.identity,)).fetchone()[0]
+        bundled_marketing = fill_in_gpm(load_config(), identity["profile_id"], identity["alias"], prior)
+        if run is None:
+            with db:
+                db.execute(
+                    "INSERT INTO signup_run VALUES (?, ?, ?, 'prefilled', ?, ?, NULL)",
+                    (args.identity, identity["alias"], identity["profile_id"], now, int(time.time())),
+                )
+        elif stage == "ready_to_fill":
+            with db:
+                db.execute(
+                    """UPDATE signup_run SET stage = 'prefilled', started_at = ?, updated_at = ?
+                       WHERE identity_id = ? AND stage = 'ready_to_fill' AND alias = ?""",
+                    (now, int(time.time()), args.identity, identity["alias"]),
+                )
+        if bundled_marketing:
+            print("Email filled. This signup button also opts in to marketing; left unsubmitted.")
+        else:
+            print("Email filled. Optional marketing left off.")
+        return
+    if args.action == "wait-email":
+        if stage == "email_found":
+            print("A candidate was already recorded. Review and verify it in the same profile.")
+            return
+        if stage not in MAIL_STAGES:
+            raise CheckFailed("Prepare the assigned signup tab before waiting for email.")
+        message_id = find_verification_email(load_config(), run["alias"], run["started_at"], args.seconds)
+        save_mail_result(db, run, message_id)
+        return
+    if args.action == "start-trial":
+        if stage != "prefilled":
+            raise CheckFailed("Start the trial only from prefilled. Use status to resume an existing attempt.")
+        start_shopify_trial(db, identity, run, args.accept_bundled_marketing)
+        return
+    if args.action == "prefill-account":
+        if stage != "trial_opened":
+            raise CheckFailed("Open the trial before preparing the Shopify account form.")
+        config = load_config()
+        with gpm_browser(config, identity["profile_id"]) as browser:
+            if shopify_account_form(browser, identity["alias"], config.get("SHOPIFY_SHOP_PW")):
+                print("Shopify account form is ready; the password was filled without logging it.")
+            else:
+                print("No matching new Shopify account form is ready.")
+        return
+    if args.action == "create-account":
+        if stage != "trial_opened":
+            raise CheckFailed("Account creation is only available from trial_opened. Reconcile an existing attempt first.")
+        create_shopify_account(db, identity, run, load_config())
+        return
+    if args.action == "reconcile-account":
+        if stage != "account_click_pending":
+            return
+        with gpm_browser(load_config(), identity["profile_id"]) as browser:
+            reached = any(
+                shopify_admin_onboarding(page.url)
+                for context in browser.contexts for page in context.pages
+            )
+            form_ready = shopify_account_form(
+                browser, identity["alias"], load_config().get("SHOPIFY_SHOP_PW"),
+            ) is not None
+        if reached:
+            transition(db, run, "submitted")
+            print("Shopify store onboarding confirmed. The account creation button was not clicked again.")
+        elif form_ready:
+            print("Create account is still pending and the matching form is open. Rerun with retry-account.")
+        else:
+            print("Create account is still pending. Inspect the browser and mailbox before retrying.")
+        return
+    if args.action == "retry-account":
+        if stage != "account_click_pending":
+            raise CheckFailed("A retry only follows an unconfirmed Create account attempt.")
+        with gpm_browser(load_config(), identity["profile_id"]) as browser:
+            if any(
+                shopify_admin_onboarding(page.url)
+                for context in browser.contexts for page in context.pages
+            ):
+                transition(db, run, "submitted")
+                print("Shopify store onboarding confirmed. The account already exists.")
+                return
+            if shopify_account_form(browser, identity["alias"], load_config().get("SHOPIFY_SHOP_PW")) is None:
+                raise CheckFailed("The matching Shopify account form is no longer open. Reconcile the tab before retrying.")
+        transition(db, run, "trial_opened")
+        identity, run = current_run(db, args.identity)
+        create_shopify_account(db, identity, run, load_config())
+        return
+    if args.action == "verify-email":
+        if stage == "email_verify_pending" and getattr(args, "reopen", False):
+            pass
+        elif stage != "email_found":
+            raise CheckFailed("Email verification requires a matched message; use --reopen to retry a link opened once.")
+        verify_shopify_email(db, identity, run)
+        return
+    if args.action == "collabs":
+        setup = ensure_collabs_progress(db, args.identity, identity)
+        if stage == "waiting_social" or setup["stage"] == "waiting_social":
+            print("Collabs stage: waiting_social.")
+            return
+        if stage not in COLLABS_STAGES:
+            raise CheckFailed("Open the Shopify trial before continuing to Collabs.")
+        profile_data = collabs_profile_data(args.identity, identity, setup)
+        with gpm_browser(load_config(), identity["profile_id"]) as browser:
+            reached = collabs_login(
+                browser, identity["alias"], profile_data,
+                account_pending=stage in {"trial_opened", "account_click_pending"},
+            )
+            if not reached:
+                steps = [
+                    match_step(page)[0] for context in browser.contexts for page in context.pages
+                    if official_host(page.url, "collabs.shopify.com")
+                ]
+                observed = [step for step in steps if step is not None]
+                if len(observed) == 1:
+                    with db:
+                        db.execute(
+                            "UPDATE collabs_run SET stage = ? WHERE identity_id = ?",
+                            (f"onboarding_{observed[0]}", args.identity),
+                        )
+                    print(f"Collabs is at {observed[0]}.")
+                    if observed[0] in {"date_of_birth", "country"} and not step_data_ready(observed[0], profile_data):
+                        print("Update the assigned row in final_identity_list.csv with the creator's date of birth and country.")
+                    if observed[0] == "values" and not profile_data["skip_values"]:
+                        print("Values is waiting for a selection because skip_values is set to no.")
+                else:
+                    print("Collabs social screen not reached. The browser may still need Shopify account or onboarding information.")
+                return
+        with db:
+            db.execute("UPDATE collabs_run SET stage = 'waiting_social' WHERE identity_id = ?", (args.identity,))
+        print("Collabs stage: waiting_social.")
+        return
+    if args.action == "social":
+        if stage not in COLLABS_STAGES and stage != "waiting_social":
+            raise CheckFailed("Open the Shopify trial before recording the social screen.")
+        ensure_collabs_progress(db, args.identity, identity)
+        with db:
+            db.execute("UPDATE collabs_run SET stage = 'waiting_social' WHERE identity_id = ?", (args.identity,))
+        print("Collabs stage: waiting_social.")
+        return
+    checkpoints = {
+        "submitted": ({"prefilled", "trial_opened", "account_click_pending"}, "submitted"),
+        "verified": ({"email_found", "email_verify_pending"}, "verified"),
+    }
+    before, after = checkpoints[args.action]
+    if stage == after:
+        print(f"Signup stage: {after}.")
+        return
+    if stage not in before:
+        raise CheckFailed("That checkpoint does not follow the saved signup stage.")
+    transition(db, run, after)
+    print(f"Signup stage: {after}.")
+
+
+def resume_signup(db, identity_id, seconds, accept_bundled_marketing=False, create_account=False):
+    _, run = current_run(db, identity_id)
+    stage = run["stage"] if run else "ready_to_fill"
+    if stage == "ready_to_fill":
+        run_action(db, SimpleNamespace(action="prefill", identity=identity_id))
+    _, run = current_run(db, identity_id)
+    if run["stage"] == "trial_click_pending":
+        identity, _ = current_run(db, identity_id)
+        reconcile_trial(db, identity, run)
+        _, run = current_run(db, identity_id)
+    if run["stage"] == "prefilled" and accept_bundled_marketing:
+        run_action(db, SimpleNamespace(action="start-trial", identity=identity_id, accept_bundled_marketing=True))
+        _, run = current_run(db, identity_id)
+    if run["stage"] == "trial_click_pending":
+        raise CheckFailed("Trial click outcome remains unconfirmed. Run diagnose and reconcile before another submission.")
+    stage = run["stage"]
+    if stage == "trial_opened":
+        action = "create-account" if create_account else "prefill-account"
+        run_action(db, SimpleNamespace(action=action, identity=identity_id))
+        _, run = current_run(db, identity_id)
+        stage = run["stage"]
+    if stage == "account_click_pending":
+        run_action(db, SimpleNamespace(action="reconcile-account", identity=identity_id))
+        _, run = current_run(db, identity_id)
+        stage = run["stage"]
+        if stage == "account_click_pending":
+            print("Create account is still pending. Review the form and mailbox, then use retry-account.")
+            return
+    already_opened = stage == "email_verify_pending" and bool(run["message_id"])
+    if stage in MAIL_STAGES and not already_opened:
+        print("Watching for Shopify verification mail for the assigned alias.", flush=True)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            mail = pool.submit(find_verification_email, load_config(), run["alias"], run["started_at"], seconds)
+            try:
+                if stage in COLLABS_STAGES:
+                    run_action(db, SimpleNamespace(action="collabs", identity=identity_id))
+            finally:
+                save_mail_result(db, run, mail.result())
+    else:
+        if already_opened:
+            print("Verification was already opened once. Confirm the account profile before reopening the link.", flush=True)
+        if stage in COLLABS_STAGES:
+            run_action(db, SimpleNamespace(action="collabs", identity=identity_id))
+        elif not already_opened:
+            print(f"Signup stage: {stage}.")
+    if current_run(db, identity_id)[1]["stage"] == "email_found":
+        run_action(db, SimpleNamespace(action="verify-email", identity=identity_id))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    output = actions.add_parser("export")
+    output.add_argument("file", type=Path, nargs="?", default=IDENTITY_EXPORT)
+    for action in ("run", "prefill", "start-trial", "prefill-account", "create-account", "retry-account", "submitted", "wait-email", "verify-email", "verified", "collabs", "diagnose",
+                   "social", "status", "set-collabs-profile"):
+        command = actions.add_parser(action)
+        command.add_argument("--identity", type=int, default=1)
+        if action in {"run", "wait-email"}:
+            command.add_argument("--seconds", type=int, choices=range(1, 601), default=120, metavar="1..600")
+        if action in {"start-trial", "run"}:
+            command.add_argument("--accept-bundled-marketing", action="store_true")
+        if action == "verify-email":
+            command.add_argument("--reopen", action="store_true", help="retry a link that was already opened once")
+        if action == "run":
+            command.add_argument("--create-account", action="store_true")
+        if action == "set-collabs-profile":
+            command.add_argument("file", type=Path)
+    args = parser.parse_args()
+    logging.disable(logging.CRITICAL)
+    try:
+        mode = "ro" if args.action == "export" else "rw"
+        with closing(sqlite3.connect(f"{IDENTITY_DB.resolve().as_uri()}?mode={mode}", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            if args.action == "export":
+                try:
+                    export_identities(db, args.file)
+                except FileExistsError:
+                    raise CheckFailed(f"{args.file.name} already exists. Use a new export path.") from None
+                print(f"Identity CSV exported to {args.file.name}.")
+            elif args.action == "run":
+                resume_signup(db, args.identity, args.seconds, args.accept_bundled_marketing, args.create_account)
+            else:
+                run_action(db, args)
+    except CheckFailed as error:
+        print(f"Signup: {error}")
+    except (Exception, KeyboardInterrupt) as error:
+        print(f"Signup paused ({type(error).__name__}). Review the browser and status before retrying.")
+    else:
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

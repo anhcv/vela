@@ -1,0 +1,53 @@
+"""Buy one Instagram token from clonefbig and persist it before returning."""
+
+import time
+
+from check_connections import CheckFailed
+from clonefbig_client import MAX_REPURCHASE, PRODUCT_ID, buy_token
+
+from .state import (
+    ensure_run, load_store, save_store, token_fingerprint, token_ref,
+    update_identity_csv, update_run,
+)
+from .token import parse_token
+
+
+def buy_identity(db, identity_id, config, limit=MAX_REPURCHASE):
+    run = ensure_run(db, identity_id)
+    store = load_store()
+    key = str(identity_id)
+    saved = store["accounts"].get(key)
+    if isinstance(saved, dict) and saved.get("token"):
+        return saved
+    if run["stage"] == "token_pending":
+        raise CheckFailed("A previous purchase has no confirmed result. Reconcile the order before buying again.")
+    attempts = run["purchase_attempts"] or 0
+    if attempts >= limit + 1:
+        raise CheckFailed("Reached the repurchase limit. Review the token source before continuing.")
+    update_run(db, identity_id, stage="token_pending", purchase_attempts=attempts + 1, reason=None)
+    trans_id, items, order_path = buy_token(config.get("CLONEFBIG_API_KEY", ""), product_id=PRODUCT_ID, amount=1)
+    token = items[0]
+    account = {
+        "token": token,
+        "handle": None,
+        "trans_id": trans_id,
+        "order_file": str(order_path),
+        "purchased_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "product_id": PRODUCT_ID,
+    }
+    try:
+        account["handle"] = parse_token(token).handle
+    except CheckFailed:
+        pass
+    store["accounts"][key] = account
+    for extra in items[1:]:
+        store["retired"].append({"identity_id": identity_id, "token": extra, "trans_id": trans_id,
+                                 "reason": "spare_from_single_purchase"})
+    save_store(store)
+    update_identity_csv(identity_id, account["handle"], token_ref(identity_id))
+    update_run(
+        db, identity_id, stage="token_purchased", handle=account["handle"], token_ref=token_ref(identity_id),
+        token_sha256=token_fingerprint(token), purchase_trans_id=trans_id, reason=None,
+    )
+    print(f"Identity {identity_id:04d}: token purchased and stored locally.", flush=True)
+    return account

@@ -1,0 +1,118 @@
+# Checklist xây dựng và vận hành Vela
+
+Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng bộ máy, không phải báo cáo đã hoàn thành mọi bước. Mỗi ô chưa đánh dấu là việc còn làm hoặc cần nghiệm thu. Các mô tả kỹ thuật là thiết kế dự kiến; không tự hiểu là code hay tích hợp đã chạy.
+
+## Kết quả cần đạt và thứ tự
+
+- [ ] **Giai đoạn 1:** kết nối và xác nhận đúng một Instagram trên profile `0001`, hiện đã ở màn hình social. Bắt đầu từ [handoff Instagram](../handoffs/2026-11-29-instagram.md). Cả [5 profile thử](archive/phase-1-five-profiles.md) đã tới màn hình social.
+- [ ] **Giai đoạn 2:** chọn brand, chuẩn bị và nộp một bộ hồ sơ, theo dõi phê duyệt và ghi nhận link.
+- [ ] **Giai đoạn 3:** xác nhận điều kiện offer, thử Google Ads trong ngân sách và mức rủi ro được duyệt, đối soát hoa hồng và chi phí.
+- [ ] **Giai đoạn 4:** ổn định vận hành, đo hiệu quả và chỉ mở rộng khi các bước trước có kết quả thật.
+
+Đã có lõi Python/SQLite, CLI nghiệp vụ, bộ nhập catalog, soạn draft offline và adapter DeepSeek/Gemini, đối soát CSV Ads và Telegram console. Giai đoạn 1 có script kiểm tra kết nối, chuẩn bị GPM profile, chạy Shopify và onboarding Collabs với checkpoint riêng cho Shopify và Collabs. Phần kết nối Instagram chưa triển khai trong script. Cách chạy nằm trong [operations](operations.md).
+
+- [x] GPM Local API trả HTTP 200. Gmail OAuth xác nhận đúng mailbox và thư catch-all mẫu giữ alias gốc trong header To.
+- [x] Evomi base proxy trả IP thoát trong PowerShell Windows. Profile DIAG đã mở và các kiểm tra trong trình duyệt trả cùng IP tại US.
+- [x] Diễn tập 1 → 2 → 5 và cấp bổ sung lô 1.000 identity đạt trong bộ nhớ.
+- [x] Khởi tạo 1.000 alias vận hành và hard session riêng. Gắn identity 0001 với VELA-SHOPIFY-0001 và mở trang đăng ký.
+- [x] Đã lưu 1.000 alias vận hành trong SQLite cùng mapping, hard session và lịch sử alias.
+- [x] Kiểm thử bỏ chọn marketing tùy chọn, nhận diện nút gộp đồng ý và nhánh đăng nhập Collabs bằng phiên Shopify trên giao diện mô phỏng.
+- [x] Đã mở trial và gửi đăng ký identity 0001 với mật khẩu từ biến `SHOPIFY_SHOP_PW`. Shopify đã chuyển tới trang quản trị và gửi thư xác thực đúng alias.
+- [x] Đã xác nhận Collabs dùng tài khoản Shopify của identity 0001, hoàn tất onboarding và dừng tại màn hình **Connect your social accounts** (`waiting_social`).
+- [x] Sau khi Anh gia hạn Evomi, `0002`, `0003` và `0005` đã chọn đủ 5 categories và 5 product types trên Collabs live rồi dừng tại `waiting_social`.
+- [x] `0004` đã phục hồi từ checkpoint trial trong profile cũ, xác nhận trang onboarding Shopify Admin, chọn đủ 5 categories và 5 product types trên Collabs live, rồi dừng ở `waiting_social`.
+- [ ] Đối soát kết quả xác thực email. Link đã mở và chuyển tới Shopify Admin, chưa thấy thông báo xác thực rõ ràng.
+- [x] Kiểm thử chờ Gmail song song với Collabs và dừng tại Connect your social accounts trên form mô phỏng.
+- [x] Thử Playwright/CDP trên Chromium local có nhiều tab. Kiểm tra ô xuất hiện trễ, ô đã có email khác, form mơ hồ, Gmail đến trễ và chạy tiếp từ checkpoint bằng dữ liệu giả lập.
+- [x] VELA-SHOPIFY-0001 mở được với proxy đã gán và IP US. Playwright mở lại tab signup bị thiếu và điền đúng ô chính khi trang có hai ô email.
+- [x] Vòng chờ Gmail bắt đầu ngay sau khi điền form. Mô phỏng qua lần chờ hết giờ rồi nhận thư ở lần sau mà không cần gõ `submitted`.
+- [x] Gmail bắt được thư Shopify thật đúng alias của `0001`. Xác minh email và trạng thái Collabs được nghiệm thu riêng.
+- [x] Kiểm thử trên fixture chọn đúng 5 nhóm nội dung và 5 loại sản phẩm, gồm mở **View more** và đọc lựa chọn hiển thị trễ.
+
+## Giai đoạn 1 · Chuẩn bị một lần và tạo profile
+
+### 1. Chốt đầu vào trước khi xây và chạy
+
+- [x] Anh xác thực 1.000 identity trong danh sách đầu tiên. Lô bổ sung cần danh sách đã xác thực do Anh cung cấp.
+- [x] Anh quản lý `insightapps.io` và đã thiết lập catch-all chuyển thư về một mailbox chung. Các địa chỉ được sinh dùng chung đường nhận thư này, không cần tạo mailbox riêng cho từng identity.
+- [ ] Xác nhận người xử lý thư xác minh và khôi phục tài khoản cho lượt thật.
+- [x] Luồng onboarding đọc dữ liệu đã duyệt từ `data/final_identity_list.csv`. Khi chạy lô đã giao, chỉ yêu cầu bổ sung ở dòng thiếu, xung đột hoặc chưa được duyệt. Quyền dùng Instagram được kiểm tra tại bước kết nối IG.
+- [ ] Xác định loại gói, proxy endpoint, protocol và định dạng xác thực Evomi; kiểm tra khả năng dùng hard session. Chọn vị trí proxy cần thử; IP Mỹ không tự quyết định thị trường bán hàng.
+- [x] Xác nhận GPM Global v5.1.8, API local và định dạng HTTP `host:port:user:pass` mở được DIAG. Lỗi Starting lịch sử trên các profile khác được theo dõi riêng.
+- [ ] Lưu thông tin nhạy cảm trong `.env` hoặc kho bí mật local; không đưa proxy string, mật khẩu, token, cookie hay OTP vào Git, log hoặc báo cáo. File `.env` hiện đã được ignore nhưng code chưa tự đọc.
+
+### 2. Nhập danh sách identity đã xác thực
+
+- [x] Lệnh chuẩn bị lượt đầu lưu 1.000 alias `@insightapps.io` và hard session vào SQLite local.
+- [ ] Bổ sung lệnh nhập thêm lô identity đã xác thực vào DB đang dùng.
+- [x] Luồng onboarding đọc `data/final_identity_list.csv` và đối chiếu identity, email với SQLite. Lệnh `export` phản ánh mapping profile trong bản xuất riêng.
+- [x] Nhập dữ liệu của identity 0001 từ file final đã xác nhận. Đã kiểm tra các điều khiển trên Collabs live, gồm thẻ checkbox và nhãn nhóm sản phẩm **Beauty** cho **Skin Care** và **Makeup**.
+- [ ] **Cần xây:** sinh một hard session ID duy nhất trong Vela cho từng identity, theo định dạng Evomi hỗ trợ gồm 6–10 ký tự chữ/số. ID khác nhau không bảo đảm các session luôn có IP khác nhau.
+- [ ] Bổ sung mã lô, creator được liên kết và thời điểm cấp phát. Tên và email đã xác thực lấy từ CSV. SQLite lưu alias, hard session, profile ID và checkpoint.
+- [ ] Quản lý trạng thái cấp phát riêng với trạng thái xác minh: `chưa dùng`, `đang giữ chỗ`, `đã dùng` hoặc `chờ đối soát`. Lưu profile ID tương ứng khi đã tạo; thông tin creator và xác minh được theo dõi riêng. Đối chiếu trùng email trên toàn bộ các lô; dùng catch-all hiện có để nhận thư, không tạo mailbox riêng.
+- [ ] Khi thêm lô, giữ nguyên mapping và hard session hiện có. Khi hết danh sách đã xác thực, chờ danh sách tiếp theo.
+- [ ] Mỗi identity chỉ gắn với một GPM profile và không đưa trở lại danh sách chưa dùng sau khi đã tạo profile, kể cả khi profile ngừng sử dụng hoặc bị xóa. Trong profile đó, dùng cùng identity xuyên suốt các account, Collabs và các application liên quan; lưu liên kết để truy xuất về đúng identity và profile.
+
+**Nghiệm thu:** chạy trên DB kiểm thử. ID và alias phải khớp CSV, session ID phải duy nhất, chạy lại phải giữ nguyên session đã cấp.
+
+### 3. Tạo profile GPM từ identity đã chọn
+
+- [ ] Kiểm thử giữ chỗ đồng thời. Khi Anh giao ID cụ thể, cấp profile còn thiếu cho đúng ID đó và lưu mapping. Email thuộc domain Anh quản lý và dùng catch-all đã thiết lập. Hai tiến trình không được nhận cùng identity.
+- [ ] **Cần xây:** đọc cấu hình proxy gốc từ nguồn bí mật, kiểm tra đầy đủ đầu vào; ghép `_hardsession-<session_id>` vào đúng trường password của chuỗi Evomi, giữ các tham số hợp lệ. Không tự ghép thêm một session khi chuỗi gốc đã chứa session; phải báo lỗi cấu hình để xử lý.
+- [ ] **Cần xây:** gọi API local GPM để tạo profile, truyền proxy string qua trường được phiên bản GPM hỗ trợ, đặt tên profile theo ID nội bộ và nhận profile ID. Không in payload chứa thông tin xác thực.
+- [ ] **Cần xây:** khi nhận kết quả tạo profile, lưu mapping identity ID ↔ session ID ↔ GPM profile ID và đánh dấu identity `đã dùng` trong một giao dịch, cùng thời gian và kết quả. Ràng buộc một-một giữa identity và profile. Cấu hình proxy của GPM cũng có thể chứa thông tin nhạy cảm, cần giới hạn quyền truy cập và sao lưu an toàn.
+- [ ] Kiểm tra profile đã dùng đúng proxy: mở profile và kiểm tra IP công khai, quốc gia, khả năng truy cập; ghi kết quả tối thiểu, không ghi chuỗi proxy. Kiểm tra lại sau khi đóng/mở. IP có thể đổi khi node mất; quyết định khi gặp lỗi là dừng và báo, không tự coi là profile lỗi hoặc âm thầm tạo profile khác.
+- [ ] Giữ lại các tab đang mở trong GPM profile. Ưu tiên kết nối lại profile đang chạy; khi cần dừng/mở lại phải kiểm tra khả năng khôi phục tab, session và trạng thái form; không đóng, reset hay thay đổi profile đang dùng mà chưa cần thiết.
+- [ ] Nếu API trả lỗi, báo rõ trạng thái và bước xử lý. Nếu chưa gọi GPM hoặc đã xác nhận chắc chắn không tạo profile, có thể trả identity về `chưa dùng`; nếu kết quả không rõ, giữ identity ở `chờ đối soát`, không cấp cho profile khác, và tìm profile tương ứng trong GPM trước khi thử lại. Nếu đã tạo profile, giữ mapping và tiếp tục từ bước chưa hoàn tất.
+- [ ] Kiểm thử bằng GPM API giả lập và dữ liệu giả trước; sau đó mới nghiệm thu trên tối đa một profile thật. Nếu GPM kẹt ở Starting, ghi nhận và xử lý lỗi GPM riêng, không quy ngay cho proxy.
+
+**Nghiệm thu:** một identity gắn đúng profile và session đã lưu; chạy lại không tạo profile mới; mở/đóng/mở lại được, có kết quả kiểm tra proxy, và không lộ bí mật. Chưa kiểm thử thì ghi là chưa nghiệm thu.
+
+### 4. Vào Shopify Collabs và nối Instagram
+
+- [x] Đã chạy trực tiếp bằng cùng Shopify trial account vào Collabs cho `0001`–`0005` và dừng ở `waiting_social`. Áp dụng [quy trình chuẩn](operations.md#quy-trình-chuẩn-cho-lô-identity) cho dải được giao tiếp theo. Link/lời mời merchant thuộc bước nộp hồ sơ brand.
+- [x] `0006`–`0010` đã tạo Shopify account, xác thực email và dừng tại `waiting_social` ngày 30/11. `0006`–`0009` xác nhận qua link đã dùng và Admin không còn nhắc xác minh; `0010` thấy badge **Verified** trên account profile. Ảnh ở `.local/evidence/collabs/`.
+- [x] Script dùng alias trong danh sách đã duyệt và đọc thư qua mailbox catch-all. Checkpoint phân biệt đã cấp alias, đã tạo Shopify account, trạng thái email và trạng thái Collabs.
+- [x] Đã kết nối Instagram qua giao diện chính thức của Collabs cho `0001`–`0005` và đối chiếu handle hiển thị. `0001` làm tay; `0002`–`0005` chạy bằng `instagram_connect.py`. Bằng chứng ở `.local/evidence/ig/<id>/` và [handoff tự động Instagram](../handoffs/2026-11-30-instagram-automation.md).
+- [x] **Đã xây:** checkpoint `instagram_run` lưu identity, profile, handle, các mốc, lý do dừng và tham chiếu bằng chứng; token nằm ở `.local/instagram-tokens.json`, không vào DB, CSV, log hay ảnh.
+- [x] Đã đóng/mở lại profile nhiều lần trong quá trình chạy; kiểm tra lại đăng nhập Instagram và Collabs trước mỗi bước, ghi rõ khi phải nhập lại cookie. Không đặt ping định kỳ và không tự giám sát Collabs ngoài lúc chạy tác vụ.
+
+**Nghiệm thu:** tách kết quả diễn tập local với kết quả thật; chỉ đánh dấu hoàn tất khi có bằng chứng truy cập Collabs và đúng IG đã nối. Pending hoặc chưa rõ vẫn là trạng thái hợp lệ, không tự nâng thành thành công. Chi tiết và xử lý khôi phục ở [phase-1-demo](archive/phase-1-demo.md).
+
+## Giai đoạn 2 · Brand, hồ sơ và affiliate link
+
+- [ ] Dùng catalog đã nhập, kiểm tra chương trình còn hoạt động và phù hợp với creator, thị trường và kênh. Lưu điều kiện và nguồn xác minh; mỗi application giữ tham chiếu identity và GPM profile tương ứng với account dùng để nộp.
+- [ ] **Cần xây:** phân công brand theo quy tắc Anh duyệt; xác nhận có cần một brand chỉ được phân công cho một creator toàn hệ thống hay không. CLI hiện chống trùng theo cặp creator–brand, chưa thực hiện quy tắc toàn hệ thống.
+- [ ] Người vận hành lấy câu hỏi form qua kênh được phép và chọn dữ kiện creator có bằng chứng; loại bỏ dữ kiện nhạy cảm không cần gửi model.
+- [ ] Dùng bản offline hoặc cấu hình API để soạn draft; kiểm tra nội dung với nguồn, sửa hoặc bổ sung khi thiếu bằng chứng. Chạy thử DeepSeek và Gemini trên cùng tập form đã ẩn danh trước khi chọn mặc định.
+- [ ] Người có quyền duyệt và nộp qua giao diện chính thức; ghi trạng thái và thời điểm thật vào Vela. Nếu kết quả submit chưa rõ, đối soát trước khi nộp lại.
+- [ ] Theo dõi kết quả bằng cách được phép, ghi pending/declined/approved riêng; khi có link thì nhập và kiểm tra đúng creator–brand. Được duyệt chưa đồng nghĩa đã có link hoặc được phép chạy Ads.
+
+**Nghiệm thu:** xem lại được một hồ sơ với câu hỏi, nguồn dữ kiện, draft, trạng thái có bằng chứng, điều kiện và link nếu đã nhận. Phần duyệt và cấp link phụ thuộc merchant.
+
+## Giai đoạn 3 · Google Ads và đối soát
+
+- [ ] Xác nhận cho từng offer: thị trường, paid search, brand bidding, direct link, creative, thời hạn và phần hoa hồng Vela được hưởng. Chưa rõ quyền thì không chạy.
+- [ ] Chốt mức cam kết cho lứa đầu, ngân sách ngày và mức lỗ dừng. Trần thử tổng hiện dự kiến 20 triệu VND và bid thử 500–800 VND; hai số này chưa tự cấp quyền chi.
+- [ ] Nhập dữ liệu Ads/commission chuẩn hóa từ nguồn được quyền; chạy công cụ đối soát CSV đã có, kiểm tra múi giờ, tiền tệ và mapping partnership. Bổ sung dữ liệu thiếu trước khi kết luận lãi/lỗ.
+- [ ] **Cần xây và nghiệm thu sau:** kết nối MCC chỉ đọc, xác minh phạm vi OAuth, đối chiếu số liệu với nguồn. Tiếp đó mới thiết kế tạo campaign ở trạng thái PAUSED, duyệt bởi người vận hành, giới hạn ngân sách và đọc lại trạng thái.
+- [ ] Khi được duyệt, thử một lứa nhỏ, theo dõi chi phí, đơn hợp lệ, hoàn và payout; ghi tách dòng tiền và lợi nhuận. Không cộng chồng báo cáo CSV và DB nếu chứa cùng dữ liệu.
+
+**Nghiệm thu:** giải thích được tiền Ads, hoa hồng sau điều chỉnh và các khoản còn thiếu cho một lứa; quyết định giữ/dừng có dữ liệu và người duyệt. Chưa có quyền, ngưỡng lỗ hoặc dữ liệu thì tiếp tục chuẩn bị, chưa bật campaign.
+
+## Giai đoạn 4 · Vận hành và mở rộng
+
+- [ ] Chọn Telegram console hoặc Hermes; kiểm thử quyền điều khiển, báo lỗi, tắt/mở lại và lưu ý pause Vela không dừng campaign trên Google.
+- [ ] Kiểm tra backup/restore DB, quyền thư mục bí mật và khôi phục sau restart; thử phục hồi trước đăng nhập Windows nếu đó là yêu cầu vận hành.
+- [x] Tách luồng Instagram thành tool gọi riêng và runner không dùng model: `scripts/ig_*`, checkpoint `instagram_run`, incident JSON, log JSONL, `--dry-run`, exit code 0/2. Đã chạy lại idempotent cho `0002`–`0005`; 57 test local đạt. Chi tiết ở [automation-runtime.md](automation-runtime.md).
+- [ ] Đo thời gian xử lý một hồ sơ, số lần xác minh/đăng nhập lại, proxy gián đoạn, chi phí proxy và AI, tỷ lệ duyệt có link, tỷ lệ đơn hợp lệ và lãi sau điều chỉnh.
+- [ ] Chỉ tăng số creator, profile, brand hoặc ngân sách sau khi có số đo thật, năng lực hỗ trợ và quyền tương ứng. Mốc 1.000 tài khoản/ngày và 10.000 hồ sơ/ngày hiện là giả thuyết, chưa phải năng lực đã kiểm chứng.
+
+## Quyết định cần Anh review
+
+1. Quy tắc tên email và hậu tố khi trùng cụ thể là gì? Lô đầu đã chốt 1.000; lô bổ sung tạm mặc định 1.000.
+2. Ai sẽ xử lý thư xác minh và khôi phục tại mailbox catch-all chung?
+3. Chọn Instagram cho bước kết nối riêng: đã dùng tài khoản mua qua clonefbig cho `0002`–`0005`, `0001` làm tay; xem [trạng thái](status.md). Còn mở: quyền sử dụng tài khoản khi mở rộng lô.
+4. Gói Evomi, endpoint, protocol, khu vực proxy và phiên bản/API GPM chính xác là gì? Chọn cách xử lý khi hard session đổi hoặc mất IP.
+5. Khi tới bước nộp hồ sơ brand, chọn merchant và xác nhận loại đường vào của hồ sơ đó.
+6. Sau demo, có áp dụng quy tắc mỗi brand chỉ gắn một creator toàn hệ thống không? Ngân sách ngày, mức lỗ dừng và quyền chạy paid search của offer đầu tiên là gì?

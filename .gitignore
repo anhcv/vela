@@ -1,0 +1,9 @@
+.local/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+# Large local media and stray shell artifacts
+resources/*.mp4
+%SystemDrive%/
