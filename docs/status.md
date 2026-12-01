@@ -27,7 +27,7 @@ Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-opti
 | Closing review 02/12 | `mutateOperationResponses` thay `results`; `nextPageToken` null bị từ chối; customer ID ASCII; schema **4** dùng `capture_id`; P1 nhận chuỗi 4 capture làm nghiệm thu |
 | Follow-up 02/12 | Sửa 5 phát hiện: redaction mọi message + tắt DEBUG OAuth; mutation 5xx không retry (kể cả khi body có mã quota) và 200 hỏng là `unknown_outcome`; nâng schema **3** rebuild toàn bộ để bản nâng cấp giống bản mới; response sai kiểu là lỗi; ghi `.env` lỗi không để lại `.tmp`; snapshot dedupe theo `source_cutoff` |
 | Chờ | Thêm billing (thẻ VN, VND) trước P5 enable |
-| Tiếp | P1 hoàn tất (mục dưới). **P2** chưa bắt đầu. |
+| Tiếp | P1 hoàn tất. P2 hoàn tất (mục dưới). **P3** chờ quyết định test account. |
 
 Chi tiết: [kế hoạch v2](../handoffs/2026-12-01-vela-ads-final-implementation-plan.md) ·
 [review P0](2026-12-01-vela-ads-p0-review.md) · [cấp quyền](ads-credentials-setup.md).
@@ -43,10 +43,26 @@ Chi tiết: [kế hoạch v2](../handoffs/2026-12-01-vela-ads-final-implementati
 | Reconcile | Chuỗi complete **100 → 120 → 110**: **+20**, **−10** (correction, 1); partial 900 bị loại trước khi ghép cặp |
 | Test | **266/266 xanh**, 5 lần liên tiếp; **37 test mới** (229 → 266) |
 | Chờ | Collabs API live cho `0015` (session hết hạn ~3,9h; mở GPM profile), payout theo partnership (P4) |
-| Tiếp | **P2**: `ads_econ`, `ads_keywords`, `ads_blueprint`, `ads_creative`; không deploy, không mutate Ads |
+| Tiếp | **P2** hoàn tất (mục dưới). |
 
 Chi tiết: [handoff P1](../handoffs/2026-12-02-vela-aff-p1.md) ·
 [design review](2026-12-02-vela-ads-p0-closing-p1-design-review.md).
+
+## Google Ads P2 (02/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Mã | `src/vela/ads/` (offer, econ, keywords, creative, blueprint) · 4 CLI `scripts/ads_*.py`; Ads DB schema **4**, không migration |
+| Econ | Commission/order **178.500 VND** (AOV 1.785.000 giả định); break-even CPC **357 / 500 / 714 / 1.071** ở CVR **0,20 / 0,28 / 0,40 / 0,60%**; break-even CVR tại 500 VND = **0,2801%** |
+| Bid | **500 VND** hợp lệ; **501** bị từ chối `bid_above_pilot_max`; **1.000** bị từ chối `bid_at_or_above_hard_ceiling` — hai test riêng |
+| Keywords | Set `ks-offer-10553191-eca80600f719`: **50** keyword (20 EXACT / 30 PHRASE; 20 product / 15 category / 15 long_tail), source `fixture:jeans-us-20261202`, metric `search_volume`, ngày `2026-12-02` |
+| Blueprint | `bp-offer-10553191-v01` v1, checksum `3efa91a2…35e503`; `VL-J4Y-US-SRCH-PROD-V01` PAUSED, 450.000 VND/ngày, bid 500, 7 ngày, US/English/Search, 3 ad group, 6 RSA, 12 negative |
+| Creative | 2 RSA offline, 8 headline + 3 description mỗi cái, tất cả ≤30/≤90 ký tự, valid |
+| Test | **305/305 xanh**, 3 lần liên tiếp; **39 test mới** (266 → 305) |
+| Chờ | **P3 test account**: kế hoạch yêu cầu test account trước, nhưng hard stop cấm client account thứ hai; cần owner chọn test account hoặc cho phép validate-only + PAUSED trên production |
+| Tiếp | **P3**: `ads_deploy validate/stage/readback`, intent trước mutate, read-back, binding |
+
+Chi tiết: [handoff P2](../handoffs/2026-12-02-vela-ads-p2.md).
 
 
 ## Kế hoạch triển khai (01/12/2026)
