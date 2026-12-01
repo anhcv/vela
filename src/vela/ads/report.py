@@ -70,6 +70,26 @@ def log_path(tool: str, identifier: str) -> str:
     return str((LOG_ROOT / (tool + "-" + identifier + ".jsonl")).relative_to(ROOT)).replace("\\", "/")
 
 
+def record_run(tool: str, scope: str, exit_code: int, summary=None,
+               started_at: str | None = None) -> int | None:
+    """Persist one run row at the repository's ads database.
+
+    Returns the row id, or None when recording failed. Callers publish that as
+    the envelope's "run" field so a silent logging failure stays visible.
+    """
+    from . import store
+
+    try:
+        path = store.DEFAULT_PATH
+        db = store.connect(path, init=not path.is_file())
+        try:
+            return store.log_run(db, tool, scope, exit_code, summary or {}, started_at)
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 - logging must not change the exit code
+        return None
+
+
 def emit(payload: dict, as_json: bool, text: str = "") -> None:
     if as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))

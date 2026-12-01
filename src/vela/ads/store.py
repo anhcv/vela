@@ -17,9 +17,9 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_PATH = Path(".local/vela-ads.sqlite3")
-SCHEMA_VERSION = 2
-CHANGED_IN_V2 = ("campaign_state", "runs", "aff_snapshots", "report_coverage", "offer_periods")
+ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_PATH = ROOT / ".local" / "vela-ads.sqlite3"
+SCHEMA_VERSION = 4
 
 NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
 
@@ -142,9 +142,12 @@ SCHEMA = (
         id INTEGER PRIMARY KEY,
         account_id TEXT NOT NULL,
         partnership_id TEXT NOT NULL,
+        capture_id TEXT NOT NULL,
         observed_at TEXT NOT NULL,
         source TEXT NOT NULL,
-        source_cutoff TEXT NOT NULL DEFAULT '',
+        source_cutoff TEXT,
+        collection_start TEXT,
+        collection_end TEXT,
         orders INTEGER,
         link_visits INTEGER,
         commission_amount INTEGER,
@@ -154,8 +157,8 @@ SCHEMA = (
         coverage_note TEXT NOT NULL DEFAULT '',
         raw_json TEXT NOT NULL DEFAULT '',
         checksum TEXT NOT NULL)""",
-    "CREATE UNIQUE INDEX IF NOT EXISTS aff_snapshots_unique"
-    " ON aff_snapshots(account_id, partnership_id, source, source_cutoff, observed_at)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS aff_snapshots_capture"
+    " ON aff_snapshots(account_id, partnership_id, source, capture_id)",
 
     """CREATE TABLE IF NOT EXISTS offer_periods (
         id INTEGER PRIMARY KEY,
@@ -322,8 +325,10 @@ def connect(path: Path | str = DEFAULT_PATH, init: bool = False) -> sqlite3.Conn
                 if version > SCHEMA_VERSION:
                     raise ValueError("ads database schema " + str(version)
                                      + " is newer than this client (" + str(SCHEMA_VERSION) + ")")
-                if version == 1:
-                    _upgrade_v1_to_v2(db)
+                if 0 < version < 3:
+                    _reset_if_empty(db)
+                elif version == 3:
+                    _upgrade_v3_to_v4(db)
                 for statement in SCHEMA:
                     db.execute(statement)
                 db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
@@ -336,15 +341,30 @@ def connect(path: Path | str = DEFAULT_PATH, init: bool = False) -> sqlite3.Conn
     return db
 
 
-def _upgrade_v1_to_v2(db: sqlite3.Connection) -> None:
-    """Rebuild only the tables whose contract changed, refusing to drop data."""
-    for table in CHANGED_IN_V2:
+def _upgrade_v3_to_v4(db: sqlite3.Connection) -> None:
+    """Replace only the snapshot table; it is empty until P1 collects data."""
+    rows = db.execute("SELECT count(*) FROM aff_snapshots").fetchone()[0]
+    if rows:
+        raise ValueError("ads database has " + str(rows) + " snapshot row(s);"
+                         " back it up and migrate manually")
+    db.execute("DROP TABLE aff_snapshots")
+
+
+def _reset_if_empty(db: sqlite3.Connection) -> None:
+    """Rebuild every table so an upgraded database matches a fresh install.
+
+    A partial rebuild is what produced two different schemas both labelled
+    version 2, so the upgrade is all-or-nothing and refuses to drop rows.
+    """
+    tables = [row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    for table in tables:
         rows = db.execute("SELECT count(*) FROM " + table).fetchone()[0]
         if rows:
             raise ValueError("ads database has " + str(rows) + " row(s) in " + table
                              + "; back it up and migrate manually")
-        db.execute("DROP TABLE IF EXISTS " + table)
-    db.execute("PRAGMA user_version=2")
+    for table in tables:
+        db.execute("DROP TABLE " + table)
 
 
 def _now() -> str:
@@ -356,6 +376,18 @@ def start_run(db: sqlite3.Connection, tool: str, scope: str = "") -> int:
     cursor = db.execute(
         "INSERT INTO runs(tool, scope, started_at) VALUES(?,?,?)",
         (tool, scope, _now()),
+    )
+    return int(cursor.lastrowid)
+
+
+def log_run(db: sqlite3.Connection, tool: str, scope: str, exit_code: int,
+            summary=None, started_at: str | None = None) -> int:
+    """Record one completed invocation in a single statement."""
+    cursor = db.execute(
+        "INSERT INTO runs(tool, scope, exit, summary_json, started_at, finished_at)"
+        " VALUES(?,?,?,?,?,?)",
+        (tool, scope, int(exit_code), json.dumps(summary or {}, ensure_ascii=False),
+         started_at or _now(), _now()),
     )
     return int(cursor.lastrowid)
 
