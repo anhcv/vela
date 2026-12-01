@@ -1,0 +1,61 @@
+{
+  "contract": "vela.aff.capture.v1",
+  "account": "creator-0015",
+  "source": "collabs_api",
+  "partnership_id": "10553191",
+  "currency": "USD",
+  "captures": [
+    {
+      "capture_id": "cap-20261202T090000Z",
+      "observed_at": "2026-12-02T09:00:00Z",
+      "collection_start": "2026-12-02T09:00:00Z",
+      "collection_end": "2026-12-02T09:00:02Z",
+      "observation_state": "complete",
+      "source_cutoff": null,
+      "orders": 5,
+      "link_visits": 50,
+      "commission_amount": 100,
+      "commission_currency": "USD",
+      "coverage_note": ""
+    },
+    {
+      "capture_id": "cap-20261202T120000Z-partial",
+      "observed_at": "2026-12-02T12:00:00Z",
+      "collection_start": "2026-12-02T12:00:00Z",
+      "collection_end": "2026-12-02T12:00:01Z",
+      "observation_state": "partial",
+      "source_cutoff": null,
+      "orders": 9,
+      "link_visits": 90,
+      "commission_amount": 900,
+      "commission_currency": "USD",
+      "coverage_note": "page claimed another page but returned no cursor"
+    },
+    {
+      "capture_id": "cap-20261202T120000Z",
+      "observed_at": "2026-12-02T12:00:00Z",
+      "collection_start": "2026-12-02T12:00:03Z",
+      "collection_end": "2026-12-02T12:00:05Z",
+      "observation_state": "complete",
+      "source_cutoff": null,
+      "orders": 6,
+      "link_visits": 60,
+      "commission_amount": 120,
+      "commission_currency": "USD",
+      "coverage_note": ""
+    },
+    {
+      "capture_id": "cap-20261202T170000Z",
+      "observed_at": "2026-12-02T17:00:00Z",
+      "collection_start": "2026-12-02T17:00:00Z",
+      "collection_end": "2026-12-02T17:00:02Z",
+      "observation_state": "complete",
+      "source_cutoff": null,
+      "orders": 7,
+      "link_visits": 70,
+      "commission_amount": 110,
+      "commission_currency": "USD",
+      "coverage_note": ""
+    }
+  ]
+}
