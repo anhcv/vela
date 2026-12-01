@@ -27,10 +27,26 @@ Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-opti
 | Closing review 02/12 | `mutateOperationResponses` thay `results`; `nextPageToken` null bị từ chối; customer ID ASCII; schema **4** dùng `capture_id`; P1 nhận chuỗi 4 capture làm nghiệm thu |
 | Follow-up 02/12 | Sửa 5 phát hiện: redaction mọi message + tắt DEBUG OAuth; mutation 5xx không retry (kể cả khi body có mã quota) và 200 hỏng là `unknown_outcome`; nâng schema **3** rebuild toàn bộ để bản nâng cấp giống bản mới; response sai kiểu là lỗi; ghi `.env` lỗi không để lại `.tmp`; snapshot dedupe theo `source_cutoff` |
 | Chờ | Thêm billing (thẻ VN, VND) trước P5 enable |
-| Tiếp | P0 đã nghiệm thu live. P1: offers, 4 trạng thái link, harvest, reconcile |
+| Tiếp | P1 hoàn tất (mục dưới). **P2** chưa bắt đầu. |
 
 Chi tiết: [kế hoạch v2](../handoffs/2026-12-01-vela-ads-final-implementation-plan.md) ·
 [review P0](2026-12-01-vela-ads-p0-review.md) · [cấp quyền](ads-credentials-setup.md).
+
+## Google Ads P1 (02/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Mã | `scripts/aff/` (offers, link, harvest, reconcile) · 4 CLI `scripts/aff_*.py`; Ads DB schema **4**, 22 bảng, không migration |
+| Offers | **275** offer / **3** open · **1** link `retained` (`offer-10553191`, jeans4you) · **2** chờ link · **19** application thiếu partnership · **4** DRAFT (4 không application). Rerun: 0 created/updated, 275 unchanged |
+| Link | `check`: DNS 1 địa chỉ, TLS hạn 27/02/2027, destination khớp, **0 request tracking**. `verify-destination` chưa chạy trên link thật để không tạo link visit; reservation trước GET và rate limit 24h đã có test |
+| Capture | `capture_id` + `observed_at` + `collection_start/end`; paginator nghiêm; partial lưu nhưng **không tiến watermark**; replay capture 120 hai lần = **1 dòng** |
+| Reconcile | Chuỗi complete **100 → 120 → 110**: **+20**, **−10** (correction, 1); partial 900 bị loại trước khi ghép cặp |
+| Test | **266/266 xanh**, 5 lần liên tiếp; **37 test mới** (229 → 266) |
+| Chờ | Collabs API live cho `0015` (session hết hạn ~3,9h; mở GPM profile), payout theo partnership (P4) |
+| Tiếp | **P2**: `ads_econ`, `ads_keywords`, `ads_blueprint`, `ads_creative`; không deploy, không mutate Ads |
+
+Chi tiết: [handoff P1](../handoffs/2026-12-02-vela-aff-p1.md) ·
+[design review](2026-12-02-vela-ads-p0-closing-p1-design-review.md).
 
 
 ## Kế hoạch triển khai (01/12/2026)

@@ -53,9 +53,9 @@ Cột “Vela” ghi trạng thái dùng trong repo: **live** = đã chạy th�
 |---|---|---|---|
 | `PartnershipsQuery` | query | status (`PENDING/APPROVED/REJECTED/SKIPPED`), state, appliedOn, brand, commission rules | **live** (0 partnership) |
 | `PartnershipProfile($id)` | query | **affiliateCode, affiliateLink**, commission/discount rules, brand category, holding period, currency | next (link) |
-| `PartnershipsAnalyticsQuery` | query | `totalCommissionEarned`, `totalLinkVisits`, `totalOrders` theo partnership | next (harvest) |
+| `PartnershipsAnalyticsQuery` | query | `totalCommissionEarned`, `totalLinkVisits`, `totalOrders` theo partnership | **pipeline** (`aff_harvest`; live `0015` chưa chạy) |
 | `PartnershipByIdQuery`, `BrandFilterPartnershipsQuery`, `BrandSurveyQuery` | query | Gift/chi tiết partnership | inventory |
-| `Payouts`, `PaidPayoutsQuery`, `PartnershipItemsQuery`, `InDisputesPayoutsQuery` | query | Tổng đã trả, đang giữ, đang tranh chấp, pending theo partnership | next (payout) |
+| `Payouts`, `PaidPayoutsQuery`, `PartnershipItemsQuery`, `InDisputesPayoutsQuery` | query | Tổng đã trả, đang giữ, đang tranh chấp, pending theo partnership | **pipeline** (`Payouts` account-level; live `0015` chưa chạy) |
 
 ### Brand discovery và sản phẩm
 
@@ -81,7 +81,7 @@ Cột “Vela” ghi trạng thái dùng trong repo: **live** = đã chạy th�
 | `GetWebNotifications`, `AppNotificationsCountQuery`, `MarkNotificationAsOpened`, `MarkNotificationsAsRead`, `NotificationsQuery/Mutation` | query/mutation | Thông báo | inventory |
 | `BrandQuery`, `ProductDetailsQuery`, `ProductsQuery`, `SaveProductMutation`, `UnsaveProductMutation`, `ProductListAffiliateProductCreateMutation`, `SaveBrandMutation`, `UnsaveBrandMutation`, `PendingGroupPayoutsQuery`, `PendingGroupTotalQuery`, `PendingPayoutsPartnershipCommissionsQuery`, `PendingPayoutsPartnershipTotalQuery`, `GenerateQrCodeMutation` | query/mutation | Brand/product/payout chi tiết | inventory |
 
-Tổng: **70 operation name** phát hiện từ bundle + network; 54 document GraphQL đầy đủ trích được từ 66 chunk. Vela gọi thật 6 operation cho apply/sync, và sẽ dùng thêm 3 cho link/harvest/payout.
+Tổng: **70 operation name** phát hiện từ bundle + network; 54 document GraphQL đầy đủ trích được từ 66 chunk. Vela gọi thật 6 operation cho apply/sync; P1 đã nối `PartnershipsAnalyticsQuery` và `Payouts` vào `aff_harvest`, chưa chạy live cho `0015`.
 
 ## 4. Tiết kiệm proxy và trường dữ liệu
 
