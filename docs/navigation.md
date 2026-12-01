@@ -20,6 +20,9 @@ Bắt đầu ở [AGENTS.md](../AGENTS.md), xem [trạng thái](status.md), rồ
 | [automation-runtime.md](automation-runtime.md) | Tách tool, runner không dùng model, exit code, log, incident và phân công AI | Đổi cách chạy lặp lại, thêm bước hoặc xử lý sự cố |
 | [shopify-runtime.md](shopify-runtime.md) | Runtime Shopify/Collabs: bảng bước, tool, exit code, incident và các khối sự cố cần xây | Đổi luồng identity → Shopify → email → Collabs hoặc thêm bước |
 | [brand-apply.md](brand-apply.md) | Runtime apply brand: dữ liệu catalog, policy Google Ads, quota, tool, dashboard, so với bản đồ | Đổi luồng survey/draft/submit/sync hoặc thêm tool |
+| [ads-credentials-setup.md](ads-credentials-setup.md) | Cấp quyền Google Ads API: Cloud project, OAuth client, refresh token, xác minh child account | Đổi project, access level, hoặc cách lấy token |
+| [mentor-system-overview.md](mentor-system-overview.md) | Hệ thống của mentor: kiến trúc, vòng đời account, nhánh Ads, điểm hay/dở | Cần đối chiếu thiết kế với mentor |
+| [2026-12-01-vela-ads-implementation-plan-review.md](2026-12-01-vela-ads-implementation-plan-review.md) | Review độc lập kế hoạch Ads: launch approval, dữ liệu affiliate, trần chi, phục hồi | Có review mới hoặc cần đối chiếu quyết định |
 | [collabs-api.md](collabs-api.md) | API creator của Collabs: xác thực CSRF, endpoint, 70 operation name, field tối thiểu, giới hạn | Đổi API, thêm operation hoặc cập nhật inventory |
 | [apply-style.md](apply-style.md) | Bộ luật viết câu trả lời application, cấm cụm AI, rule boilerplate, ví dụ | Đổi giọng văn, model hoặc tiêu chí duyệt đáp án |
 | [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md) | Báo cáo tổng hợp ba luồng (mốc 30/11) | Tra lịch sử |
@@ -41,6 +44,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | Lỗi GPM, Gmail hoặc proxy | [Runbook](operations.md#giai-đoạn-1-trên-windows) | [Handoff API và pilot](../handoffs/2026-11-29-api-setup-and-five-profiles.md), [lịch sử sự cố GPM](../handoffs/2026-11-28-gpm-profile-startup.md) |
 | Chạy trọn chuỗi 3 giai đoạn | [chain_run.py](../scripts/chain_run.py) và [báo cáo 01/12](reports/2026-12-01-system-status.md) | [PLAN](../PLAN.md), [status](status.md), [brand-apply](brand-apply.md) |
 | Làm form brand, ghi link hoặc đối soát Ads | [Runtime apply brand](brand-apply.md) và [API Collabs](collabs-api.md) | [Bộ luật viết](apply-style.md), [checklist](vela-checklist.md), [sơ đồ hệ thống](vela-system-map.md) |
+| Chạy Ads hoặc chuẩn bị pilot Ads | [Kế hoạch Ads cuối cùng](../handoffs/2026-12-01-vela-ads-final-implementation-plan.md) | [Cấp quyền API](ads-credentials-setup.md), [mentor system](mentor-system-overview.md), [review của Ari](2026-12-01-vela-ads-implementation-plan-review.md) |
 | Tra tài liệu mentor hoặc lịch sử pilot | [Phân tích Collabs Agent](collabs-agent-reference.md) | [CLI mentor](../resources/collabs_agent_tool.md), [lưu trữ](archive/) |
 
 ## Thư mục và đầu vào
@@ -87,5 +91,6 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | [sp_restart.py](../scripts/sp_restart.py) | Restart onboarding Shopify an toàn, không tạo profile/identity mới |
 | [runtime_guard.py](../scripts/runtime_guard.py), [runtime_pool.py](../scripts/runtime_pool.py) | Watchdog/phục hồi; lease, focus mutex, DB WAL |
 | [draft_application.py](../scripts/draft_application.py) | Soạn nháp form offline hoặc qua adapter model từ dữ kiện đã xác minh |
+| [ads_auth.py](../scripts/ads_auth.py), [ads_account.py](../scripts/ads_account.py) | Cấp quyền Google Ads (refresh token) và đọc account qua MCC |
 | [ads_review.py](../scripts/ads_review.py) | Đối soát chi phí Ads và hoa hồng từ CSV chuẩn |
 | [telegram_console.py](../scripts/telegram_console.py) | Lệnh Telegram cố định và tổng hợp theo lịch tùy chọn |

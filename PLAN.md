@@ -59,10 +59,10 @@ python scripts/sp_run.py --identities 34,35 --workers 1 --json
 
 **Sau mốc Instagram**
 
-1. Chốt một chương trình, thị trường, quyền Google Ads/brand bidding/direct link, mức chia hoa hồng và trần rủi ro. Đối chiếu một bộ mẫu đã ẩn danh từ form tới payout. Kiểm thời gian cho mỗi hồ sơ và tỷ lệ có link.
+1. Chốt một chương trình, thị trường, mức chia hoa hồng và trần rủi ro. Đối chiếu một bộ mẫu đã ẩn danh từ form tới payout. Kiểm thời gian cho mỗi hồ sơ và tỷ lệ có link.
 2. Kiểm thử DeepSeek và Gemini cùng tập form. Ghi độ đúng, thời gian người sửa, USD/bản đạt. Chọn model sau khi có số đo.
 3. Chọn console cố định hoặc Hermes để nhận lệnh Telegram trên máy luôn bật. Kiểm thử nhận tin từ xa, restart trước khi login, backup/restore và quyền dừng theo [runbook](docs/operations.md).
-4. Thử một lứa Ads trong giới hạn do Anh chọn. Trước hết nhập export hoặc nối MCC chỉ đọc, đối soát cùng kỳ với commission, sau đó mới thiết kế ghi Ads có duyệt, giới hạn ngân sách và đọc lại trạng thái. Chỉ tăng lứa khi lãi sau điều chỉnh, dòng tiền và lượng việc thủ công đạt yêu cầu.
+4. Chạy pilot Ads theo [kế hoạch đã duyệt](handoffs/2026-12-01-vela-ads-final-implementation-plan.md): một offer, thị trường Mỹ, **max CPC 500 VND (trần cứng < 1.000)**, trần ngày 1 triệu VND, campaign PAUSED trước khi bật. Chỉ tăng lứa khi guard chạy đúng, chi phí nằm trong trần và commission đã chín.
 
 
 

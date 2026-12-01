@@ -14,6 +14,23 @@ Cập nhật 01/12/2026 11:30. Đây là nơi bàn giao mốc hiện hành. Ghi 
 
 Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-optimization.md), [handoff runtime](../handoffs/2026-11-30-runtime-50day.md).
 
+## Google Ads P0 (01/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Mã | `src/vela/ads/` (config, api, auth, store, report) · `scripts/ads_auth.py` · `scripts/ads_account.py` |
+| DB Ads | `.local/vela-ads.sqlite3`, schema **2**, **22 bảng**; catalog vẫn read-only |
+| Test | **205/205 xanh**, 5 lần chạy liên tiếp; flake focus-mutex đã sửa bằng test tất định |
+| OAuth | Refresh token thật; `ads_auth check` thấy 2 customer: MCC `2666152335` và client `6404777841` |
+| Live | **Đã nối MCC 02/12:** `2600015713` (`VELA-US-CLOTHING-01`) là level 1 dưới `2666152335`, `ENABLED`, **VND / America/New_York**. `inspect` trả `production`, `production_access: proven`, exit 0 |
+| Review P0 | 2 blocker đã sửa: v26 từ chối `pageSize` (`PAGE_SIZE_NOT_SUPPORTED`, tái hiện live) và lộ secret qua exception OAuth. 4 major đã sửa: đọc thiếu trang, transport/401, stdout khi login, ID/manager |
+| Chờ | Thêm billing (thẻ VN, VND) trước P5 enable |
+| Tiếp | P0 đã nghiệm thu live. P1: offers, 4 trạng thái link, harvest, reconcile |
+
+Chi tiết: [kế hoạch v2](../handoffs/2026-12-01-vela-ads-final-implementation-plan.md) ·
+[review P0](2026-12-01-vela-ads-p0-review.md) · [cấp quyền](ads-credentials-setup.md).
+
+
 ## Kế hoạch triển khai (01/12/2026)
 
 ### A. Đóng 0001–0040 — cần nạp Clonefbig
@@ -79,11 +96,11 @@ python scripts/ap_dashboard.py
 
 - **Carabux**: application đã gửi trước khi bị chặn; brand đã prohibited. Không có API rút application; theo dõi phản hồi.
 - **3 approved / 1 link**: Jeans4you.shop (`0015`) có link; Zero Waste MVMT (`0001`) và Cross & Crown (`0023`) approved nhưng chưa có affiliate link. `ap_sync` đã map `JOINED` là approved; chạy lại sync định kỳ để lấy link còn thiếu. Con số 2 approved là mốc 30/11; Cross & Crown được duyệt sau khi nộp lô `0021`–`0030`.
-- **15 partnership chưa match brand**: 275/290; do store id workbook dạng placeholder và tên khác (BFM vs Brazilian Folk Magik, INSTINCTS vs Coastal Lane…). Cần map tay trước khi dùng link cho Ads. (Mốc 30/11: 177/190.)
+- **Liên kết partnership (kiểm lại 01/12):** cả **275** dòng partnership đều map được brand (0 unmapped — số "15" ở mốc 30/11 đã lỗi thời). Hai lỗi riêng cần theo dõi: **19 application** trỏ `partnership_id` không có trong bảng `partnerships`; **4 partnership DRAFT** không application nào trỏ tới. Trạng thái: 267 PENDING, 4 DRAFT, **3 JOINED** (1 có link, 2 chờ link), 1 REJECTED. Chạy lại `ap_sync` để lấp 19 dòng trước khi dùng cho Ads.
 - **6 `needs_human`**: 5 option select còn lệch, 1 câu AI chứa “curate”; sẽ xử lý ở lượt sau.
 - **10 mismatch**: link trỏ nhầm brand (BFM/INSTINCTS/Celestial Gem…) — đã loại, không nộp.
 - **24 closed**: 21 brand `COMMUNITY_SIGN_UP_DISABLED` + 3 `UNAUTHORIZED`; không thử lại.
-- **`ap_run` exit code 1** ở vài lượt có account bị chặn; dữ liệu vẫn đúng, cần sửa để scheduler đọc chuẩn.
+- **Mã thoát `ap_run`:** trả `2` khi có account bị chặn (`scripts/ap_run.py:308`), `0` khi xong, `1` khi lỗi cấu hình/chương trình. Ghi nhận "exit 1" trước đây là lỗi cấu hình, không phải account bị chặn.
 
 ## Apply brand (mốc hiện tại)
 

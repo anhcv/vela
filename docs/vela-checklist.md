@@ -104,11 +104,11 @@ Cập nhật **01/12/2026**. Đây là checklist nghiệm thu, không phải bá
 
 ## Giai đoạn 3 · Google Ads và đối soát
 
-- [ ] Xác nhận cho từng offer: thị trường, paid search, brand bidding, direct link, creative, thời hạn và phần hoa hồng Vela được hưởng. Chưa rõ quyền thì không chạy.
-- [ ] Chốt mức cam kết cho lứa đầu, ngân sách ngày và mức lỗ dừng. Trần thử tổng hiện dự kiến 20 triệu VND và bid thử 500–800 VND; hai số này chưa tự cấp quyền chi.
-- [ ] Nhập dữ liệu Ads/commission chuẩn hóa từ nguồn được quyền; chạy công cụ đối soát CSV đã có, kiểm tra múi giờ, tiền tệ và mapping partnership. Bổ sung dữ liệu thiếu trước khi kết luận lãi/lỗ.
-- [ ] **Cần xây và nghiệm thu sau:** kết nối MCC chỉ đọc, xác minh phạm vi OAuth, đối chiếu số liệu với nguồn. Tiếp đó mới thiết kế tạo campaign ở trạng thái PAUSED, duyệt bởi người vận hành, giới hạn ngân sách và đọc lại trạng thái.
-- [ ] Khi được duyệt, thử một lứa nhỏ, theo dõi chi phí, đơn hợp lệ, hoàn và payout; ghi tách dòng tiền và lợi nhuận. Không cộng chồng báo cáo CSV và DB nếu chứa cùng dữ liệu.
+- [x] **P0:** OAuth refresh chạy nền không cần browser; `ads_account inspect` trả đúng child `2600015713` (VND, America/New_York, ENABLED, `production_access: proven`); MCC bị từ chối làm target; 205 test xanh 5/5.
+- [ ] **P1:** một nguồn báo cáo affiliate có scope/ngày/currency được chứng minh và replay được; ingest hai lần không nhân đôi; correction ≠ reset; link có 4 trạng thái.
+- [ ] **P2/P3:** blueprint và action từ chối **bid > 500 VND** và **bid ≥ 1.000 VND**; deploy chỉ tạo campaign PAUSED, read-back khớp 100%, không tạo bản sao khi retry.
+- [ ] **P4:** thiếu dòng ≠ 0 (cần `report_coverage` complete); P&L tách earned/pending/settled/cash; traffic-scope so clicks Ads với link visits.
+- [ ] **P5:** guard pause được và verify; drill stale spend, account midnight, enable+pause đồng thời, kill sau restart, restore để guard disarmed. Trần ngày 1 triệu VND, tranche 7 ngày.
 
 **Nghiệm thu:** giải thích được tiền Ads, hoa hồng sau điều chỉnh và các khoản còn thiếu cho một lứa; quyết định giữ/dừng có dữ liệu và người duyệt. Chưa có quyền, ngưỡng lỗ hoặc dữ liệu thì tiếp tục chuẩn bị, chưa bật campaign.
 
