@@ -60,9 +60,23 @@ Chi tiết: [handoff P1](../handoffs/2026-12-02-vela-aff-p1.md) ·
 | Creative | 2 RSA offline, 8 headline + 3 description mỗi cái, tất cả ≤30/≤90 ký tự, valid |
 | Test | **305/305 xanh**, 3 lần liên tiếp; **39 test mới** (266 → 305) |
 | Chờ | **P3 test account**: kế hoạch yêu cầu test account trước, nhưng hard stop cấm client account thứ hai; cần owner chọn test account hoặc cho phép validate-only + PAUSED trên production |
-| Tiếp | **P3**: `ads_deploy validate/stage/readback`, intent trước mutate, read-back, binding |
+| Tiếp | P3 đã chọn **production-only**; code xong, chờ live validate-only/stage (mục dưới) |
 
 Chi tiết: [handoff P2](../handoffs/2026-12-02-vela-ads-p2.md).
+
+## Google Ads P3 (đang làm 02/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Quyết định owner | **Production-only**: validate-only trên `2600015713`, rồi stage PAUSED; không mở client account thứ hai |
+| Mã | `src/vela/ads/deploy.py` · `scripts/ads_deploy.py` (validate/stage/readback); 14 test mới |
+| Offline | 75 operation (1 budget, 1 campaign PAUSED, 3 ad group, 2 criterion geo/language, 50 keyword, 12 negative, 6 RSA); intent **pending trước mutate**; một send, timeout đối soát theo tên; read-back mismatch **không tạo binding**; một campaign active mỗi offer_version |
+| Test | **319/319 xanh** (305 + 14) |
+| Chưa làm | **Chưa chạy validate-only/stage/read-back thật**; chưa có campaign, intent hay binding trên production |
+| Gate P3 | **Chưa đạt** — live validate-only và PAUSED read-back còn chờ |
+| Tiếp | `python scripts/ads_deploy.py validate --blueprint bp-offer-10553191-v01 --json`, rồi `stage --commit` khi validate qua |
+
+Chi tiết: [handoff P3](../handoffs/2026-12-02-vela-ads-p3-pipeline.md).
 
 
 ## Kế hoạch triển khai (01/12/2026)
