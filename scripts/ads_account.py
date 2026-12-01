@@ -57,8 +57,8 @@ def inspect_node(client, cid, login):
         exc.customer = cid
         raise
     returned = str(node.get("id", "") or "")
-    if returned and returned != cid:
-        raise api.InvalidResponse("customer query returned id " + returned + " for " + cid)
+    if returned != cid:
+        raise api.InvalidResponse("customer query returned a different id")
     if node.get("manager"):
         raise api.NotAClientAccount("customer " + cid + " is a manager account")
     account_type = "test" if node.get("testAccount") else "production"
@@ -114,6 +114,7 @@ def main():
     parser.add_argument("--env", help="path to .env")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    started = report.timestamp()
 
     handlers = {"list": cmd_list, "inspect": cmd_inspect, "capability": cmd_capability}
     try:
@@ -121,6 +122,7 @@ def main():
     except config.ConfigError as exc:
         payload = report.envelope(TOOL, incident={"reason": "config", "message": str(exc),
                                                   "next_action": "fill the missing .env values"})
+        payload["run"] = report.record_run(TOOL, args.command, 1, {"incident": "config"}, started)
         print(json.dumps(payload, ensure_ascii=False, indent=2) if args.json else str(exc),
               file=sys.stdout if args.json else sys.stderr)
         return 1
@@ -137,11 +139,15 @@ def main():
                       "next_action": next_action(summary["reason"], cid),
                       "evidence_ref": path},
         )
-        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.json else summary["message"],
-              file=sys.stdout if args.json else sys.stderr)
         code = 1 if summary["reason"] in {"invalid_request", "invalid_response",
                                           "partial_result", "ads_error"} else 2
+        payload["run"] = report.record_run(TOOL, args.command, code,
+                                           {"incident": summary["reason"]}, started)
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.json else summary["message"],
+              file=sys.stdout if args.json else sys.stderr)
         return code
+    payload["run"] = report.record_run(TOOL, args.command, code,
+                                       {"ok": payload.get("ok")}, started)
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return code
 

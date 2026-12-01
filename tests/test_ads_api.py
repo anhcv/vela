@@ -61,12 +61,12 @@ class FakeCredentials:
         self.expired = False
 
 
-def build(responses, credentials=None, **kwargs):
+def build(responses, credentials=None, settings_obj=None, **kwargs):
     session = FakeSession(responses)
     credentials = credentials or FakeCredentials()
     sleeps = []
-    client = api.GoogleAdsClient(settings(), session=session, credentials=credentials,
-                                 sleep=sleeps.append, **kwargs)
+    client = api.GoogleAdsClient(settings_obj or settings(), session=session,
+                                 credentials=credentials, sleep=sleeps.append, **kwargs)
     return client, session, credentials, sleeps
 
 
@@ -183,22 +183,23 @@ class ClientTests(unittest.TestCase):
         client, _, _, _ = build([FakeResponse(
             200, {"results": [{"customer": {"id": "4445556666", "currencyCode": "USD",
                                             "timeZone": "America/New_York"}}]},
-            headers={"request-id": "abc123"})])
+            headers={"request-id": "cIGOPcpDcXpSL-jVBlF17g"})])
         node = client.customer("4445556666")
         self.assertEqual(node["currencyCode"], "USD")
-        self.assertEqual(client.last_request_id, "abc123")
+        self.assertEqual(client.last_request_id, "cIGOPcpDcXpSL-jVBlF17g")
 
     def test_request_id_falls_back_to_the_error_body(self):
-        payload = {"error": {"message": "nope", "details": [{"requestId": "body-rid"}]}}
+        payload = {"error": {"message": "nope",
+                             "details": [{"requestId": "0ri31iOOV-_jHKrM9ATz0Q"}]}}
         client, _, _, _ = build([FakeResponse(404, payload)], attempts=1)
         with self.assertRaises(api.CustomerNotFound) as caught:
             client.search("4445556666", "q")
-        self.assertEqual(caught.exception.request_id, "body-rid")
+        self.assertEqual(caught.exception.request_id, "0ri31iOOV-_jHKrM9ATz0Q")
 
     def test_list_accessible_customers_strips_resource_prefix(self):
         client, session, _, _ = build([FakeResponse(
-            200, {"resourceNames": ["customers/111", "customers/222"]})])
-        self.assertEqual(client.list_accessible_customers(), ["111", "222"])
+            200, {"resourceNames": ["customers/1111111111", "customers/2222222222"]})])
+        self.assertEqual(client.list_accessible_customers(), ["1111111111", "2222222222"])
         self.assertIn("customers:listAccessibleCustomers", session.calls[0]["url"])
 
     def test_refresh_error_never_echoes_credentials(self):
@@ -210,6 +211,125 @@ class ClientTests(unittest.TestCase):
         self.assertNotIn("SUPERSECRET", message)
         self.assertNotIn("TOKENVALUE", message)
         self.assertIn("RuntimeError", message)
+
+    def test_committed_mutation_does_not_retry_a_5xx_with_a_quota_code(self):
+        body = {"error": {"code": 503, "message": "quota RESOURCE_EXHAUSTED",
+                          "details": [{"errors": [{"errorCode": {"quotaError": "RESOURCE_EXHAUSTED"}}]}]}}
+        client, session, _, _ = build([FakeResponse(503, body)])
+        with self.assertRaises(api.Transient) as caught:
+            client.mutate("4445556666", [{"campaignOperation": {}}])
+        self.assertTrue(caught.exception.unknown_outcome)
+        self.assertEqual(len(session.calls), 1)
+
+    def test_committed_mutation_with_unreadable_success_is_unknown(self):
+        client, session, _, _ = build([FakeResponse(200, bad_json=True, text="not-json")])
+        with self.assertRaises(api.Transient) as caught:
+            client.mutate("4445556666", [{"campaignOperation": {}}])
+        self.assertTrue(caught.exception.unknown_outcome)
+        self.assertEqual(len(session.calls), 1)
+
+    def test_results_must_be_a_list(self):
+        client, _, _, _ = build([FakeResponse(200, {"results": {}})], attempts=1)
+        with self.assertRaises(api.InvalidResponse):
+            client.search("4445556666", "q")
+
+    def test_a_null_row_is_invalid(self):
+        client, _, _, _ = build([FakeResponse(200, {"results": [None]})], attempts=1)
+        with self.assertRaises(api.InvalidResponse):
+            client.search("4445556666", "q")
+
+    def test_customer_without_an_id_is_invalid(self):
+        client, _, _, _ = build([FakeResponse(200, {"results": [
+            {"customer": {"currencyCode": "USD"}}]})], attempts=1)
+        with self.assertRaises(api.InvalidResponse):
+            client.customer("4445556666")
+
+    def test_provider_text_is_never_published(self):
+        custom = settings(client_secret="SUPERSECRETVALUE", refresh_token="REFRESHTOKENVALUE")
+        body = {"error": {"message": "bad SUPERSECRETVALUE and REFRESHTOKENVALUE"}}
+        client, _, _, _ = build([FakeResponse(403, body)], settings_obj=custom, attempts=1)
+        with self.assertRaises(api.PermissionDenied) as caught:
+            client.search("4445556666", "q")
+        message = str(caught.exception)
+        self.assertEqual(message, "the caller lacks permission for this customer")
+        self.assertNotIn("SUPERSECRETVALUE", message)
+
+    def test_request_id_header_is_validated(self):
+        client, _, _, _ = build([FakeResponse(
+            403, {"error": {"message": "x"}}, headers={"request-id": "SECRET-TOKEN-VALUE"})],
+            attempts=1)
+        with self.assertRaises(api.PermissionDenied) as caught:
+            client.search("4445556666", "q")
+        self.assertEqual(caught.exception.request_id, "")
+
+    def test_error_codes_are_allowlisted(self):
+        body = {"error": {"message": "x", "details": [{"errors": [
+            {"errorCode": {"authorizationError": "USER_PERMISSION_DENIED"}},
+            {"errorCode": {"authorizationError": "SECRET-TOKEN-VALUE"}}]}]}}
+        client, _, _, _ = build([FakeResponse(403, body)], attempts=1)
+        with self.assertRaises(api.PermissionDenied) as caught:
+            client.search("4445556666", "q")
+        self.assertEqual(list(caught.exception.codes),
+                         ["authorizationError.USER_PERMISSION_DENIED"])
+
+    def test_customer_id_from_the_response_is_validated(self):
+        client, _, _, _ = build([FakeResponse(200, {"results": [
+            {"customer": {"id": "REFRESH-TOKEN", "currencyCode": "USD"}}]})], attempts=1)
+        with self.assertRaises(api.InvalidResponse):
+            client.customer("4445556666")
+
+    def test_non_string_next_page_token_is_invalid(self):
+        client, _, _, _ = build([FakeResponse(200, {"results": [], "nextPageToken": False})],
+                                attempts=1)
+        with self.assertRaises(api.InvalidResponse):
+            client.search("4445556666", "q")
+
+    def test_resource_names_must_be_customer_resources(self):
+        client, _, _, _ = build([FakeResponse(
+            200, {"resourceNames": ["customers/1111111111", "not-a-customer"]})], attempts=1)
+        with self.assertRaises(api.InvalidResponse):
+            client.list_accessible_customers()
+
+    def test_committed_mutation_must_acknowledge_each_operation(self):
+        client, session, _, _ = build([FakeResponse(200, {})], attempts=1)
+        with self.assertRaises(api.Transient) as caught:
+            client.mutate("4445556666", [{"campaignOperation": {}}])
+        self.assertTrue(caught.exception.unknown_outcome)
+        self.assertEqual(len(session.calls), 1)
+
+    def test_committed_mutation_accepts_the_google_shaped_response(self):
+        payload = {"mutateOperationResponses": [{"campaignResult": {"resourceName": "x"}}]}
+        client, _, _, _ = build([FakeResponse(200, payload)])
+        data = client.mutate("4445556666", [{"campaignOperation": {}}])
+        self.assertEqual(len(data["mutateOperationResponses"]), 1)
+
+    def test_committed_mutation_with_short_acknowledgement_is_unknown(self):
+        client, _, _, _ = build([FakeResponse(200, {"mutateOperationResponses": []})],
+                                attempts=1)
+        with self.assertRaises(api.Transient) as caught:
+            client.mutate("4445556666", [{"campaignOperation": {}}])
+        self.assertTrue(caught.exception.unknown_outcome)
+
+    def test_committed_mutation_with_partial_failure_error_is_unknown(self):
+        payload = {"mutateOperationResponses": [{"campaignResult": {}}],
+                   "partialFailureError": {"code": 3, "message": "x"}}
+        client, _, _, _ = build([FakeResponse(200, payload)], attempts=1)
+        with self.assertRaises(api.Transient) as caught:
+            client.mutate("4445556666", [{"campaignOperation": {}}])
+        self.assertTrue(caught.exception.unknown_outcome)
+
+    def test_null_next_page_token_is_invalid(self):
+        client, _, _, _ = build([FakeResponse(200, {"results": [], "nextPageToken": None})],
+                                attempts=1)
+        with self.assertRaises(api.InvalidResponse):
+            client.search("4445556666", "q")
+
+    def test_unicode_digits_are_not_a_customer_id(self):
+        client, _, _, _ = build([FakeResponse(200, {"results": [
+            {"customer": {"id": "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u0660"}}]})],
+            attempts=1)
+        with self.assertRaises(api.InvalidResponse):
+            client.customer("4445556666")
 
     def test_settings_repr_hides_secrets(self):
         text = repr(settings())

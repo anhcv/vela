@@ -7,7 +7,8 @@ check   refresh the token and list the Google Ads customers it can reach.
 status  print which environment variables are set and which look like examples.
 
 Under --json every prompt and library message goes to stderr, so stdout carries
-exactly one JSON document.
+exactly one JSON document. Provider text is never copied into output: the
+exception type and an allowlisted reason are all that survive.
 """
 
 import argparse
@@ -21,9 +22,21 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from vela.ads import api, auth, config, report  # noqa: E402
 
+TOOL = "ads_auth"
+HINTS = ("redirect_uri_mismatch", "invalid_grant", "invalid_client", "access_denied",
+         "unauthorized_client", "consent_required")
+
 
 class LoginError(RuntimeError):
     reason = "oauth_flow"
+
+
+def safe_hint(exc: BaseException) -> str:
+    lowered = str(exc).lower()
+    for hint in HINTS:
+        if hint in lowered:
+            return hint
+    return ""
 
 
 def cmd_status(args):
@@ -63,10 +76,17 @@ def cmd_login(args):
                     port=args.port, open_browser=not args.no_browser,
                     timeout_seconds=args.timeout,
                 )
-    except Exception as exc:  # noqa: BLE001 - the flow fails for reasons a person must fix
-        raise LoginError(type(exc).__name__ + ": " + str(exc)[:200]) from None
+    except Exception as exc:  # noqa: BLE001 - only the type and a reason survive
+        hint = safe_hint(exc)
+        message = "oauth flow failed: " + type(exc).__name__
+        if hint:
+            message = message + " (" + hint + ")"
+        raise LoginError(message) from None
     env_path = Path(args.env) if args.env else config.DEFAULT_ENV
-    written = auth.write_env_value(env_path, auth.ENV_KEY, token)
+    try:
+        written = auth.write_env_value(env_path, auth.ENV_KEY, token)
+    except OSError as exc:
+        raise LoginError("credential write failed: " + type(exc).__name__) from None
     return report.envelope(
         "ads_auth", ok=1, total=1,
         scope={"env": str(env_path), "key": auth.ENV_KEY},
@@ -114,6 +134,24 @@ def main():
     parser.add_argument("--redirect-uri", help="redirect URI for --manual (default: OAuth Playground)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    started = report.timestamp()
+
+    def publish(payload, code, error_text=""):
+        if args.command == "status":
+            payload["run"] = None          # status stays read-only
+        else:
+            payload["run"] = report.record_run(
+                TOOL, args.command, code,
+                {"ok": payload.get("ok"),
+                 "incident": (payload.get("incident") or {}).get("reason")},
+                started)
+            if payload["run"] is None:
+                print("warning: run row was not recorded", file=sys.stderr)
+        if args.json or not error_text:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(error_text, file=sys.stderr)
+        return code
 
     handlers = {"status": cmd_status, "login": cmd_login, "check": cmd_check}
     try:
@@ -128,9 +166,7 @@ def main():
         payload = report.envelope("ads_auth", incident={
             "reason": reason, "message": message,
             "next_action": next_action(reason), "evidence_ref": path})
-        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.json else message,
-              file=sys.stdout if args.json else sys.stderr)
-        return 2
+        return publish(payload, 1 if reason == "config" else 2, error_text=message)
     except api.AdsError as exc:
         summary = api.error_summary(exc)
         path = report.write_incident("auth", args.command, summary,
@@ -140,11 +176,8 @@ def main():
             "reason": summary["reason"], "message": summary["message"],
             "request_id": summary["request_id"],
             "next_action": next_action(summary["reason"]), "evidence_ref": path})
-        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.json else summary["message"],
-              file=sys.stdout if args.json else sys.stderr)
-        return 2
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return code
+        return publish(payload, 2, error_text=summary["message"])
+    return publish(payload, code)
 
 
 if __name__ == "__main__":

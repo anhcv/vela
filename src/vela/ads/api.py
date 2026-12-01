@@ -1,14 +1,12 @@
 """Google Ads REST client (API v26) built on google-auth and requests.
 
 The engine talks to the REST interface instead of the gRPC client library, so a
-Windows pilot needs no compiled dependency. Errors carry a stable reason code,
-which the CLIs turn into an exit status and an incident file.
+Windows pilot needs no compiled dependency.
 
-Two hard-won details:
-  * v26 Search rejects the pageSize field with PAGE_SIZE_NOT_SUPPORTED, so
-    paging uses pageToken only.
-  * error text from an OAuth library can contain credentials, so refresh errors
-    are reported by type only and never echo the upstream message.
+Output policy: nothing a provider controls is published verbatim. Errors carry a
+reason code, an allowlisted enum code list and a validated request id; messages
+come from a fixed table. A committed mutation is never retried on a 5xx and must
+acknowledge every operation or it is reported as an unknown outcome.
 """
 
 from __future__ import annotations
@@ -21,6 +19,7 @@ import requests
 from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2.credentials import Credentials
 
+from . import redact
 from .config import AdsSettings, clean_customer_id
 
 API_ROOT = "https://googleads.googleapis.com"
@@ -36,10 +35,10 @@ CUSTOMER_QUERY = (
 class AdsError(RuntimeError):
     reason = "ads_error"
 
-    def __init__(self, message, *, request_id="", codes=()):
-        super().__init__(message)
-        self.request_id = request_id
-        self.codes = tuple(codes)
+    def __init__(self, message=None, *, request_id="", codes=()):
+        super().__init__(message or redact.message(self.reason))
+        self.request_id = redact.safe_request_id(request_id)
+        self.codes = tuple(redact.safe_codes(codes))
 
 
 class AuthExpired(AdsError):
@@ -77,11 +76,15 @@ class InvalidRequest(AdsError):
 class InvalidResponse(AdsError):
     reason = "invalid_response"
 
+    def __init__(self, message=None, *, request_id="", codes=(), unknown_outcome=False):
+        super().__init__(message, request_id=request_id, codes=codes)
+        self.unknown_outcome = unknown_outcome
+
 
 class PartialResult(AdsError):
     reason = "partial_result"
 
-    def __init__(self, message, *, count=0, request_id=""):
+    def __init__(self, message=None, *, count=0, request_id=""):
         super().__init__(message, request_id=request_id)
         self.count = count
 
@@ -89,7 +92,7 @@ class PartialResult(AdsError):
 class Transient(AdsError):
     reason = "transient"
 
-    def __init__(self, message, *, request_id="", codes=(), unknown_outcome=False):
+    def __init__(self, message=None, *, request_id="", codes=(), unknown_outcome=False):
         super().__init__(message, request_id=request_id, codes=codes)
         self.unknown_outcome = unknown_outcome
 
@@ -121,7 +124,10 @@ def error_codes(payload) -> list:
     for detail in details:
         if not isinstance(detail, dict):
             continue
-        for item in detail.get("errors") or []:
+        items = detail.get("errors")
+        if not isinstance(items, list):
+            continue
+        for item in items:
             if not isinstance(item, dict):
                 continue
             code = item.get("errorCode")
@@ -137,9 +143,12 @@ def request_id_from(payload) -> str:
     error = payload.get("error")
     if not isinstance(error, dict):
         return ""
-    for detail in error.get("details") or []:
+    details = error.get("details")
+    if not isinstance(details, list):
+        return ""
+    for detail in details:
         if isinstance(detail, dict) and detail.get("requestId"):
-            return str(detail["requestId"])
+            return redact.safe_request_id(detail["requestId"])
     return ""
 
 
@@ -193,8 +202,13 @@ class GoogleAdsClient:
         if force or not self._credentials.token or self._credentials.expired:
             try:
                 self._credentials.refresh(GoogleAuthRequest())
-            except Exception as exc:  # noqa: BLE001 - message must stay credential-free
-                hint = " (invalid_grant)" if "invalid_grant" in str(exc).lower() else ""
+            except Exception as exc:  # noqa: BLE001 - only the type survives
+                hint = ""
+                lowered = str(exc).lower()
+                for token in ("invalid_grant", "invalid_client", "unauthorized_client"):
+                    if token in lowered:
+                        hint = " (" + token + ")"
+                        break
                 raise AuthExpired("token refresh failed: " + type(exc).__name__ + hint) from None
         return self._credentials.token
 
@@ -225,20 +239,21 @@ class GoogleAdsClient:
                     continue
                 raise Transient("transport error: " + type(exc).__name__,
                                 unknown_outcome=committed) from None
+            status = response.status_code
             request_id = ""
             if response.headers:
-                request_id = str(response.headers.get("request-id", "") or "")
-            if response.status_code == 200:
+                request_id = redact.safe_request_id(response.headers.get("request-id", ""))
+            if status == 200:
                 data = _parse_json(response)
-                if data is None:
-                    raise InvalidResponse("response body was not JSON", request_id=request_id)
                 if not isinstance(data, dict):
-                    raise InvalidResponse("response body was not an object", request_id=request_id)
+                    if committed:
+                        raise Transient(request_id=request_id, unknown_outcome=True)
+                    raise InvalidResponse(request_id=request_id)
                 self.last_request_id = request_id
                 return data
             data = _parse_json(response)
-            codes = error_codes(data)
-            kind = classify(response.status_code, codes)
+            codes = redact.safe_codes(error_codes(data))
+            kind = classify(status, codes)
             request_id = request_id or request_id_from(data)
             self.last_request_id = request_id
             if kind is AuthExpired and not refreshed:
@@ -246,22 +261,34 @@ class GoogleAdsClient:
                 budget += 1
                 self._access_token(force=True)
                 continue
-            retryable = kind is QuotaExceeded or (kind is Transient and not committed)
+            if committed:
+                retryable = status == 429
+            else:
+                retryable = kind in (QuotaExceeded, Transient)
             if retryable and attempt < budget:
                 self._sleep(backoff(attempt))
                 continue
-            message = _message(data, response.status_code)
-            if kind is Transient:
-                raise Transient(message, request_id=request_id, codes=codes,
+            if kind is Transient or (committed and status >= 500):
+                raise Transient(request_id=request_id, codes=codes,
                                 unknown_outcome=committed)
-            raise kind(message, request_id=request_id, codes=codes)
-        raise Transient("retry budget exhausted", request_id=self.last_request_id,
-                        unknown_outcome=committed)
+            raise kind(request_id=request_id, codes=codes)
+        raise Transient(request_id=self.last_request_id, unknown_outcome=committed)
 
     def list_accessible_customers(self) -> list:
         data = self.request("GET", "customers:listAccessibleCustomers")
-        names = data.get("resourceNames") or []
-        return [str(item).split("/")[-1] for item in names]
+        names = data.get("resourceNames")
+        if names is None:
+            return []
+        if not isinstance(names, list):
+            raise InvalidResponse(request_id=self.last_request_id)
+        customers = []
+        for item in names:
+            text = item if isinstance(item, str) else ""
+            prefix, _, tail = text.partition("/")
+            if prefix != "customers" or not redact.safe_customer_id(tail):
+                raise InvalidResponse(request_id=self.last_request_id)
+            customers.append(tail)
+        return customers
 
     def search(self, customer_id: str, query: str, *, login_customer_id=None,
                max_pages: int = 50) -> list:
@@ -279,19 +306,26 @@ class GoogleAdsClient:
                 "POST", "customers/" + customer + "/googleAds:search",
                 body=body, login_customer_id=login,
             )
-            rows = data.get("results") or []
+            rows = data.get("results")
+            if rows is None:
+                rows = []
             if not isinstance(rows, list):
-                raise InvalidResponse("results was not a list", request_id=self.last_request_id)
+                raise InvalidResponse(request_id=self.last_request_id)
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise InvalidResponse(request_id=self.last_request_id)
             results.extend(rows)
-            token = str(data.get("nextPageToken") or "")
+            token = ""
+            if "nextPageToken" in data:
+                token = data["nextPageToken"]
+                if not isinstance(token, str):
+                    raise InvalidResponse(request_id=self.last_request_id)
             if not token:
                 return results
             if token in seen:
-                raise InvalidResponse("search repeated a page token",
-                                      request_id=self.last_request_id)
+                raise InvalidResponse(request_id=self.last_request_id)
             seen.add(token)
-        raise PartialResult("page cap reached before the final page", count=len(results),
-                            request_id=self.last_request_id)
+        raise PartialResult(count=len(results), request_id=self.last_request_id)
 
     def mutate(self, customer_id: str, operations: list, *, login_customer_id=None,
                validate_only: bool = False, partial_failure: bool = False) -> dict:
@@ -302,29 +336,36 @@ class GoogleAdsClient:
             "validateOnly": bool(validate_only),
             "partialFailure": bool(partial_failure),
         }
-        return self.request(
+        data = self.request(
             "POST", "customers/" + customer + "/googleAds:mutate",
             body=body, login_customer_id=login, mutate=True, validate_only=validate_only,
         )
+        if not validate_only and not partial_failure:
+            # googleAds:mutate answers with mutateOperationResponses, one entry
+            # per operation. The service-level move methods use "results"; this
+            # endpoint does not.
+            responses = data.get("mutateOperationResponses")
+            if not isinstance(responses, list) or len(responses) != len(operations):
+                raise Transient(request_id=self.last_request_id, unknown_outcome=True)
+            for item in responses:
+                if not isinstance(item, dict):
+                    raise Transient(request_id=self.last_request_id, unknown_outcome=True)
+            if data.get("partialFailureError"):
+                raise Transient(request_id=self.last_request_id, unknown_outcome=True)
+        return data
 
     def customer(self, customer_id: str, *, login_customer_id=None) -> dict:
         rows = self.search(customer_id, CUSTOMER_QUERY, login_customer_id=login_customer_id)
         for row in rows:
             node = row.get("customer")
-            if node:
-                return node
-        raise CustomerNotFound("customer query returned no rows",
-                               request_id=self.last_request_id)
-
-
-def _message(payload, status: int) -> str:
-    if isinstance(payload, dict):
-        error = payload.get("error")
-        if isinstance(error, dict):
-            text = str(error.get("message") or "").strip()
-            if text:
-                return text[:300] + " (HTTP " + str(status) + ")"
-    return "HTTP " + str(status)
+            if node is None:
+                continue
+            if not isinstance(node, dict):
+                raise InvalidResponse(request_id=self.last_request_id)
+            if not redact.safe_customer_id(node.get("id")):
+                raise InvalidResponse(request_id=self.last_request_id)
+            return node
+        raise CustomerNotFound(request_id=self.last_request_id)
 
 
 def error_summary(exc: AdsError) -> dict:

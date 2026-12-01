@@ -36,6 +36,7 @@ def run(argv, client):
             patch.object(sys, "argv", ["ads_account.py"] + argv), \
             patch.object(ads_account.report, "write_incident",
                          return_value=".local/incidents/ads/x.json"), \
+            patch.object(ads_account.report, "record_run", return_value=None), \
             redirect_stdout(io.StringIO()) as out:
         code = ads_account.main()
     return code, json.loads(out.getvalue())
@@ -106,6 +107,7 @@ class AccountCliTests(unittest.TestCase):
         with patch.object(ads_account, "build_client",
                           side_effect=ads_account.config.ConfigError("missing --customer")), \
                 patch.object(sys, "argv", ["ads_account.py", "inspect", "--json"]), \
+                patch.object(ads_account.report, "record_run", return_value=None), \
                 redirect_stdout(io.StringIO()) as out:
             code = ads_account.main()
         self.assertEqual(code, 1)

@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from scripts import ads_auth as auth_module
 from vela.ads import auth
 
 
@@ -63,11 +65,57 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(auth.mask("short"), "*****")
         self.assertEqual(auth.mask(""), "(empty)")
 
+    def test_failed_replace_removes_the_temporary_file(self):
+        self.path.write_text("A=1\n", encoding="utf-8")
+        with patch.object(auth.os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                auth.write_env_value(self.path, auth.ENV_KEY, "SECRETTOKEN")
+        self.assertFalse((self.path.parent / (self.path.name + ".tmp")).exists())
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "A=1\n")
+
     def test_client_config_targets_installed_app(self):
         payload = auth.client_config("cid", "secret")
         self.assertIn("installed", payload)
         self.assertEqual(payload["installed"]["token_uri"], auth.TOKEN_URI)
         self.assertEqual(auth.SCOPE, "https://www.googleapis.com/auth/adwords")
+
+
+class LoginCliTests(unittest.TestCase):
+    def run_login(self, error_text):
+        import io
+        import json
+        import sys
+        from contextlib import redirect_stdout
+
+        from vela.ads.config import AdsSettings
+
+        captured = {}
+        settings = AdsSettings(api_version="v26", login_customer_id="1112223333",
+                               customer_id="4445556666", client_id="cid",
+                               client_secret="SUPERSECRETVALUE",
+                               refresh_token="REFRESHTOKENVALUE")
+
+        def fake_incident(kind, scope, payload, **kwargs):
+            captured["payload"] = payload
+            return ".local/incidents/ads/x.json"
+
+        with patch.object(auth_module.config, "load", return_value=settings), \
+                patch.object(auth_module.auth, "run_local_flow",
+                             side_effect=RuntimeError(error_text)), \
+                patch.object(auth_module.report, "write_incident", side_effect=fake_incident), \
+                patch.object(auth_module.report, "record_run", return_value=None), \
+                patch.object(sys, "argv", ["ads_auth.py", "login", "--json"]), \
+                redirect_stdout(io.StringIO()) as out:
+            code = auth_module.main()
+        return code, out.getvalue(), captured.get("payload", {})
+
+    def test_login_failure_does_not_copy_exception_text(self):
+        code, text, payload = self.run_login("boom client_secret=SUPERSECRETVALUE refresh_token=REFRESHTOKENVALUE")
+        self.assertEqual(code, 2)
+        self.assertNotIn("SUPERSECRETVALUE", text)
+        self.assertNotIn("REFRESHTOKENVALUE", text)
+        self.assertNotIn("SUPERSECRETVALUE", str(payload))
+        self.assertIn("RuntimeError", text)
 
 
 if __name__ == "__main__":
