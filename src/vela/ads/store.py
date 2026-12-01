@@ -12,6 +12,7 @@ The upgrade path refuses to drop tables that already hold rows.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -370,6 +371,15 @@ def _reset_if_empty(db: sqlite3.Connection) -> None:
 def _now() -> str:
     stamp = datetime.now(timezone.utc)
     return stamp.strftime("%Y-%m-%dT%H:%M:%S") + "." + f"{stamp.microsecond // 1000:03d}Z"
+
+
+def canonical(value) -> str:
+    """Stable JSON for checksums: sorted keys, compact separators."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(str(text).encode("utf-8")).hexdigest()
 
 
 def start_run(db: sqlite3.Connection, tool: str, scope: str = "") -> int:
