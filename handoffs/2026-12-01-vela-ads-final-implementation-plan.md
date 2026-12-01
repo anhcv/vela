@@ -117,8 +117,8 @@ Ba tầng như ba giai đoạn trước: **tool nhỏ → runner theo domain →
 |---|---|---|---|---|
 | `aff_offers.py` | `export`, `list`, `show` | `vela.sqlite3` read-only | `offers`, `offer_versions`, `link_state` | 4 trạng thái link; không suy diễn |
 | `aff_link.py` | `check`, `verify-destination` | URL affiliate | `link_observations` | Mặc định **không GET** URL tracking |
-| `aff_harvest.py` | `run --account`, `--all`, `import --file`, `status` | Cookie hoặc file báo cáo | `aff_snapshots` với `observation_state` | Hai đường vào, một hợp đồng |
-| `aff_reconcile.py` | `run --window` | Snapshots | `offer_periods` | Correction ≠ reset |
+| `aff_harvest.py` | `run --account`, `--all`, `import --file`, `status` | Cookie hoặc file báo cáo | `aff_snapshots` (`capture_id`, `observation_state`, cửa sổ thu thập) | Hai đường vào, một hợp đồng; **paginator riêng, không dùng `ap/api.partnerships`** |
+| `aff_reconcile.py` | `run --window` | Snapshots | `offer_periods` | Correction ≠ reset; **cash chỉ ở mức account** |
 
 **Link không bị làm bẩn.** Mỗi GET vào link affiliate tạo một "link visit" trong Collabs.
 `aff_link check` mặc định chỉ kiểm cú pháp, DNS, TLS và đích khai báo. Một lần mở link
@@ -197,8 +197,8 @@ DB riêng `.local/vela-ads.sqlite3` (WAL, một writer, backup `VACUUM INTO`). �
 | `deployment_intents` | `intent_key` = sha256(customer+env+experiment+checksum), `request_id`, `state`, `created_at`, `resolved_at` | Ghi **trước** mutate; state: pending/committed/unknown/abandoned |
 | `ads_cost_daily` | `customer_id`, `campaign_id`, `date`, `currency`, `impressions`, `clicks`, `cost_micros` | PK 3 cột; upsert |
 | `report_coverage` | `customer_id`, `campaign_id`, `date`, `state` (complete/partial/missing/failed), `query_id` | **Thiếu dòng + coverage complete = 0**; còn lại là unknown |
-| `aff_snapshots` | `account_id`, `partnership_id`, `observed_at`, `source`, `orders`, `link_visits`, `commission_amount`, `currency`, `observation_state`, `raw_json`, `checksum` | `observation_state`: complete/partial/failed |
-| `offer_periods` | `offer_id`, `start`, `end`, `orders_delta`, `commission_delta`, `corrections`, `resets`, `coverage`, `method` | Delta hai snapshot cùng định nghĩa |
+| `aff_snapshots` | `account_id`, `partnership_id`, **`capture_id`**, `observed_at` (giờ client), `source_cutoff` (nguồn cấp, có thể rỗng), `collection_start/end`, `orders`, `link_visits`, `commission_amount`, `currency`, `observation_state`, `raw_json`, `checksum` | Khoá duy nhất theo `capture_id`; replay dùng lại id+timestamp gốc; **cửa sổ ngày không phải khoá** |
+| `offer_periods` | `offer_id`, `start`, `end`, `orders_delta`, `commission_delta`, `corrections`, `resets`, `coverage`, `method` | Delta hai snapshot cùng định nghĩa; **không có cột cash** — payout ở mức account |
 | `payouts` | `payout_id`, `amount`, `currency`, `status`, `paid_at` | Dòng tiền tách khỏi commission |
 | `offer_performance` | `offer_id`, `period`, `spend_vnd`, `clicks`, `orders`, `earned`, `pending`, `settled`, `cash`, `coverage`, `maturity`, `traffic_scope` | Đơn vị báo cáo duy nhất |
 | `keyword_sets` | `offer_id`, `market`, `source`, `metric_type`, `payload_json`, `checksum`, `fetched_at` | Cache theo fingerprint |
@@ -410,7 +410,7 @@ Nếu sau 5 ngày: impressions < 200/ngày **hoặc** clicks < 10/ngày:
 | Phase | Nội dung | Ngày | Nghiệm thu |
 |---|---|---:|---|
 | **P0** | `ads_auth`, `ads_account`, REST client, schema ads DB, fixture, sửa flaky test, chuẩn hoá `--json` keepalive | 1 | Refresh token tự động dưới đúng user Windows của Task Scheduler; query **đúng child customer** qua MCC trả currency/timezone/level; pin `v26` + ngày review; **152 test xanh 5/5 lần chạy** |
-| **P1** | `aff_offers`, `aff_link`, `aff_harvest` (API + `import --file`), `aff_reconcile` | 3 | **Một** nguồn báo cáo có scope/ngày/currency được chứng minh và replay được (fixture ghi lại); cùng báo cáo ingest 2 lần ⇒ đúng 1 observation; correction ≠ reset; 4 trạng thái link; đúng 275 partnership / 3 JOINED / 1 link / 2 chờ link / 19 app thiếu partnership / 4 DRAFT |
+| **P1** | `aff_offers`, `aff_link`, `aff_harvest` (API + `import --file`), `aff_reconcile` | 3 | **Một** nguồn báo cáo có scope/ngày/currency được chứng minh và replay được. Chuỗi nghiệm thu bắt buộc (một account, một partnership, bốn capture trong ngày): 09:00 complete = 100; 12:00 trang 1 = 900, còn trang nhưng **mất cursor** (partial); retry complete = 120; 17:00 complete = 110; replay đúng capture 120 hai lần. Kỳ vọng: partial **không** đẩy watermark; chuỗi complete 100 → 120 → 110; đúng một bản copy của capture replay; delta +20 và −10. Kèm: 4 trạng thái link; 275 partnership / 3 JOINED / 1 link / 2 chờ link / 19 app thiếu partnership / 4 DRAFT |
 | **P2** | `ads_econ`, `ads_keywords`, `ads_blueprint`, `ads_creative` | 2 | Từ chối **bid > 500** và **bid ≥ 1.000** bằng hai test riêng; validator bắt headline > 30 ký tự, trùng, URL thiếu; keyword set ghi nguồn + ngày + metric_type |
 | **P3** | `ads_deploy` trên **test account**, rồi production PAUSED | 2 | Test timeout-sau-commit và crash-trước-khi-lưu; nhiều match ⇒ `unresolved`; PAUSED read-back khớp 100%; một campaign active/link |
 | **P4** | `ads_metrics`, `ads_reconcile`, `vela_pnl`, dashboard | 2 | Thiếu dòng ≠ 0; báo cáo partial có trạng thái riêng; traffic-scope (clicks vs link visits); P&L tách earned/pending/settled/cash |
@@ -418,7 +418,7 @@ Nếu sau 5 ngày: impressions < 200/ngày **hoặc** clicks < 10/ngày:
 | **P6** | `ads_decide`, `ads_actions`, scheduler, alert, backup, `vela_status` | 1,5 | A→B sau B→A không bị chặn; action từ chối bid > 500 và ≥ 1.000; 2 task Scheduler; alert tới Telegram; restore thử trên bản copy |
 | **P7** | Mở rộng: offer 2–3, Basic + Planner API | sau pilot | Định nghĩa "hai kỳ đủ" trước khi dùng để mở rộng |
 
-**Tổng: 13 ngày công (13–14,5 có đệm).** Thời gian chờ bên ngoài (access, review ad,
+**Tổng: 13,5 ngày công (13,5–15 có đệm).** Thời gian chờ bên ngoài (access, review ad,
 30 ngày holding, payout) tính riêng, không cộng vào ngày công:
 
 | Phụ thuộc | Thời gian | Chặn gì |
@@ -477,7 +477,7 @@ không được làm đỏ. Mục tiêu ≥ 185 test trước P5.
 | # | Quyết định | Mặc định đề xuất |
 |---|---|---|
 | 1 | Market + ngôn ngữ cho jeans4you | Mỹ / English |
-| 2 | Client account ID dưới MCC | Account có billing, currency USD |
+| 2 | Client account dưới MCC | **Đã chốt:** `2600015713` · `VELA-US-CLOTHING-01`, **VND**, America/New_York |
 | 3 | Xác nhận trần tổng 20.000.000 VND | Giữ như PLAN.md |
 | 4 | Tạo test account riêng cho P3 | Có (miễn phí, không billing) |
 

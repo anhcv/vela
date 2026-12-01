@@ -19,11 +19,13 @@ Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-opti
 | Hạng mục | Trạng thái |
 |---|---|
 | Mã | `src/vela/ads/` (config, api, auth, store, report) · `scripts/ads_auth.py` · `scripts/ads_account.py` |
-| DB Ads | `.local/vela-ads.sqlite3`, schema **2**, **22 bảng**; catalog vẫn read-only |
-| Test | **205/205 xanh**, 5 lần chạy liên tiếp; flake focus-mutex đã sửa bằng test tất định |
+| DB Ads | `.local/vela-ads.sqlite3`, schema **4**, **22 bảng**; catalog vẫn read-only |
+| Test | **229/229 xanh**; flake focus-mutex đã sửa bằng test tất định |
 | OAuth | Refresh token thật; `ads_auth check` thấy 2 customer: MCC `2666152335` và client `6404777841` |
 | Live | **Đã nối MCC 02/12:** `2600015713` (`VELA-US-CLOTHING-01`) là level 1 dưới `2666152335`, `ENABLED`, **VND / America/New_York**. `inspect` trả `production`, `production_access: proven`, exit 0 |
 | Review P0 | 2 blocker đã sửa: v26 từ chối `pageSize` (`PAGE_SIZE_NOT_SUPPORTED`, tái hiện live) và lộ secret qua exception OAuth. 4 major đã sửa: đọc thiếu trang, transport/401, stdout khi login, ID/manager |
+| Closing review 02/12 | `mutateOperationResponses` thay `results`; `nextPageToken` null bị từ chối; customer ID ASCII; schema **4** dùng `capture_id`; P1 nhận chuỗi 4 capture làm nghiệm thu |
+| Follow-up 02/12 | Sửa 5 phát hiện: redaction mọi message + tắt DEBUG OAuth; mutation 5xx không retry (kể cả khi body có mã quota) và 200 hỏng là `unknown_outcome`; nâng schema **3** rebuild toàn bộ để bản nâng cấp giống bản mới; response sai kiểu là lỗi; ghi `.env` lỗi không để lại `.tmp`; snapshot dedupe theo `source_cutoff` |
 | Chờ | Thêm billing (thẻ VN, VND) trước P5 enable |
 | Tiếp | P0 đã nghiệm thu live. P1: offers, 4 trạng thái link, harvest, reconcile |
 

@@ -145,15 +145,22 @@ Kiểm bằng script P0:
 python scripts/ads_account.py inspect --customer <CLIENT_ID> --json
 ```
 
-Script phải trả về `currency_code`, `time_zone`, `descriptive_name`, `status` và
-`access_level` của **đúng child account**, không chỉ danh sách accessible customers.
+Script phải trả về `currency_code`, `time_zone`, `descriptive_name`, `status`,
+`account_type: production` và `production_access: proven` của **đúng child account**,
+không chỉ danh sách accessible customers. `customer_id` trả về phải trùng ID đã hỏi.
 
 Nếu cần kiểm trước khi có script: dùng Playground (Đường B) → **Step 3** → gọi
 `GET https://googleads.googleapis.com/v26/customers:listAccessibleCustomers`; kết quả phải
 có MCC. Đây chỉ là kiểm token, **không** chứng minh quyền trên child account.
 
-**Kiểm tra tự động không cần người:** chạy `scripts/ads_account.py` trên đúng tài khoản
-Windows mà Task Scheduler dùng. Nếu nó hỏi đăng nhập, token chưa đủ quyền cho chạy nền.
+**Kiểm tra không cần người (đúng tài khoản Windows sẽ chạy Task Scheduler):**
+
+```powershell
+python scripts/ads_auth.py check --json       # exit 0, liệt kê customer
+python scripts/ads_account.py inspect --json  # exit 0, production_access: proven
+```
+
+Nếu lệnh mở browser hoặc trả `auth_expired`, token chưa dùng được cho chạy nền.
 
 ## 3. Lỗi thường gặp
 
@@ -173,6 +180,7 @@ Windows mà Task Scheduler dùng. Nếu nó hỏi đăng nhập, token chưa đ�
   ảnh, commit hay tài liệu. Chỉ nằm trong `.env`.
 - Customer ID, project ID, tên account không phải bí mật.
 - Token lộ ⇒ xoá OAuth client (mọi token chết), tạo mới, làm lại Bước 5–6.
+- **Quyền thư mục quan trọng hơn quyền file.** `ads_auth.py login` ghi `.env` bằng cách thay file nguyên tử; file mới thừa hưởng ACL của **thư mục**, không giữ ACL riêng của file cũ. Trên Windows, kiểm tra bằng `icacls .`: nếu thư mục repo cấp Modify cho nhóm rộng, hãy đặt repo trong thư mục chỉ user hiện tại truy cập, hoặc siết ACL thư mục trước khi đăng nhập. Đây là đánh đổi có chủ ý: ưu tiên chống hỏng file khi mất điện hơn là giữ ACL riêng của `.env`.
 
 ## 5. Cần Anh xác nhận sau khi xong
 
