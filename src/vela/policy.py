@@ -116,6 +116,34 @@ NAME_RULES = (
 
 CLASS_ORDER = {ALLOWED: 0, RESTRICTED: 1, PROHIBITED: 2}
 
+# The brand description is checked after the link form is opened. The workbook
+# category is often wrong (e.g. an adult site listed under BEAUTY), so a clear
+# description hit is a hard stop even when the category is allowed.
+TEXT_RULES = (
+    (PROHIBITED, "adult",
+     r"(?:\badult\b.{0,40}\b(?:content|site|website|online|products?|entertainment|toys?)\b|"
+     r"\b18\+|\bporn\w*|\berotic\b|\bnsfw\b|\bsex\s?toys?\b|\bsexually\s+explicit\b)",
+     "Brand description points to adult content; Google Ads prohibits it."),
+    (PROHIBITED, "tobacco",
+     r"\b(?:vape|vapes|vaping|e-?cig\w*|nicotine|tobacco|cigars?|cigarettes?)\b",
+     "Brand description points to tobacco or vaping products."),
+    (PROHIBITED, "recreational_drugs",
+     r"\b(?:cannabis|marijuana|thc|kratom|psilocybin|magic\s?mushrooms?)\b",
+     "Brand description points to recreational drugs."),
+    (PROHIBITED, "weapons",
+     r"\b(?:ammunition|firearms?|handguns?|rifles?|pistols?|suppressors?)\b",
+     "Brand description points to weapons or ammunition."),
+    (RESTRICTED, "alcohol",
+     r"\b(?:alcohol|wine|beer|liquor|spirits?|whisk(?:e)?y|vodka|tequila|champagne)\b",
+     "Brand description points to alcohol; Google Ads requires eligibility."),
+    (RESTRICTED, "gambling",
+     r"\b(?:casino|sportsbook|betting|poker|lottery)\b",
+     "Brand description points to gambling; Google Ads requires certification."),
+    (RESTRICTED, "healthcare",
+     r"\b(?:prescription|pharmacy|clinic|telehealth|semaglutide|hcg|botox|filler)\b",
+     "Brand description points to healthcare or medical treatment."),
+)
+
 
 def parse_categories(value):
     """Return the (category_filter, product_category) pairs stored on a brand."""
@@ -134,7 +162,7 @@ def parse_categories(value):
     return [pair for pair in pairs if any(pair)]
 
 
-def classify(categories, name=""):
+def classify(categories, name="", description=""):
     """Return (status, reason, matched_rules) for one brand.
 
     ``categories`` accepts the stored JSON array or a list of pairs.
@@ -173,6 +201,17 @@ def classify(categories, name=""):
             if not re.search(pattern, name, re.IGNORECASE):
                 continue
             matched.append(f"name:{code}")
+            if candidate == PROHIBITED:
+                status, reason = PROHIBITED, text
+                break
+            if status == ALLOWED:
+                status, reason = RESTRICTED, text
+
+    if description:
+        for candidate, code, pattern, text in TEXT_RULES:
+            if not re.search(pattern, description, re.IGNORECASE):
+                continue
+            matched.append(f"description:{code}")
             if candidate == PROHIBITED:
                 status, reason = PROHIBITED, text
                 break

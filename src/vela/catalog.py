@@ -158,6 +158,39 @@ def policy_scan(db, apply_changes=True, limit=None, only=None):
             "samples": samples}
 
 
+def policy_description_scan(db, apply_changes=True, limit=None):
+    """Catch adult/tobacco/etc. brands whose workbook category is wrong."""
+    query = "SELECT id, name, categories_all, survey_json, policy_status FROM brands WHERE survey_json<>'' ORDER BY id"
+    if limit:
+        query += " LIMIT ?"
+        params = (int(limit),)
+    else:
+        params = ()
+    changed = 0
+    counts = {}
+    samples = []
+    for row in db.execute(query, params).fetchall():
+        try:
+            payload = json.loads(row["survey_json"])
+        except (TypeError, ValueError):
+            continue
+        description = (payload.get("brand") or {}).get("description") or ""
+        if not description:
+            continue
+        status, reason, matched = policy_module.classify(row["categories_all"], row["name"], description)
+        counts[status] = counts.get(status, 0) + 1
+        if apply_changes and status != row["policy_status"]:
+            db.execute("""UPDATE brands SET policy_status=?, policy_reason=?,
+                          policy_checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?""",
+                       (status, reason, row["id"]))
+            changed += 1
+        if status != policy_module.ALLOWED and len(samples) < 30:
+            samples.append({"brand_id": row["id"], "name": row["name"],
+                            "status": status, "reason": reason, "rules": matched})
+    return {"applied": bool(apply_changes), "scanned": sum(counts.values()),
+            "by_status": counts, "changed": changed, "samples": samples}
+
+
 def audit(db):
     def scalar(sql, *params):
         return db.execute(sql, params).fetchone()[0]

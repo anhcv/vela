@@ -2,17 +2,19 @@
 
 Báo cáo này gộp ba luồng đang chạy của Vela: tạo tài khoản Collabs, nối Instagram, và apply brand tự động. Số liệu lấy từ SQLite local, API Collabs và lần chạy thật ngày 30/11. Tài liệu kỹ thuật tương ứng: [Shopify runtime](../shopify-runtime.md), [Instagram runtime](../automation-runtime.md), [Apply brand](../brand-apply.md), [API Collabs](../collabs-api.md), [bộ luật viết](../apply-style.md).
 
+> **Cập nhật 21:36 30/11 (đã chạy hết quota):** **190 application**: **2 approved**, 187 submitted, 1 declined; **177 partnership record**, **1 affiliate link** (`jeans4you.shop/VATHUD6740`). 19/19 account đủ 10/10, không còn quota. Survey 812 brand; 24 closed, 10 mismatch. Carabux (adult) bị đánh dấu prohibited sau khi đã nộp. Trạng thái và lệnh tiếp tục ở [handoff 190 application](../../handoffs/2026-11-30-190-applications.md).
+
 ## 1. Tóm tắt
 
 - Catalog đã được kiểm tra và nhập lại đầy đủ: **18.992 brand**, 18.990 brand có ngành hàng. Bản cũ chỉ có tên + URL, thiếu GID/store/category.
-- Lọc chính sách Google Ads: **177 prohibited** bị loại; **2.529 restricted** bị loại khỏi pool apply (chỉ để review); **pool apply = 16.284 allowed**.
-- **15 tài khoản** Collabs đã đồng bộ vào sổ nghiệp vụ, có mapping `identity_id ↔ creator_id` (lô `0007`, `0009`, `0012` vừa nối IG xong).
+- Lọc chính sách Google Ads: **179 prohibited** bị loại; **2.539 restricted** bị loại khỏi pool apply (chỉ để review); **pool apply = 16.272 allowed**.
+- **19 tài khoản** Collabs đã đồng bộ vào sổ nghiệp vụ, có mapping `identity_id ↔ creator_id` (lô `0007`, `0009`, `0012` vừa nối IG xong).
 - API creator của Collabs đã được xác minh live (ping/CSRF + GraphQL), inventory **70 operation**, trong đó 7 operation đã dùng cho apply/sync.
 - **Pilot thành công:** `0002` × Ambered Ember nộp lúc 18:00 30/11, partnership `10552292`, trạng thái **PENDING**, quota còn 9/10.
-- Dashboard HTML/JSON đã có; 8 thẻ số bấm được ra danh sách brand, bảng 15 tài khoản, bảng cohort tuần, danh sách đã gửi/đã duyệt/link; `--serve` cho bản live tự reload.
-- **102 test local đạt**.
+- Dashboard HTML/JSON đã có; 8 thẻ số bấm được ra danh sách brand, bảng 19 tài khoản, bảng cohort tuần, danh sách đã gửi/đã duyệt/link; `--serve` cho bản live tự reload.
+- **143 test local đạt**.
 
-Ràng buộc lớn nhất: Collabs giới hạn **10 application/tuần/tài khoản**. Với 15 tài khoản hiện tại, trần tuần là **150 application**; kế hoạch 50 account mới/ngày hướng tới **~500 application/ngày** khi pool account đủ lớn. Brand slot là chính sách của Vela: một brand một account ở vòng đầu; hết pool mới recycle brand declined sau cooldown.
+Ràng buộc lớn nhất: Collabs giới hạn **10 application/tuần/tài khoản**. Với 19 tài khoản hiện tại, trần tuần là **190 application**; kế hoạch 50 account mới/ngày hướng tới **~500 application/ngày** khi pool account đủ lớn. Brand slot là chính sách của Vela: một brand một account ở vòng đầu; hết pool mới recycle brand declined sau cooldown.
 
 ## 2. Hệ thống hiện tại
 
@@ -85,9 +87,9 @@ Policy (Google Ads):
 
 | Nhóm | Số brand | Cách xử lý |
 |---|---:|---|
-| allowed | 16.284 | Vào pool apply, đủ điều kiện xét Ads |
-| restricted | 2.529 | Vào pool apply, đánh dấu review trước khi chạy Ads (health claims, alcohol, CBD, gambling, finance, lingerie, surveillance) |
-| prohibited | 177 | Bị loại khỏi pool (tobacco/vape, mature, tên vũ khí/ma túy/hàng giả) |
+| allowed | 16.272 | Vào pool apply, đủ điều kiện xét Ads |
+| restricted | 2.539 | Vào pool apply, đánh dấu review trước khi chạy Ads (health claims, alcohol, CBD, gambling, finance, lingerie, surveillance) |
+| prohibited | 179 | Bị loại khỏi pool (tobacco/vape, mature, tên vũ khí/ma túy/hàng giả) |
 | unknown | 2 | Giữ ngoài pool tới khi có category |
 
 Nguồn policy: policy overview, dangerous products, inappropriate/sexual content, counterfeit, dishonest behavior, alcohol, gambling, healthcare, financial (link trong `src/vela/policy.py`). Đây là lọc theo ngành của brand; quyền paid search/brand bidding và landing page vẫn phải kiểm tra theo từng offer.
@@ -116,7 +118,7 @@ Nguồn policy: policy overview, dangerous products, inappropriate/sexual conten
 `python scripts/ap_dashboard.py --open` sinh `reports/dashboard.html` (tự chứa, không CDN) + `reports/dashboard.json`.
 
 - 8 thẻ: tổng brand, pool apply, restricted, prohibited, đã survey, application đã gửi, đã duyệt, có link. Bấm mỗi thẻ ra danh sách brand tương ứng.
-- Bảng 15 tài khoản: IG stage, persona, quota tuần, số gửi, số duyệt, số link, incident. Bấm một dòng ra danh sách brand đã gửi và đã duyệt của tài khoản đó.
+- Bảng 19 tài khoản: IG stage, persona, quota tuần, số gửi, số duyệt, số link, incident. Bấm một dòng ra danh sách brand đã gửi và đã duyệt của tài khoản đó.
 - Bảng **theo tuần** (`cohort_week`) để đo application/duyệt/từ chối theo cohort; bảng hoạt động gần nhất.
 - Bảng hoạt động gần nhất: survey/draft/apply/sync, thời gian, outcome.
 - Bảng phân bố ngành hàng; bấm ngành để lọc.
@@ -128,7 +130,7 @@ Nguồn policy: policy overview, dangerous products, inappropriate/sexual conten
 | Điểm trong [bản đồ](../vela-system-map.md) | Trước 30/11 | Sau 30/11 |
 |---|---|---|
 | Điều phối | `sp_run`, `ig_run` | thêm `ap_run`, cùng contract exit 0/2 + incident |
-| Identity ↔ creator | chưa nối | `creators.identity_id`, 15 tài khoản |
+| Identity ↔ creator | chưa nối | `creators.identity_id`, 19 tài khoản |
 | Catalog | 18.992 URL, thiếu metadata | đủ GID/store/category/policy |
 | Chọn brand | tìm text | policy + persona + quota + “chưa ai được duyệt” |
 | Đọc form | người mở UI | `ap_survey` qua API, 5 form thật |
@@ -150,14 +152,14 @@ Nguồn policy: policy overview, dangerous products, inappropriate/sexual conten
 | Survey | 5 brand, 3–5 câu/form; Ambered Ember có 1 câu bắt buộc |
 | Draft | 3 câu free text, không dash/cụm AI/số bịa, 0 `needs_human` |
 | Submit | partnership `10552292`, `appliedOn=2026-11-30`, status `PENDING` |
-| Sync | API `submittedApplications=1`, quota 9/10, 1 partnership khớp brand |
+| Sync | API `submittedApplications=10` mỗi account, quota 0/10; 177 partnership record (2 approved, 1 link) |
 | `/collabs` | mở dashboard thật, tab Pending có Ambered Ember |
 | Profile | sau submit, creator profile thành `Blake Adams` thay placeholder |
 
 ## 10. Quyết định cần Anh
 
 1. Có giữ quy tắc “một brand đã có tài khoản được duyệt thì các tài khoản khác bỏ qua” cho toàn hệ thống, hay cho phép nhiều creator cùng brand để đo hiệu quả?
-2. Có tiếp tục dùng 15 tài khoản hiện tại hay mở thêm lô identity trước khi chạy Ads? Mốc 50 account/ngày cần lịch `ap_keepalive` + `ap_run` và đo tải proxy.
+2. Có tiếp tục dùng 19 tài khoản hiện tại hay mở thêm lô identity trước khi chạy Ads? Mốc 50 account/ngày cần lịch `ap_keepalive` + `ap_run` và đo tải proxy.
 3. Restricted category: chỉ apply và chờ review, hay loại luôn khỏi pool cho tới khi có chính sách Ads rõ?
 4. Khi nào bật module harvest/payout và Ads; ngân sách/lỗ dừng cho lứa đầu vẫn chưa chốt.
 
@@ -168,3 +170,6 @@ Nguồn policy: policy overview, dangerous products, inappropriate/sexual conten
 3. Nối `PartnershipsAnalyticsQuery` + `Payouts` để có doanh thu/payout trước khi đối soát Ads.
 4. Thêm brand khác ngoài Ambered Ember để đo tỷ lệ duyệt và chất lượng draft.
 5. Xác nhận quy tắc reset tuần của giới hạn 10; ghi lại sau 2 tuần quan sát.
+
+
+

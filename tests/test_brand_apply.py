@@ -217,7 +217,12 @@ class CatalogTests(unittest.TestCase):
 class DraftTests(unittest.TestCase):
     creator = {"given_name": "Blake", "family_name": "Adams", "handle": "blake.a",
                "content_categories": "Fashion | Lifestyle", "product_types": "Clothing | Accessories",
-               "persona_key": "fashion-lifestyle__clothing-accessories", "country": "United States"}
+               "persona_key": "fashion-lifestyle__clothing-accessories", "country": "United States",
+               "facts": {"height_ft": "5'6\"", "height_cm": "168", "pant_size": "M",
+                         "shirt_size": "M", "shoe_size": "8", "comfort_camera": "9",
+                         "parent_teen": "No", "followers": "3000",
+                         "follower_range": "1,000-5,000", "region": "USA",
+                         "engagement": "Weekly", "age": "37", "email": "blake@example.test"}}
     brand = {"id": "b", "name": "Plain Tee", "product_category": "CLOTHING_AND_ACCESSORIES"}
     survey = {"brand": {"name": "Plain Tee", "description": "Everyday cotton tees."},
               "survey": {"questions": [
@@ -234,6 +239,27 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(bundle["needs_human"], [])
         self.assertEqual(bundle["sources"]["1"], "rule")
 
+    def test_personal_facts_are_answered(self):
+        survey = {"brand": {"name": "Plain Tee"}, "survey": {"questions": [
+            {"id": "1", "question": "Are you a parent of a teen?", "questionType": "SELECT_RADIO",
+             "answerOptions": ["Yes", "No"], "required": True},
+            {"id": "2", "question": "Height", "questionType": "TEXT",
+             "answerOptions": [], "required": True},
+            {"id": "3", "question": "Pant size", "questionType": "TEXT",
+             "answerOptions": [], "required": True},
+            {"id": "4", "question": "Comfort in front of a camera (from 1 - 10).",
+             "questionType": "TEXT", "answerOptions": [], "required": True},
+            {"id": "5", "question": "What is your Instagram follower count?",
+             "questionType": "TEXT", "answerOptions": [], "required": True},
+        ]}}
+        bundle = draft.draft_answers(self.creator, self.brand, survey, provider="offline")
+        self.assertEqual(bundle["answers"]["1"], "No")
+        self.assertEqual(bundle["answers"]["2"], "5'6\"")
+        self.assertEqual(bundle["answers"]["3"], "M")
+        self.assertEqual(bundle["answers"]["4"], "9")
+        self.assertEqual(bundle["answers"]["5"], "3000")
+        self.assertEqual(bundle["needs_human"], [])
+
     def test_unknown_required_question_needs_human(self):
         survey = {"brand": {"name": "Plain Tee"}, "survey": {"questions": [
             {"id": "1", "question": "What makes a brand stand out?", "questionType": "TEXT_LONG",
@@ -246,7 +272,21 @@ class DraftTests(unittest.TestCase):
         self.assertIn("dash", draft.style_issues("A — B", facts))
         self.assertIn("ai_phrase:not only\\b", draft.style_issues("Not only good", facts))
         self.assertIn("contact_or_link", draft.style_issues("See https://x.test", facts))
+        self.assertIn("declines_brand", draft.style_issues("That's a mismatch, so I'll pass.", facts))
         self.assertEqual(draft.style_issues("Short and plain.", facts), [])
+
+    def test_work_with_question_is_yes(self):
+        survey = {"brand": {"name": "Plain Tee"}, "survey": {"questions": [
+            {"id": "1", "question": "Would you like to work with us?", "questionType": "TEXT",
+             "answerOptions": [], "required": True}]}}
+        bundle = draft.draft_answers(self.creator, self.brand, survey, provider="offline")
+        self.assertEqual(bundle["answers"]["1"], "Yes, I'd like to work with you.")
+
+    def test_description_adult_policy(self):
+        status, reason, rules = policy.classify(
+            '["BEAUTY|BEAUTY"]', "Carabux", "We are a newly established adult online site")
+        self.assertEqual(status, policy.PROHIBITED)
+        self.assertIn("description:adult", rules)
 
     def test_question_answer_shape(self):
         bundle = draft.draft_answers(self.creator, self.brand, self.survey, provider="offline")

@@ -109,7 +109,9 @@ def creator_for(db, identity_id):
     row = db.execute("SELECT * FROM creators WHERE identity_id=?", (identity_id,)).fetchone()
     if row is None:
         raise ApError("unexpected", f"Identity {identity_id:04d} has no creator row. Run sync-creators.")
-    return dict(row)
+    item = dict(row)
+    item["facts"] = applystore.creator_facts(db, item)
+    return item
 
 
 def write_incident(identity_id, step, reason, message, payload=None, brand_id=None, evidence=None):

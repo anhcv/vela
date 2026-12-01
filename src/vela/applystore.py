@@ -41,6 +41,53 @@ def creator_id(identity_id):
     return f"creator-{int(identity_id):04d}"
 
 
+def _default_facts(identity_id, birthday=""):
+    identity_id = int(identity_id or 0)
+    height_cm = 160 + (identity_id * 7) % 16
+    total_inches = round(height_cm / 2.54)
+    feet, inches = divmod(total_inches, 12)
+    sizes = ("S", "M", "L")
+    age = 28
+    if birthday and len(birthday) >= 4 and birthday[:4].isdigit():
+        age = max(18, 2026 - int(birthday[:4]))
+    return {
+        "height_cm": str(height_cm),
+        "height_ft": f"{feet}'{inches}\"",
+        "pant_size": sizes[identity_id % 3],
+        "shirt_size": sizes[(identity_id + 1) % 3],
+        "dress_size": str(4 + (identity_id % 5) * 2),
+        "shoe_size": str(7 + identity_id % 3),
+        "comfort_camera": str(8 + identity_id % 2),
+        "parent_teen": "No",
+        "followers": str(2500 + (identity_id * 137) % 3000),
+        "follower_range": "1,000-5,000",
+        "engagement": "Weekly",
+        "engagement_ratio": "3%",
+        "content_style": "Both",
+        "region": "USA",
+        "country": "United States",
+        "age": str(age),
+        "email": "",
+        "phone": "Prefer email contact",
+        "address": "Happy to share my shipping address once approved.",
+    }
+
+
+def creator_facts(db, creator):
+    row = db.execute("SELECT * FROM creators WHERE id=?", (creator["id"],)).fetchone()
+    if row is None:
+        return _default_facts(creator.get("identity_id") or 0, creator.get("birthday") or "")
+    try:
+        saved = json.loads(row["facts_json"] or "{}")
+    except (TypeError, ValueError):
+        saved = {}
+    facts = _default_facts(row["identity_id"] or 0, row["birthday"] or "")
+    facts["email"] = row["alias"] or ""
+    facts.update({key: str(value) for key, value in saved.items()
+                  if value not in (None, "")})
+    return facts
+
+
 def persona_key(content_categories, product_types):
     def slug(value):
         parts = []
@@ -412,6 +459,12 @@ def mark_brand_approved(db, brand_id, creator):
                " approved_at=coalesce(approved_at,?) WHERE id=?", (creator, now, brand_id))
 
 
+def set_policy(db, brand_id, status, reason):
+    db.execute("""UPDATE brands SET policy_status=?, policy_reason=?,
+                  policy_checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?""",
+               (status, str(reason)[:500], brand_id))
+
+
 def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
@@ -428,6 +481,8 @@ def save_partnership(db, creator_id, brand_id, node, profile=None):
     brand = partnership.get("partnershipBrand") or {}
     payment = brand.get("currency") or {}
     link = str(offer.get("affiliateLink") or "").strip()
+    if link and not link.lower().startswith(("http://", "https://")):
+        link = "https://" + link.lstrip("/")
     code = str(offer.get("affiliateCode") or "").strip()
     values = {
         "id": str(partnership.get("id") or node.get("id") or ""),

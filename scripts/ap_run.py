@@ -70,11 +70,16 @@ def survey_batch(db, client, identity, creator, args, summary, events, quiet, li
 
 
 def apply_batch(db, client, identity, creator, args, summary, events, quiet, budget, limit):
+    # Fetch more candidates than the target: a brand whose answers need a human
+    # (or is closed) must not consume the account's remaining application slot.
     candidates = applystore.candidate_rows(
-        db, creator["id"], purpose="apply", limit=limit,
+        db, creator["id"], purpose="apply", limit=max(limit * 3, limit + 5),
         claim_ttl_minutes=args.claim_ttl_minutes)
+    start_submitted = len(summary["submitted"])
     first = True
     for brand in candidates:
+        if len(summary["submitted"]) - start_submitted >= limit:
+            break
         quota = applystore.quota(db, identity["id"])
         if quota["remaining"] is not None and quota["remaining"] <= 0:
             break

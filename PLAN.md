@@ -15,9 +15,9 @@ Ngày 28/11/2026, đã chọn Shopify Collabs và Google Ads. Anh đã có MCC. 
 | Mốc | Tình trạng và bằng chứng nghiệm thu |
 |---|---|
 | Hiểu hệ thống mentor | Đã có [tài liệu tham chiếu](docs/collabs-agent-reference.md) theo tiến trình, dữ liệu, lỗi và các chi tiết chưa xác minh. |
-| Lõi nghiệp vụ local | Python + SQLite schema 6; nhập catalog thật 18.992 URL duy nhất, bổ sung GID/store/category/policy, nhập lại thêm 0. Có đăng ký creator + mapping identity, brand slot một account, recycle, lịch sử sự kiện, đếm theo lứa, ghi hoa hồng/hoàn/chi phí/payout. |
+| Lõi nghiệp vụ local | Python + SQLite schema 7; nhập catalog thật 18.992 URL duy nhất, bổ sung GID/store/category/policy, nhập lại thêm 0. Có đăng ký creator + mapping identity, brand slot một account, recycle, lịch sử sự kiện, đếm theo lứa, ghi hoa hồng/hoàn/chi phí/payout. |
 | AI theo form | Có bản offline, rule layer và hai adapter API tùy chọn. `ap_draft` đã chạy DeepSeek thật cho pilot, kiểm style/shape trước khi lưu. |
-| Apply brand | Catalog **16.284 brand trong pool allowed**; **15 tài khoản**; API creator xác minh live; survey 5 form thật; dashboard tĩnh + live; keepalive giữ phiên. **Đã nộp 1 application** (`0002` × Ambered Ember, partnership PENDING). Chờ brand duyệt để lấy link. Xem [brand-apply.md](docs/brand-apply.md). |
+| Apply brand | Catalog **16.272 brand trong pool allowed**; **19 tài khoản**; API creator xác minh live; **190 application** (2 approved, 187 submitted, 1 declined), **177 partnership record**, **1 affiliate link**; dashboard tĩnh + live; keepalive giữ phiên. **0 quota còn lại** (chờ 07/12). Xem [brand-apply.md](docs/brand-apply.md). |
 | Ads và bot | Có trình đối soát file chuẩn hóa, Telegram console và tổng hợp ngày tùy chọn. Kiểm thử local. Chưa kết nối MCC, API model hoặc Telegram thật, chưa bật campaign, chưa cài tác vụ thường trú. |
 | Instagram → Collabs | Đã tự động hóa cho `0002`–`0005` và backfill `0001`: mua token, nhập cookie, chuyển Instagram professional, cấp quyền Collabs, dừng ở `waitlist_ineligible`. Xem [handoff](handoffs/2026-11-30-instagram-automation.md). Đã tách thành tool gọi riêng và runner không dùng model: [runtime](docs/automation-runtime.md). |
 | Thử nghiệm kinh doanh | Cần một mẫu hồ sơ thật, offer cho phép kênh dự kiến, bằng chứng quyền dùng hồ sơ và mức lỗ tối đa. Các con số 1.000 tài khoản/ngày và 10.000 hồ sơ/ngày là giả thuyết công suất. |
@@ -34,4 +34,6 @@ Ngày 28/11/2026, đã chọn Shopify Collabs và Google Ads. Anh đã có MCC. 
 2. Kiểm thử DeepSeek và Gemini cùng tập form. Ghi độ đúng, thời gian người sửa, USD/bản đạt. Chọn model sau khi có số đo.
 3. Chọn console cố định hoặc Hermes để nhận lệnh Telegram trên máy luôn bật. Kiểm thử nhận tin từ xa, restart trước khi login, backup/restore và quyền dừng theo [runbook](docs/operations.md).
 4. Thử một lứa Ads trong giới hạn do Anh chọn. Trước hết nhập export hoặc nối MCC chỉ đọc, đối soát cùng kỳ với commission, sau đó mới thiết kế ghi Ads có duyệt, giới hạn ngân sách và đọc lại trạng thái. Chỉ tăng lứa khi lãi sau điều chỉnh, dòng tiền và lượng việc thủ công đạt yêu cầu.
+
+
 

@@ -35,8 +35,8 @@ Với creator mới, lời mời hoặc form của merchant có thể là chính
 | --- | --- |
 | Lứa `0001`–`0005` | Checkpoint cập nhật ở [trạng thái Vela](status.md). |
 | Gmail và Shopify email | Gmail bắt thư thật cho `0001` và cả lô `0006`–`0010`. `0006`–`0010` đã `verified`; `0001`–`0005` vẫn chờ bằng chứng. |
-| Lõi nghiệp vụ | SQLite schema 6, **18.992 brand** (đủ GID, store, category, policy, survey), **16.284 brand trong pool apply**, **15 creator**, **1 application PENDING**, **1 partnership**. Dry run trên workbook cho đúng 18.992 URL duy nhất. |
-| Kiểm thử | **102/102 test local đạt**, gồm test mới cho policy, catalog, draft, quota, brand slot, recycle, partnership, keepalive và API client. |
+| Lõi nghiệp vụ | SQLite schema 7, **18.992 brand** (đủ GID, store, category, policy, survey), **16.272 brand trong pool apply**, **19 creator**, **190 application** (2 approved, 187 submitted, 1 declined), **177 partnership record**, **1 affiliate link**. Dry run trên workbook cho đúng 18.992 URL duy nhất. |
+| Kiểm thử | **143/143 test local đạt**, gồm test mới cho policy, catalog, draft, quota, brand slot, recycle, partnership, keepalive và API client. |
 
 Bằng chứng live là từ lượt đã ghi trong handoff. Phiên này kiểm tra mã, checkpoint, workbook và test local. Hai file SQLite hiện giữ hai nhóm dữ liệu riêng. `vela-identities.sqlite3` giữ identity, GPM và onboarding. `vela.sqlite3` giữ catalog, creator, application, link và sổ cái. Chưa có cầu nối vận hành từ `identity_id` sang `creator_id` trong luồng hiện hành.
 
@@ -200,9 +200,12 @@ Hermes hỗ trợ cấu hình effort theo model. DeepSeek API chấp nhận `non
 
 ## Thứ tự ghép chuỗi
 
-1. **Nối hai nhóm dữ liệu.** Đã thêm `creators.identity_id` và đồng bộ 15 tài khoản; `ap_status`/`dashboard` đọc chung một DB. Nhánh IG đã nghiệm thu cho `0001`–`0005`; email Shopify đã xác thực cho `0006`–`0010`, còn `0001`–`0005` chờ bằng chứng.
+1. **Nối hai nhóm dữ liệu.** Đã thêm `creators.identity_id` và đồng bộ 19 tài khoản; `ap_status`/`dashboard` đọc chung một DB. Nhánh IG đã nghiệm thu cho `0001`–`0005`; email Shopify đã xác thực cho `0006`–`0010`, còn `0001`–`0005` chờ bằng chứng.
 2. **Đi hết một hồ sơ thật.** Catalog, policy, survey và draft đã có; còn một lần `ap_apply --commit` + `ap_sync` để đo thời gian, tỷ lệ lỗi và lấy link. Dùng đúng một cặp creator–brand trước khi mở lứa.
 3. **Nối dữ liệu hiệu quả.** Nhập một export Ads và một bộ commission/hoàn/payout cùng kỳ. Sau khi đối soát đúng bằng file, gắn nguồn Ads chỉ đọc và cân nhắc thao tác ghi campaign với duyệt ngân sách.
 4. **Thử chạy liên tục.** Bật bộ điều phối và lệnh Telegram cố định. Nghiệm thu dừng, khởi động lại, chờ rồi tiếp tục, và gửi cùng sự kiện hai lần. Dùng Hermes cho câu lệnh tự nhiên khi luồng gọi script trực tiếp đã ổn định.
 
 Nguồn trong repo · [AGENTS.md](../AGENTS.md), [runbook](operations.md), [handoff Instagram](../handoffs/2026-11-29-instagram.md), [kế hoạch](../PLAN.md).
+
+
+

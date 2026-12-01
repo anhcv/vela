@@ -418,7 +418,11 @@ def user_error_text(errors):
         if not isinstance(error, dict):
             continue
         field = error.get("field")
+        if isinstance(field, (list, tuple)):
+            field = ".".join(str(item) for item in field)
         code = error.get("code")
+        if isinstance(code, (list, tuple)):
+            code = ".".join(str(item) for item in code)
         message = str(error.get("message") or "")[:160]
-        parts.append(" ".join(part for part in (field, code, message) if part))
+        parts.append(" ".join(str(part) for part in (field, code, message) if part))
     return "; ".join(parts)[:500]

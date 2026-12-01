@@ -23,6 +23,8 @@ Bắt đầu ở [AGENTS.md](../AGENTS.md), xem [trạng thái](status.md), rồ
 | [collabs-api.md](collabs-api.md) | API creator của Collabs: xác thực CSRF, endpoint, 70 operation name, field tối thiểu, giới hạn | Đổi API, thêm operation hoặc cập nhật inventory |
 | [apply-style.md](apply-style.md) | Bộ luật viết câu trả lời application, cấm cụm AI, rule boilerplate, ví dụ | Đổi giọng văn, model hoặc tiêu chí duyệt đáp án |
 | [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md) | Báo cáo tổng hợp ba luồng, số đo, so với bản đồ và việc tiếp theo | Có mốc tổng kết mới |
+| [handoffs/2026-11-30-pause-resume.md](../handoffs/2026-11-30-pause-resume.md) | Trạng thái tạm dừng, lỗi đã gặp, lệnh và checklist khi Anh nói “làm tiếp” | Mỗi lần tạm dừng/bàn giao |
+| [handoffs/2026-11-30-190-applications.md](../handoffs/2026-11-30-190-applications.md) | Kết quả chạy hết quota: 190 application, 2 approved, 1 link, lỗi và việc tiếp theo | Sau lượt chạy 19 account |
 
 Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó ảnh hưởng cách mở phiên thì cập nhật phần chỉ dẫn ngắn trong `AGENTS.md`. Khi chạy ra kết quả, cập nhật `status.md` và tick checklist nếu đã đủ bằng chứng.
 

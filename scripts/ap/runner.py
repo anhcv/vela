@@ -7,12 +7,14 @@ turns into a reconcile, not a duplicate submission.
 
 from __future__ import annotations
 
+import difflib
 import json
 import random
 import re
 import time
+import unicodedata
 
-from vela import applystore, store
+from vela import applystore, policy as policy_module, store
 
 from . import api, config, draft, session
 from .state import ApError, Blocked
@@ -20,6 +22,7 @@ from .state import ApError, Blocked
 STATE_MAP = {
     "PENDING": "submitted",
     "APPROVED": "approved",
+    "JOINED": "approved",
     "REJECTED": "declined",
     "SKIPPED": "declined",
 }
@@ -132,16 +135,31 @@ def sync_account(db, client, identity_row, creator, commit=True, log=None):
     return {"quota": applystore.quota(db, identity_id), "user": user, **counts}
 
 
+def _disabled_application(errors):
+    text = api.user_error_text(errors)
+    if "COMMUNITY_SIGN_UP_DISABLED" in text or "currently disabled" in text.lower():
+        return "community_sign_up_disabled"
+    return ""
+
+
 def _tokens(value):
     return {token for token in re.findall(r"[a-z0-9]+", str(value or "").lower())
             if len(token) > 1}
 
 
+def _compact(value):
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]", "", text.casefold())
+
+
 def _names_related(catalog_name, api_name):
-    first, second = _tokens(catalog_name), _tokens(api_name)
+    first, second = _compact(catalog_name), _compact(api_name)
     if not first or not second:
         return True
-    return bool(first & second)
+    if first in second or second in first:
+        return True
+    return difflib.SequenceMatcher(None, first, second).ratio() >= 0.82
 
 
 def survey_brand(db, client, identity_row, creator, brand, commit=True):
@@ -169,6 +187,19 @@ def survey_brand(db, client, identity_row, creator, brand, commit=True):
         return {"state": "closed", "questions": 0}
     node = app["brand"] or {}
     survey = app["survey"] or {}
+    status, reason, matched = policy_module.classify(
+        brand.get("categories_all") or "", node.get("name") or "", node.get("description") or "")
+    if status == policy_module.PROHIBITED:
+        applystore.set_policy(db, brand["id"], status, reason)
+        payload = {"state": "closed", "reason": "policy_description", "by": creator["id"],
+                   "brand": node, "survey": survey, "policy_rules": matched}
+        if commit:
+            applystore.save_survey(db, brand["id"], payload)
+        applystore.record_attempt(db, identity_id, brand["id"], "survey", "closed",
+                                  "policy_description", reason, elapsed)
+        return {"state": "closed", "questions": 0, "reason": "policy_description"}
+    if status != brand.get("policy_status"):
+        applystore.set_policy(db, brand["id"], status, reason)
     payload = {
         "state": "surveyed",
         "reason": "",
@@ -219,7 +250,10 @@ def ensure_answers(db, client, identity_row, creator, brand, survey, provider="d
                    (survey.get("survey") or {}).get("questions") or []}
     if cached and not force:
         cached_ids = {str(item) for item in (cached.get("answers") or {})}
-        if current_ids <= cached_ids or not current_ids:
+        if cached.get("needs_human"):
+            # A newer rule set or profile facts may now cover these questions.
+            cached = None
+        elif current_ids <= cached_ids or not current_ids:
             return cached
     started = time.monotonic()
     bundle = draft.draft_answers(creator, brand, survey, provider=provider)
@@ -284,6 +318,16 @@ def apply_brand(db, client, identity_row, creator, brand, commit=False,
                                       "unauthorized", "", int((time.monotonic() - started) * 1000))
             return {"state": "closed", "brand": brand["name"]}
         node = app["brand"] or {}
+        desc_status, desc_reason, _ = policy_module.classify(
+            brand.get("categories_all") or "", node.get("name") or "",
+            node.get("description") or "")
+        if desc_status == policy_module.PROHIBITED:
+            applystore.set_policy(db, brand_id, desc_status, desc_reason)
+            return {"state": "skip_policy", "brand": brand["name"], "reason": desc_reason}
+        if desc_status == policy_module.RESTRICTED:
+            applystore.set_policy(db, brand_id, desc_status, desc_reason)
+            if not allow_restricted:
+                return {"state": "skip_policy", "brand": brand["name"], "reason": desc_reason}
         survey = {"brand": node, "survey": app["survey"] or {}, "state": "surveyed",
                   "by": creator["id"]}
         api_store_id = str(((node.get("shopifyStore") or {}).get("shopifyStoreId")) or "")
@@ -341,11 +385,25 @@ def apply_brand(db, client, identity_row, creator, brand, commit=False,
         if question_answers:
             result = client.submit_survey(gid, question_answers, origin=config.COLLABS_ORIGIN)
             if result["user_errors"]:
+                disabled = _disabled_application(result["user_errors"])
+                if disabled:
+                    applystore.save_survey(db, brand_id, {**survey, "state": "closed",
+                                                          "reason": disabled})
+                    applystore.record_attempt(db, identity_id, brand_id, "apply", "closed",
+                                              disabled, "")
+                    return {"state": "closed", "brand": brand["name"], "reason": disabled}
                 raise api.GraphQLFailure(api.user_error_text(result["user_errors"]),
                                          result["user_errors"])
             _pause()
         result = client.submit_application(gid, profile)
         if result["user_errors"]:
+            disabled = _disabled_application(result["user_errors"])
+            if disabled:
+                applystore.save_survey(db, brand_id, {**survey, "state": "closed",
+                                                      "reason": disabled})
+                applystore.record_attempt(db, identity_id, brand_id, "apply", "closed",
+                                          disabled, "")
+                return {"state": "closed", "brand": brand["name"], "reason": disabled}
             raise api.GraphQLFailure(api.user_error_text(result["user_errors"]),
                                      result["user_errors"])
         partnership_id = result.get("partnership_id")

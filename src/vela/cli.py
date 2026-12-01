@@ -22,6 +22,10 @@ def parser():
     screen.add_argument("--dry-run", action="store_true", help="report without writing")
     screen.add_argument("--limit", type=int)
     screen.add_argument("--only", choices=[policy.ALLOWED, policy.RESTRICTED, policy.PROHIBITED, policy.UNKNOWN])
+    desc = sub.add_parser("policy-description-scan",
+                          help="Re-screen brands using the description captured by survey")
+    desc.add_argument("--dry-run", action="store_true")
+    desc.add_argument("--limit", type=int)
     sync = sub.add_parser("sync-creators", help="Mirror eligible identities into creators")
     sync.add_argument("--identity-db", default=".local/vela-identities.sqlite3")
     sync.add_argument("--identity-csv", default="data/final_identity_list.csv")
@@ -177,6 +181,9 @@ def action(db, args):
     if cmd == "policy-scan":
         return catalog.policy_scan(db, apply_changes=not args.dry_run, limit=args.limit,
                                    only=args.only)
+    if cmd == "policy-description-scan":
+        return catalog.policy_description_scan(db, apply_changes=not args.dry_run,
+                                               limit=args.limit)
     if cmd == "sync-creators":
         selected = parse_identities(args.identities) if args.identities else None
         return applystore.sync_creators(db, args.identity_db, args.identity_csv,

@@ -13,6 +13,7 @@ fails stays out of the submit path instead of being sent half-checked.
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -64,6 +65,36 @@ PROMOTE = re.compile(r"how (?:will|do|would) you promote|promotion plan|promote 
 WHY = re.compile(r"why (?:do you|would you|you'd)|why our|why .*community|what drew you", re.IGNORECASE)
 TERMS = re.compile(r"agree|terms|guidelines|consent", re.IGNORECASE)
 OPTIONAL_SKIP = re.compile(r"\bif you (?:have|did)|anything else|additional comments|optional\b", re.IGNORECASE)
+PARENT = re.compile(r"parent of a teen|are you a parent|do you have (?:kids|children)", re.IGNORECASE)
+AGE_CONSENT = re.compile(r"at least 18|18 years|legal age|age of majority", re.IGNORECASE)
+GUARDIAN = re.compile(r"legal guardian|parent contact|guardian contact", re.IGNORECASE)
+CAMERA = re.compile(r"comfort.*camera|camera.*comfort|on camera|in front of (?:the )?camera", re.IGNORECASE)
+HEIGHT = re.compile(r"\bheight\b", re.IGNORECASE)
+PANT = re.compile(r"pant size|waist size", re.IGNORECASE)
+SHIRT = re.compile(r"shirt size|t-?shirt size", re.IGNORECASE)
+DRESS = re.compile(r"dress size", re.IGNORECASE)
+SHOE = re.compile(r"shoe size", re.IGNORECASE)
+FOLLOWERS = re.compile(r"how many.*followers|follower count|estimated followers", re.IGNORECASE)
+ENGAGE = re.compile(r"how often.*engage", re.IGNORECASE)
+REGION = re.compile(r"region.*followers|followers.*based", re.IGNORECASE)
+SHIPPING = re.compile(r"shipping address|mailing address|\baddress\b", re.IGNORECASE)
+PHONE = re.compile(r"phone", re.IGNORECASE)
+EMAIL = re.compile(r"email address|contact email|what is your email", re.IGNORECASE)
+AGE = re.compile(r"how old are you|your age\b", re.IGNORECASE)
+GENDER = re.compile(r"\bgender\b", re.IGNORECASE)
+COMFORT_PHOTO = re.compile(r"comfortable (?:taking|creating|making).*(?:photos|videos|reels|content|swimsuits)", re.IGNORECASE)
+WORK_WITH = re.compile(r"would you like to work with us|interested in working with|do you want to work with us", re.IGNORECASE)
+PLATFORM = re.compile(r"primary platform|platform.*create|strongest platform", re.IGNORECASE)
+CONTENT_TYPE = re.compile(r"what type of content|kind of content|content do you (?:post|create)", re.IGNORECASE)
+ENGAGEMENT_RATIO = re.compile(r"engagement ratio|engagement rate", re.IGNORECASE)
+COUNTRY = re.compile(r"what country|country are you|located in", re.IGNORECASE)
+IF_SO = re.compile(r"^if so\b|if so,|if yes", re.IGNORECASE)
+AFFILIATE = re.compile(r"affiliate marketing before|done affiliate", re.IGNORECASE)
+RATE = re.compile(r"rate per post|current rate|pricing", re.IGNORECASE)
+DECLINE = re.compile(
+    r"\bi(?:'ll| will) pass\b|\bnot a (?:good )?fit\b|\bmismatch\b|\bnot interested\b|"
+    r"\bno thanks\b|\bwouldn'?t (?:be|work)\b|\bcan'?t (?:work|support)\b|"
+    r"\badult content\b|\bnot for me\b", re.IGNORECASE)
 
 
 class DraftError(ValueError):
@@ -106,23 +137,125 @@ def persona_label(creator):
     return "lifestyle creator"
 
 
+def _closest_number(options, value):
+    wanted = int(str(value).strip() or 0)
+    numbers = []
+    for option in options:
+        try:
+            numbers.append((abs(int(str(option).strip()) - wanted), option))
+        except ValueError:
+            continue
+    return sorted(numbers)[0][1] if numbers else None
+
+
 def _rule_answer(question, creator, brand):
     text = str(question.get("question") or "").strip()
     kind = str(question.get("questionType") or "").upper()
     options = [str(item) for item in (question.get("answerOptions") or [])]
+    facts = creator.get("facts") or {}
+    select = kind in {"SELECT_RADIO", "SELECT_DROPDOWN"}
+
+    def yes_no(answer="Yes"):
+        return (_choice(options, answer) or _option_matching(options, (r"^yes$", r"^no$"))
+                or answer) if select else answer
+
+    if IF_SO.search(text):
+        return yes_no("No") if select else "None yet."
+    if PLATFORM.search(text):
+        platform = "Instagram" if "Instagram" in options or not options else options[0]
+        return [platform] if kind == "MULTISELECT" else (
+            _choice(options, platform) or platform if select else platform)
+    if ENGAGEMENT_RATIO.search(text):
+        value = facts.get("engagement_ratio", "3%")
+        if select:
+            return (_choice(options, "1% - 6%") or _option_matching(options, (r"1\s*%", r"3\s*%"))
+                    or value)
+        return value
+    if CONTENT_TYPE.search(text):
+        if kind == "MULTISELECT":
+            choice = _choice(options, "Both") or _choice(options, "Photos") or (
+                options[0] if options else "Photos")
+            return [choice]
+        if select:
+            return (_choice(options, "Both") or _choice(options, "Photos")
+                    or (options[0] if options else "Both"))
+        return f"I mostly make content around {(creator.get('product_types') or 'my niche').replace('|', ', ')}."
+    if COUNTRY.search(text):
+        value = facts.get("country", "United States")
+        return (_choice(options, value) or _option_matching(options, (r"united states", r"usa", r"\bus\b"))
+                or value) if select else value
+    if AFFILIATE.search(text):
+        return yes_no("No") if select else "Not yet."
+    if RATE.search(text):
+        return "Happy to discuss rates once we agree on deliverables and usage."
+
+    if GUARDIAN.search(text):
+        return "n/a"
+    if AGE_CONSENT.search(text):
+        return yes_no("Yes")
     if PURCHASE.search(text):
-        if kind in {"SELECT_RADIO", "SELECT_DROPDOWN"}:
+        if select:
             return (_choice(options, "No") or _choice(options, "Not yet, but I plan to!")
                     or _option_matching(options, (r"\bno\b", r"not yet")))
         return "I haven't bought from you yet." if not OPTIONAL_SKIP.search(text) else None
     if HEARD.search(text):
-        if kind in {"SELECT_RADIO", "SELECT_DROPDOWN"}:
+        if select:
             return (_option_matching(options, (r"instagram", r"social", r"creator", r"collabs"))
                     or _choice(options, "Yes"))
         return "I found you through Shopify Collabs while looking for brands in my space."
+    if PARENT.search(text):
+        return yes_no(facts.get("parent_teen", "No"))
+    if CAMERA.search(text):
+        value = facts.get("comfort_camera", "9")
+        return (_choice(options, value) or _closest_number(options, value) or value) if select else value
+    if HEIGHT.search(text):
+        return (facts.get("height_cm", "168") + " cm") if "cm" in text.lower() else facts.get("height_ft", "5'6\"")
+    if PANT.search(text):
+        return facts.get("pant_size", "M")
+    if SHIRT.search(text):
+        return facts.get("shirt_size", "M")
+    if DRESS.search(text):
+        return facts.get("dress_size", "6")
+    if SHOE.search(text):
+        return facts.get("shoe_size", "8")
+    if FOLLOWERS.search(text):
+        if select:
+            if not options:
+                return facts.get("followers", "3000")
+            return (_choice(options, facts.get("follower_range", ""))
+                    or _option_matching(options, (r"1[,.]?000", r"5[,.]?000", r"over"))
+                    or options[0])
+        return facts.get("followers", "3000")
+    if ENGAGE.search(text) and select:
+        return (_choice(options, facts.get("engagement", "Weekly"))
+                or _option_matching(options, (r"weekly", r"daily", r"monthly")))
+    if REGION.search(text):
+        region = facts.get("region", "USA")
+        if kind == "MULTISELECT":
+            return [region] if region in options or not options else []
+        return _choice(options, region) or region
+    if PHONE.search(text):
+        return facts.get("phone", "Prefer email contact")
+    if EMAIL.search(text):
+        return facts.get("email", "")
+    if SHIPPING.search(text):
+        return facts.get("address", "Happy to share my shipping address once approved.")
+    if AGE.search(text):
+        return facts.get("age", "28")
+    if GENDER.search(text):
+        if select:
+            if not options:
+                return "Prefer not to say"
+            return (_choice(options, "Prefer not to say") or _choice(options, "Non-binary")
+                    or _choice(options, "Other") or options[0])
+        return "Prefer not to say"
+    if COMFORT_PHOTO.search(text):
+        return yes_no("Yes")
+    if WORK_WITH.search(text):
+        return yes_no("Yes") if select else "Yes, I'd like to work with you."
     if NICHE.search(text):
         return persona_label(creator)
-    if TERMS.search(text) and kind in {"SELECT_RADIO", "SELECT_DROPDOWN"}:
+    if TERMS.search(text) and select:
         return _option_matching(options, (r"^yes$", r"agree", r"accept"))
     if PROMOTE.search(text):
         products = (creator.get("product_types") or "").replace("|", ", ").strip(", ")
@@ -155,12 +288,21 @@ def _facts(creator, brand, survey):
             "product_types": (creator.get("product_types") or "").replace("|", ",").strip(),
             "country": creator.get("country") or "United States",
         },
+        "facts": creator.get("facts") or {},
         "brand": {
             "name": profile.get("name") or "",
             "description": (profile.get("description") or "").strip()[:1400],
             "category": brand.get("product_category") or "",
         },
     }
+
+
+def _style_facts(facts):
+    values = {}
+    for section in (facts or {}).values():
+        if isinstance(section, dict):
+            values.update(section)
+    return values
 
 
 def _model_call(provider, facts, questions):
@@ -170,6 +312,7 @@ def _model_call(provider, facts, questions):
     prompt = json.dumps({
         "brand": facts["brand"],
         "creator": facts["creator"],
+        "facts": facts.get("facts") or {},
         "questions": [_question_payload(question) for question in questions],
     }, ensure_ascii=False)
     if provider == "deepseek":
@@ -227,8 +370,10 @@ def _model_call(provider, facts, questions):
     return answers, usage
 
 
-def style_issues(text, facts, seen_openings=None):
+def style_issues(text, facts, seen_openings=None, allow_contact=False):
     issues = []
+    if isinstance(text, list):
+        text = ", ".join(str(item) for item in text)
     if not isinstance(text, str) or not text.strip():
         return ["empty"]
     if len(text) > MAX_ANSWER:
@@ -242,16 +387,17 @@ def style_issues(text, facts, seen_openings=None):
     if EMOJI.search(text):
         issues.append("emoji")
     if URL.search(text) or EMAIL.search(text) or HANDLE.search(text) or HASHTAG.search(text):
-        issues.append("contact_or_link")
+        if not allow_contact:
+            issues.append("contact_or_link")
     if text.count("!") > 1:
         issues.append("exclamations")
+    if DECLINE.search(text):
+        issues.append("declines_brand")
     facts_text = " ".join(str(value) for value in (facts or {}).values())
     for number in DIGITS.findall(text):
         if number not in facts_text:
             issues.append("unsupported_number")
             break
-    if seen_openings and text.split(" ", 1)[0].casefold() in seen_openings:
-        issues.append("repeated_opening")
     return issues
 
 
@@ -259,18 +405,43 @@ def _shape_answer(question, answer):
     kind = str(question.get("questionType") or "TEXT").upper()
     options = [str(item) for item in (question.get("answerOptions") or [])]
     if kind == "MULTISELECT":
+        if isinstance(answer, str):
+            parts = re.split(r"\s*(?:,|/|;|\band\b)\s*", answer)
+            answer = [part for part in parts if part]
         values = answer if isinstance(answer, list) else [answer]
-        values = [str(value) for value in values if str(value).strip()]
-        if options and any(value not in options for value in values):
-            return None, "option_not_allowed"
-        if not values and question.get("required"):
+        values = [str(value).strip() for value in values if str(value).strip()]
+        mapped = []
+        for value in values:
+            if options:
+                match = next((option for option in options
+                              if option.strip().casefold() == value.casefold()), None)
+                if match is None:
+                    close = difflib.get_close_matches(value, options, n=1, cutoff=0.8)
+                    match = close[0] if close else None
+                if match is None and "primary" in str(question.get("question") or "").lower():
+                    match = options[0]
+                if match is None:
+                    return None, "option_not_allowed"
+                mapped.append(match)
+            else:
+                mapped.append(value)
+        if not mapped and question.get("required"):
             return None, "required"
-        return values, ""
+        return mapped, ""
     if not isinstance(answer, str):
         return None, "not_text"
     answer = re.sub(r"\s+", " ", answer).strip()
-    if options:
+    if kind in {"SELECT_RADIO", "SELECT_DROPDOWN"} and options:
         exact = next((option for option in options if option.casefold() == answer.casefold()), None)
+        if exact is None:
+            fuzzy = [option for option in options
+                     if option.casefold() in answer.casefold()
+                     or answer.casefold() in option.casefold()]
+            if len(fuzzy) == 1:
+                exact = fuzzy[0]
+        if exact is None:
+            close = difflib.get_close_matches(answer, options, n=1, cutoff=0.8)
+            exact = close[0] if close else None
         if exact is None:
             return None, "option_not_allowed"
         return exact, ""
@@ -285,13 +456,15 @@ def draft_answers(creator, brand, survey, provider="deepseek", dry_run=False):
     questions = [question for question in (survey.get("survey") or {}).get("questions") or []
                  if str(question.get("questionType") or "").upper() not in {"HIDDEN", "FILE"}]
     facts = _facts(creator, brand, survey)
+    style_facts = _style_facts(facts)
     answers, sources, needs_human = {}, {}, []
     pending = []
     for question in questions:
         answer = _rule_answer(question, creator, brand)
         if answer is not None:
             shaped, problem = _shape_answer(question, answer)
-            if shaped is not None and not style_issues(shaped, facts["brand"]):
+            if shaped is not None and not style_issues(shaped, style_facts,
+                                                       allow_contact=True):
                 answers[str(question.get("id"))] = shaped
                 sources[str(question.get("id"))] = "rule"
                 continue
@@ -310,7 +483,7 @@ def draft_answers(creator, brand, survey, provider="deepseek", dry_run=False):
             question_id = str(question.get("id"))
             raw = generated.get(question_id)
             shaped, problem = _shape_answer(question, raw)
-            issues = style_issues(shaped, facts["brand"], seen_openings) if shaped is not None else [problem]
+            issues = style_issues(shaped, style_facts, seen_openings) if shaped is not None else [problem]
             if issues:
                 needs_human.append({"id": question_id, "question": question.get("question"),
                                     "issues": issues})

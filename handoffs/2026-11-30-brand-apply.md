@@ -18,7 +18,7 @@ Bàn giao phiên xây luồng tự động gửi application tới brand, từ t
 | Recycle | `ap_recycle.py` mở brand declined sau cooldown, xóa answer cache; `brand_recycles` lưu dấu vết |
 | Runner | `ap_run.py` chạy dải identity song song (`--workers`), lấp quota, gap ngẫu nhiên, log JSONL, incident, `--recycle` |
 | Dashboard | `ap_dashboard.py` sinh HTML tự chứa + JSON; 8 thẻ, bảng 15 tài khoản, cohort tuần; `--serve` live 45s |
-| Test | 102 test đạt, gồm policy, catalog, draft, quota, brand slot, recycle, partnership, keepalive, API mock |
+| Test | 143 test đạt, gồm policy, catalog, draft, quota, brand slot, recycle, partnership, keepalive, API mock |
 
 ## 2. Bằng chứng live
 
@@ -78,3 +78,4 @@ Nộp thật chỉ khi có `--commit`. Dừng/khôi phục: đọc `.local/incid
 - Giới hạn 10/tuần biến bài toán từ “quét hết” thành “xếp hạng + chạy cuốn chiếu”; dashboard phải hiển thị quota, nếu không sẽ hiểu sai tiến độ.
 - Rule layer xử lý phần lớn câu hỏi; chi phí AI chỉ còn ở câu free text. Đây là điểm tiết kiệm chính, không phải chọn model rẻ hơn.
 - `ApplicationMutation.creatorProfile` cập nhật luôn hồ sơ creator: sau pilot, profile `Blake Adams` thay cho placeholder. Có thể dùng chính đường này để chuẩn hoá tên cho các account còn lại khi apply.
+

@@ -15,7 +15,7 @@ Bốn ràng buộc định hình thiết kế:
 | **Creator signup đóng; tài khoản hiện tại vẫn apply được** | `/collabs` báo “Nothing to see here” trước khi apply; `discoveryWaitlistStatus: REJECTED`; 5/5 brand survey trả form thật | Apply đi qua link application của brand, không qua Discover. Chỉ cần Collabs account + IG đã nối |
 | **Không có API công khai; điều khoản cấm robot/vượt giới hạn** | [Collabs Terms](https://collabs.shopify.com/terms), [vela-design.md](vela-design.md) | Chạy tuần tự trong mỗi account, có gap ngẫu nhiên, tôn trọng quota; không dùng để vượt waitlist. Đây là ranh giới vận hành, không phải tư vấn pháp lý |
 
-Với 15 account đang sẵn sàng, trần hiện tại là **150 application/tuần**. Khi lô account tăng lên 50/ngày, runner chạy song song theo account (mặc định 3 worker, tối đa 6) và mỗi account tự lấp đầy 10 lượt của tuần.
+Với 19 account đang sẵn sàng, trần hiện tại là **190 application/tuần**. Khi lô account tăng lên 50/ngày, runner chạy song song theo account (mặc định 3 worker, tối đa 6) và mỗi account tự lấp đầy 10 lượt của tuần.
 
 ## 2. Bảng bước
 
@@ -35,7 +35,7 @@ Với 15 account đang sẵn sàng, trần hiện tại là **150 application/tu
 
 Mỗi tool có CLI riêng, exit code riêng, chạy lại chỉ tiếp tục từ checkpoint. Không có bước nào phụ thuộc agent còn nhớ ngữ cảnh.
 
-## 3. Dữ liệu (schema 6)
+## 3. Dữ liệu (schema 7)
 
 `vela.sqlite3` giữ toàn bộ nhánh apply để dashboard join một chỗ. `vela-identities.sqlite3` vẫn giữ identity, GPM profile và checkpoint IG/onboarding.
 
@@ -55,6 +55,8 @@ Mỗi tool có CLI riêng, exit code riêng, chạy lại chỉ tiếp tục t�
 | `apply_attempts` | log từng hành động survey/draft/apply/sync với outcome, reason, ms |
 
 Quan hệ: `identity_id ↔ creator_id` nằm ở `creators.identity_id`; `applications` khóa theo `(creator_id, brand_id)`; brand-level slot nằm ở `brands.applied_creator` / `approved_creator`; link dùng cho Ads nằm ở `partnerships.affiliate_link` và được xuất bằng `vela links`.
+
+`ap_sync` coi `JOINED` + `partnershipState=ACTIVE` là **approved** (không chỉ `APPROVED`), gọi thêm `PartnershipProfile` để lấy `affiliateCode`/`affiliateLink`. Có brand approved nhưng chưa cấp link (ví dụ Zero Waste MVMT); link thiếu scheme được chuẩn hóa thành `https://...` trước khi lưu.
 
 ## 4. Catalog: kiểm tra file gốc và bản nhập
 
@@ -92,7 +94,7 @@ Nguồn: policy overview, dangerous products, inappropriate/sexual content, coun
 | Các ngành còn lại | **allowed** | Clothing, home, food, sports, beauty, electronics, baby, pet, auto, DIY, garden, photo, music |
 | Không có category | **unknown** | Giữ ngoài pool apply |
 
-Kết quả trên 18.992 brand: **16.284 allowed, 2.529 restricted, 177 prohibited, 2 unknown**. **Pool apply = allowed = 16.284**; restricted chỉ hiện trong dashboard để review, không được chọn tự động. Khi cần thử một brand restricted, dùng `ap_apply --allow-restricted` hoặc `ap_survey --include-restricted` một cách có chủ đích.
+Kết quả trên 18.992 brand: **16.272 allowed, 2.539 restricted, 179 prohibited, 2 unknown**. **Pool apply = allowed = 16.272**; restricted chỉ hiện trong dashboard để review, không được chọn tự động. Khi cần thử một brand restricted, dùng `ap_apply --allow-restricted` hoặc `ap_survey --include-restricted` một cách có chủ đích.
 
 Lưu ý: đây là bộ lọc theo **ngành sản phẩm của brand**. Nó không thay cho kiểm tra offer (quyền paid search/brand bidding/direct link) và không thay cho việc Google đánh giá landing page/domain. Khi làm module Ads, mỗi offer vẫn phải qua `brands.paid_media` + kiểm tra destination.
 
@@ -133,13 +135,14 @@ python scripts/ap_survey.py --identity 2 --brand "Tên brand" --reset
 - `applications.cohort_week` ghi tuần gửi (`YYYY-Www`, `%W` UTC) để đo hiệu quả theo tuần và làm mốc recycle. Dashboard có bảng “Theo tuần”.
 - Khi pool cạn hoặc đến lịch, chạy `ap_recycle.py`: brand `declined` quá `--declined-after-days` (mặc định 7) được mở slot; brand còn `submitted` mở khi quá `--pending-after-days` (mặc định 14; đặt 0 để không đụng). Brand `approved` **không bao giờ** recycle.
 - Recycle xóa `applied_creator/claim`, tăng `recycle_count`, ghi `brand_recycles`, xóa `apply_answers` và đưa survey về `none` để lần sau đọc form mới. Account khác có thể nộp lại; application cũ vẫn nằm trong lịch sử.
-- `ap_run --recycle` gọi recycle trước khi chọn brand. Với lịch chạy 500 application/ngày, pool 16.284 brand cạn sau khoảng 33 ngày nếu không recycle; recycle declined giữ dòng brand quay vòng mà không đụng brand đã duyệt.
+- `ap_run --recycle` gọi recycle trước khi chọn brand. Với nhịp 50 account mới/ngày, tuần 1 khoảng 500 application/ngày, tuần 2 1.000/ngày, tuần 3 1.500/ngày; 16.272 brand cạn trong khoảng **18 ngày** lý thuyết. Recycle 7/14 ngày giữ dòng brand quay vòng mà không đụng brand đã duyệt.
 
 ## 7. AI, cache và chi phí
 
 - Rule layer xử lý câu hỏi boilerplate (mua trước chưa, niche, nghe từ đâu, cách promote, đồng ý điều khoản) — xem [apply-style.md](apply-style.md).
 - Model chỉ nhận câu hỏi free text còn lại + mô tả brand + persona. `deepseek-chat`, thinking tắt, JSON mode.
 - Cache theo `(brand_id, persona_key)`. Vì một brand chỉ được một account nộp, cache không tạo ra việc nhiều account gửi cùng một đoạn văn cho cùng brand. Nếu sau này recycle một brand, xóa cache của brand đó để lần nộp sau được soạn mới.
+- **Facts cá nhân**: các câu hỏi lặp lại (height, pant/shirt/dress/shoe size, comfort camera, parent of teen, follower range, engagement ratio, country, email/phone/address) được trả lời từ `creators.facts_json` với mặc định deterministic theo identity. Có thể override bằng JSON khi cần; không dùng số liệu audience bịa ngoài range mặc định.
 - Mỗi application thường 0–1 lần gọi model, đầu ra dưới 1.000 token. Ở mức 500 application/ngày, chi phí model vẫn rất nhỏ so với proxy; nút thắt là số account, phiên và quota.
 - Khi không có key, `--provider offline` chỉ trả lời bằng rule; câu bắt buộc cần AI sẽ dừng ở `needs_human` và không submit.
 
@@ -225,7 +228,7 @@ Tham số an toàn của `ap_run`: `--workers` (mặc định 3, tối đa 6), `
 
 | Điểm trong [bản đồ](vela-system-map.md) | Trước phiên này | Sau phiên này |
 |---|---|---|
-| Catalog | 18.992 URL, thiếu category/GID | Đủ metadata + policy; pool allowed 16.284 |
+| Catalog | 18.992 URL, thiếu category/GID | Đủ metadata + policy; pool allowed 16.272 |
 | Chọn brand | `vela brands` tìm text | Lọc policy + persona + quota + brand slot + claim |
 | Xem form | Người vận hành mở UI | `ap_survey.py` đọc câu hỏi thật qua API |
 | Soạn nháp | `draft_application.py` thủ công | `ap_draft.py` rule + model, cache theo brand/persona |
@@ -243,3 +246,5 @@ Tham số an toàn của `ap_run`: `--workers` (mặc định 3, tối đa 6), `
 4. **Gender enum**: chỉ gửi khi brand yêu cầu; nếu API trả `userErrors`, sửa một lần trong `draft.creator_profile_payload`.
 5. **Harvest/payout + Ads** ở phiên sau; `PartnershipsAnalyticsQuery`, `Payouts` đã có trong inventory.
 6. **Điều khoản**: pipeline dùng API nội bộ của app. Trước khi tăng quy mô, cần xác nhận lại với Shopify/hỗ trợ và giữ tải trọng như người dùng thật.
+
+

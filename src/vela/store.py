@@ -35,7 +35,7 @@ TRANSITIONS = {
 }
 MEDIA = ("unknown", "allowed", "forbidden")
 KINDS = ("commission", "refund", "ad_cost", "payout")
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # v3 keeps the operational apply pipeline in the same business database so the
 # dashboard can join catalog, creator, application and link without a bridge.
@@ -164,6 +164,12 @@ MIGRATION_V6 = (
     "CREATE INDEX brands_survey_state ON brands(survey_state)",
 )
 
+# v7 stores the small set of personal facts that brand forms ask repeatedly
+# (height, sizes, camera comfort, follower range). A person can override them.
+MIGRATION_V7 = (
+    "ALTER TABLE creators ADD COLUMN facts_json TEXT NOT NULL DEFAULT '{}'",
+)
+
 
 def connect(path, init=False):
     path = Path(path)
@@ -207,6 +213,10 @@ def connect(path, init=False):
                     for statement in MIGRATION_V6:
                         db.execute(statement)
                     db.execute("PRAGMA user_version=6")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 6:
+                    for statement in MIGRATION_V7:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version=7")
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Run init to upgrade a Vela database, or check for a newer client.")
     except Exception:
@@ -290,6 +300,8 @@ def application(db, creator, brand, state, link, *, origin="", partnership_id=No
         raise ValueError(f"Unsupported application transition {previous} -> {state}.")
     if link and state != "approved":
         raise ValueError("Only approved applications accept an affiliate link.")
+    if link and not link.lower().startswith(("http://", "https://")):
+        link = "https://" + link.lstrip("/")
     current_link = url(link) if link else current["link"] if current else ""
     now_dt = datetime.now(timezone.utc)
     now = now_dt.strftime("%Y-%m-%dT%H:%M:%S") + f".{now_dt.microsecond // 1000:03d}Z"
