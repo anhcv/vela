@@ -10,7 +10,8 @@ Submodules:
     keywords   keyword sets with provenance
     creative   deterministic RSA templates and validation
     blueprint  immutable campaign blueprints
+    deploy     validate-only, PAUSED staging and read-back
 """
 
 __all__ = ["api", "auth", "config", "store", "offer", "econ", "keywords",
-           "creative", "blueprint"]
+           "creative", "blueprint", "deploy"]
