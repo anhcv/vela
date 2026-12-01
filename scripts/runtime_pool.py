@@ -89,10 +89,10 @@ class FileMutex:
                     except OSError:
                         pass
                     continue
-                if time.monotonic() >= deadline:
-                    raise LockBusy(f"The lock {self.path.name} is held by another process.")
                 if on_wait is not None:
                     on_wait()
+                if time.monotonic() >= deadline:
+                    raise LockBusy(f"The lock {self.path.name} is held by another process.")
                 time.sleep(self.poll)
                 continue
             with os.fdopen(handle, "w", encoding="utf-8") as output:

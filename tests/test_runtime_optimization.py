@@ -410,6 +410,20 @@ class PoolTests(unittest.TestCase):
                 runtime_pool.focus_page(page, timeout=1)
                 self.assertGreaterEqual(runtime_pool.focus_waits(), 1)
 
+    def test_focus_waits_counts_a_blocked_attempt_without_waiting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime_pool.reset_focus_waits()
+            with patch.object(runtime_pool, "FOCUS_LOCK", Path(folder) / "focus.lock"):
+                held = runtime_pool.FileMutex(runtime_pool.FOCUS_LOCK)
+                held.acquire()
+                try:
+                    page = type("Page", (), {"bring_to_front": lambda self: None})()
+                    with self.assertRaises(runtime_pool.LockBusy):
+                        runtime_pool.focus_page(page, timeout=0)
+                finally:
+                    held.release()
+                self.assertEqual(runtime_pool.focus_waits(), 1)
+
 
 class HealthGateTests(unittest.TestCase):
     def context(self, names=("sessionid", "ds_user_id")):

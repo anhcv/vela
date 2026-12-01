@@ -128,7 +128,8 @@ def main():
             summary["errors"] += 1
         summary["accounts"].append(item)
         print(f"{item['identity_id']:04d} @{item['handle']:<24} {item['state']} "
-              f"{item.get('detail', '')}", flush=True)
+              f"{item.get('detail', '')}",
+              file=sys.stderr if args.json else sys.stdout, flush=True)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 2 if summary["auth_expired"] else 0
