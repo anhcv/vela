@@ -1,5 +1,7 @@
 # Chẩn đoán đăng ký Shopify
 
+**Cập nhật 01/12/2026:** runtime đã xử lý 405 trial, Cloudflare, Create account chưa bật, click trong tab nền và watchdog 60s (xem [agent runbook](agent-runbook.md)). Các mục lô `0006`–`0010` bên dưới là lịch sử chẩn đoán, không phải trạng thái hiện tại.
+
 Chạy `python scripts/troubleshoot_signup.py` từ thư mục dự án. Lệnh đọc cấu hình và gọi endpoint chỉ đọc của GPM Local API. Kết quả hiển thị host, cổng và loại lỗi.
 
 - `10013` kèm thông báo Codex tắt mạng: cấp quyền TCP loopback trong hồ sơ thực thi đang dùng. Luồng đăng ký cần cổng GPM Local API (hiện tại `localhost:9495`) và cổng loopback động mà GPM cấp cho Playwright. Với phiên do quản trị viên quản lý, yêu cầu người quản lý cập nhật hồ sơ thực thi. Chạy lại lệnh kiểm tra trong chính phiên Codex sẽ thực thi đăng ký.

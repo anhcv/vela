@@ -37,7 +37,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | --- | --- | --- |
 | Chạy một dải identity được giao | [Runtime Shopify/Collabs](shopify-runtime.md) | [Quy trình chuẩn](operations.md#quy-trình-chuẩn-cho-lô-identity), [chẩn đoán signup](signup-troubleshooting.md) |
 | Nối Instagram cho `0001` | [Handoff Instagram](../handoffs/2026-11-29-instagram.md) | [Trạng thái](status.md) |
-| Nối Instagram tự động cho `0002`–`0005` | [Runtime](automation-runtime.md) | [Runbook](operations.md#instagram-tự-động-giai-đoạn-1), [trạng thái](status.md) |
+| Nối Instagram cho một dải (hiện 29/40) | [Runtime](automation-runtime.md) | [Runbook](operations.md#instagram-tự-động-giai-đoạn-1), [trạng thái](status.md) |
 | Lỗi GPM, Gmail hoặc proxy | [Runbook](operations.md#giai-đoạn-1-trên-windows) | [Handoff API và pilot](../handoffs/2026-11-29-api-setup-and-five-profiles.md), [lịch sử sự cố GPM](../handoffs/2026-11-28-gpm-profile-startup.md) |
 | Chạy trọn chuỗi 3 giai đoạn | [chain_run.py](../scripts/chain_run.py) và [báo cáo 01/12](reports/2026-12-01-system-status.md) | [PLAN](../PLAN.md), [status](status.md), [brand-apply](brand-apply.md) |
 | Làm form brand, ghi link hoặc đối soát Ads | [Runtime apply brand](brand-apply.md) và [API Collabs](collabs-api.md) | [Bộ luật viết](apply-style.md), [checklist](vela-checklist.md), [sơ đồ hệ thống](vela-system-map.md) |

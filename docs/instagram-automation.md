@@ -16,7 +16,7 @@ Bản nháp thiết kế 30/11/2026. Đây là kế hoạch thực thi cho giai 
 
 | Hạng mục | Giá trị |
 |---|---|
-| Identity chạy | `0002`–`0005`. `0001` đã hoàn tất thủ công, chỉ backfill bằng chứng. |
+| Identity chạy | **Mốc đầu 30/11:** `0002`–`0005`; `0001` làm tay. **Hiện 01/12:** 29/40 ID (`0001`–`0019`, `0021`–`0030`); 11 ID chờ token. |
 | Profile | `VELA-SHOPIFY-000N`, mapping lấy từ `.local/vela-identities.sqlite3`. |
 | Tài khoản IG | Mua qua clonefbig, sản phẩm `id=16`, mỗi identity một tài khoản. |
 | Mốc hoàn tất | Collabs hiển thị Instagram **Connected** đúng `@handle` **và** màn hình cuối `You don't meet the requirements, yet`. |
@@ -147,7 +147,7 @@ Nguyên tắc: không bấm lại thao tác đã gửi khi kết quả chưa rõ
 
 - Tài khoản mua sẵn có thể bị Instagram chặn đăng nhập lạ (challenge/OTP) — đây là điểm dừng hợp lệ, không tự vượt.
 - Đổi category/professional có thể lệch thứ tự giữa các tài khoản; script nhận diện theo màn hình nên chịu được khác biệt thứ tự.
-- Chi phí: 4 lần mua cho `0002`–`0005`; giá mỗi tài khoản chưa ghi trong repo.
+- Chi phí: 6 token cho `0002`–`0005` (mốc đầu); **11 token cho `0021`–`0030`** (0022 mua 2 vì token đầu `token_invalid`); 0 token cho 20/31–40 vì Clonefbig HTTP 402. Giá mỗi token chưa ghi trong order record.
 - Việc dùng tài khoản mua sẵn phải tuân điều khoản Instagram/Shopify; rủi ro khoá tài khoản thuộc về vận hành.
 
 ## 7. Thứ tự thực thi
@@ -166,7 +166,7 @@ Nguyên tắc: không bấm lại thao tác đã gửi khi kết quả chưa rõ
 1. **Token**: lưu ở `.local/instagram-tokens.json` (đã git-ignore, quyền 600). `data/final_identity_list.csv` chỉ nhận thêm `instagram_handle` và `instagram_token_ref`; không chứa chuỗi bí mật.
 2. **Nhập cookie**: ghi trực tiếp qua Playwright/CDP, tương đương từng lệnh `chrome.cookies.set` của extension; xoá cookie `instagram.com` cũ trước khi ghi.
 3. **Category**: dùng bảng ánh xạ ở mục 3; không khớp thì dừng với `category_missing`.
-4. **Lỗi/chi phí**: mỗi identity mua một lần; chỉ mua lại tối đa 2 lần khi Instagram từ chối token rõ ràng (`token_invalid`). Challenge đăng nhập hoặc UI đổi thì dừng, không mua lại.
+4. **Lỗi/chi phí**: mỗi identity mua một lần; **từ 30/11 đổi thành mua lại tối đa 3 lần** (tổng 4 token/ID, `--max-repurchase 3`) khi token bị từ chối rõ ràng (`token_invalid`, `account_suspended`, `handle_mismatch`, `account_missing`, `login_challenge`). Lý do: tỷ lệ token chết ~15% và health gate cần tự thay trước Collabs. Quyết định gốc 30/11 là tối đa 2; challenge/OTP vẫn không tự vượt.
 
 ### Định dạng token thực tế
 

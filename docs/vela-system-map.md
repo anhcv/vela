@@ -32,14 +32,14 @@ Với creator mới, lời mời hoặc form của merchant có thể là chính
 
 ## Điểm xuất phát và trạng thái
 
-| Hạng mục | Bằng chứng ngày 30/11/2026 |
+| Hạng mục | Bằng chứng 30/11/2026 (cập nhật 01/12) |
 | --- | --- |
-| Lứa `0001`–`0005` | Checkpoint cập nhật ở [trạng thái Vela](status.md). |
-| Gmail và Shopify email | Gmail bắt thư thật cho `0001` và cả lô `0006`–`0010`. `0006`–`0010` đã `verified`; `0001`–`0005` vẫn chờ bằng chứng. |
-| Lõi nghiệp vụ | SQLite schema 7, **18.992 brand** (đủ GID, store, category, policy, survey), **16.272 brand trong pool apply**, **19 creator**, **190 application** (2 approved, 187 submitted, 1 declined), **177 partnership record**, **1 affiliate link**. Dry run trên workbook cho đúng 18.992 URL duy nhất. |
-| Kiểm thử | **143/143 test local đạt**, gồm test mới cho policy, catalog, draft, quota, brand slot, recycle, partnership, keepalive và API client. |
+| Lứa `0001`–`0040` | **38/40** tới `waiting_social`; **29/40** nối IG `waitlist_ineligible`; còn `0034`/`0035` 405 và 11 ID chờ token. Xem [status](status.md). |
+| Gmail và Shopify email | Gmail bắt thư thật cho `0001`, `0006`–`0010`; nhiều ID mới vẫn `email_verify_pending` nhưng email **không chặn** Collabs/IG. |
+| Lõi nghiệp vụ | SQLite schema 7, **18.992 brand** (đủ GID, store, category, policy, survey), **16.272 brand trong pool apply**, **29 creator**, **290 application** (3 approved, 286 submitted, 1 declined), **275 partnership record**, **1 affiliate link**. Dry run trên workbook cho đúng 18.992 URL duy nhất. |
+| Kiểm thử | **152/152 test local đạt**, gồm test mới cho policy, catalog, draft, quota, brand slot, recycle, partnership, keepalive, API client, watchdog/lease/chain. |
 
-Bằng chứng live là từ lượt đã ghi trong handoff. Phiên này kiểm tra mã, checkpoint, workbook và test local. Hai file SQLite hiện giữ hai nhóm dữ liệu riêng. `vela-identities.sqlite3` giữ identity, GPM và onboarding. `vela.sqlite3` giữ catalog, creator, application, link và sổ cái. Chưa có cầu nối vận hành từ `identity_id` sang `creator_id` trong luồng hiện hành.
+Bằng chứng live là từ lượt đã ghi trong handoff. Phiên này kiểm tra mã, checkpoint, workbook và test local. Hai file SQLite hiện giữ hai nhóm dữ liệu riêng. `vela-identities.sqlite3` giữ identity, GPM và onboarding. `vela.sqlite3` giữ catalog, creator, application, link và sổ cái. **Đã có cầu nối `creators.identity_id`** (01/12: 29 creator đồng bộ); `sync-creators` là bước bắt buộc trước `ap_run`.
 
 ## Runtime tự động cho Instagram
 
@@ -94,7 +94,7 @@ Từ 30/11/2026, nhánh chọn brand → đọc form → soạn đáp án → n�
 
 Ràng buộc chính: Collabs giới hạn **10 application/tuần/tài khoản**, nên runner xếp hạng brand theo persona và dừng theo quota, không cố phủ hết catalog. Một brand chỉ được **một account** nộp (`brands.applied_creator`); account khác bỏ qua cho tới khi danh sách cạn. Kế hoạch 50 account mới/ngày hướng tới ~500 application/ngày; runner chạy song song theo account với gap ngẫu nhiên và trần toàn cục. Thiết kế, số đo catalog, policy và lệnh chạy ở [brand-apply.md](brand-apply.md); danh mục API ở [collabs-api.md](collabs-api.md).
 
-## Hiện trạng và phân công AI (30/11/2026)
+## Hiện trạng và phân công AI (30/11/2026 — cập nhật 01/12 ở đầu trang)
 
 | Giai đoạn | Bước chính | Tool hiện có | Tự động | AI cần? |
 |---|---|---|---|---|
@@ -132,9 +132,9 @@ Mỗi hàng là một bước có đầu ra quan sát được. Tên ở cột �
 | `find_verification_email` | Identity và thời gian gửi → thư xác thực khớp | `wait-email`. Đã nhận được thư thật cho `0001`. |
 | `confirm_shopify_email` | Thư khớp, đúng profile → bằng chứng đã xác thực | `verify-email` mở link. Cần xác nhận độc lập từ UI. Action `verified` là ghi nhận sau khi có bằng chứng. |
 | `prepare_collabs_onboarding` | Tài khoản và hồ sơ creator hợp lệ → màn hình social | `collabs` gộp chọn tài khoản, ngày sinh, quốc gia, nội dung, loại sản phẩm và Values. Đã tới màn hình social trong pilot. Nếu cần tách tiếp, giữ từng bước dưới một worker browser theo cùng profile. |
-| `buy_instagram_token` | Identity và `CLONEFBIG_API_KEY` → token lưu ở `.local`, handle trong CSV/SQLite | `clonefbig_client.py` + `instagram_connect.py buy`. Đã mua thật cho `0002`–`0005`. |
-| `connect_instagram` | Đúng profile, token còn hiệu lực → Instagram professional, Collabs **Connected** | `ig_connect.py` (một identity) và `ig_run.py` (cả dải). Đã chạy cho `0002`–`0005`, dừng ở `waitlist_ineligible`. |
-| `confirm_instagram` | Checkpoint và ảnh bằng chứng → handle khớp hoặc lệch | `ig_status.py` + incident ở `.local/incidents/ig/` + ảnh `.local/evidence/ig/<id>/`. `0001` mới backfill từ ảnh chụp. |
+| `buy_instagram_token` | Identity và `CLONEFBIG_API_KEY` → token lưu ở `.local`, handle trong CSV/SQLite | `clonefbig_client.py` + `ig_buy.py`. Đã mua cho 29 ID (mốc đầu `0002`–`0005`); 11 ID chờ số dư Clonefbig. |
+| `connect_instagram` | Đúng profile, token còn hiệu lực → Instagram professional, Collabs **Connected** | `ig_connect.py` (một identity) và `ig_run.py` (cả dải) + watchdog/health gate. **29/40** ID đã `waitlist_ineligible`. |
+| `confirm_instagram` | Checkpoint và ảnh bằng chứng → handle khớp hoặc lệch | `ig_status.py` + incident + ảnh `.local/evidence/ig/<id>/`. 29/40 ID có bằng chứng; 11 ID chưa có token. |
 
 ### 2. Brand, hồ sơ merchant và link
 
@@ -201,7 +201,7 @@ Hermes hỗ trợ cấu hình effort theo model. DeepSeek API chấp nhận `non
 
 ## Thứ tự ghép chuỗi
 
-1. **Nối hai nhóm dữ liệu.** Đã thêm `creators.identity_id` và đồng bộ 19 tài khoản; `ap_status`/`dashboard` đọc chung một DB. Nhánh IG đã nghiệm thu cho `0001`–`0005`; email Shopify đã xác thực cho `0006`–`0010`, còn `0001`–`0005` chờ bằng chứng.
+1. **Nối hai nhóm dữ liệu.** Đã thêm `creators.identity_id` và đồng bộ **29 tài khoản**; `ap_status`/`dashboard` đọc chung một DB. Nhánh IG đã nghiệm thu cho **29/40** ID (`0001`–`0019`, `0021`–`0030`); email Shopify vẫn là mốc riêng, không chặn Collabs/IG.
 2. **Đi hết một hồ sơ thật.** Catalog, policy, survey và draft đã có; còn một lần `ap_apply --commit` + `ap_sync` để đo thời gian, tỷ lệ lỗi và lấy link. Dùng đúng một cặp creator–brand trước khi mở lứa.
 3. **Nối dữ liệu hiệu quả.** Nhập một export Ads và một bộ commission/hoàn/payout cùng kỳ. Sau khi đối soát đúng bằng file, gắn nguồn Ads chỉ đọc và cân nhắc thao tác ghi campaign với duyệt ngân sách.
 4. **Thử chạy liên tục.** Bật bộ điều phối và lệnh Telegram cố định. Nghiệm thu dừng, khởi động lại, chờ rồi tiếp tục, và gửi cùng sự kiện hai lần. Dùng Hermes cho câu lệnh tự nhiên khi luồng gọi script trực tiếp đã ổn định.

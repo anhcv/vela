@@ -123,6 +123,8 @@ Mã lý do: `gpm_unavailable`, `tabs_ambiguous`, `account_form_missing`, `accoun
 
 ### 6.2 Cần xây tiếp
 
+**Cập nhật 01/12/2026 — giữ bảng gốc làm mốc 30/11.** Các mục **1** (`account_form_ready`), **2** (`labels.py` + evidence nhãn) và **3** (profile lease + `profile_queue`) **đã xong**. Mục **6** mới có reason `needs_human` trong map; trường `disposition` máy đọc vẫn mở. Mục 4 (email pending), 5 (scheduler/Telegram), 7–9 (mật khẩu/PII/.env) vẫn mở. Lý do thay đổi: watchdog 60s + 2 lần phục hồi thay cho chờ 300s; lease/queue vì proxy chỉ cho ~8–10 profile đồng thời; nhãn UI↔CSV vì Collabs in “0 matched CSV preferences”.
+
 | # | Vấn đề | Vì sao cần block riêng | Đề xuất |
 |---|---|---|---|
 | 1 | **Nút Create account chưa bật** dù form hợp lệ | `0008` phải tải lại form, điền mật khẩu, rời ô bằng Tab và chờ ~1,5 giây; hiện runtime chỉ chờ 15 giây rồi báo lỗi | Tool/block `account_form_ready`: reload một lần, blur ô mật khẩu, chờ nút bật, kiểm tra lại email trước khi bấm |
@@ -150,9 +152,10 @@ Mã lý do: `gpm_unavailable`, `tabs_ambiguous`, `account_form_missing`, `accoun
 
 ## 8. Giới hạn và nghiệm thu
 
-- Runtime đã chạy thử trọn lô `0011`–`0020` ngày 30/11: 8/10 tới `waiting_social`, nhưng **chưa ID nào xác thực được email** (xem mục 9).
-- Chưa có khóa profile, scheduler, cảnh báo Telegram và policy cho email pending.
-- Bộ kiểm thử hiện **143 bài**; các test mới nằm ở [tests/test_sp_runtime.py](../tests/test_sp_runtime.py).
+- **01/12/2026:** **38/40** ID tới `waiting_social` (`0001`–`0033`, `0036`–`0040`); `0021`–`0030` đạt 10/10 application; `0020` restart thành công. Còn `0034`/`0035` 405 trial.
+- **Đã có** khóa profile/lease + `profile_queue`, watchdog 60s + 2 lần phục hồi, `needs_human`/reason map (01/12). **Còn mở:** scheduler/Task Scheduler, cảnh báo Telegram, policy cho `email_verify_pending`.
+- Lô `0011`–`0020` ngày 30/11 vẫn là mốc lịch sử: 8/10 tới `waiting_social`, 0/10 `verified` email (xem mục 9). Lý do thay đổi: runtime mới đã đo trên `0021`–`0030` và chạy live 38 ID.
+- Bộ kiểm thử hiện **152 bài**; test mới ở [tests/test_runtime_optimization.py](../tests/test_runtime_optimization.py) và [tests/test_sp_runtime.py](../tests/test_sp_runtime.py).
 - Khi gặp lỗi mới, tra [agent runbook](agent-runbook.md) trước khi chẩn đoán lại từ đầu.
 - Lô `0006`–`0010` là bằng chứng cho các nhánh passkey, Cloudflare, retry account và badge email; xem [handoff](../handoffs/2026-11-30-shopify-collabs-0006-0010.md).
 ## 9. Kết quả lô `0011`–`0020` (30/11/2026)

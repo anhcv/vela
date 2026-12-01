@@ -1,6 +1,6 @@
 # Vela · Trạng thái hiện tại
 
-Cập nhật 01/12/2026 10:20. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
+Cập nhật 01/12/2026 11:30. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
 ## Runtime 50/ngày (01/12/2026)
 
@@ -78,8 +78,8 @@ python scripts/ap_dashboard.py
 ### Vấn đề còn mở sau lượt chạy
 
 - **Carabux**: application đã gửi trước khi bị chặn; brand đã prohibited. Không có API rút application; theo dõi phản hồi.
-- **2 approved / 1 link**: Jeans4you.shop (`0015`) có link; Zero Waste MVMT (`0001`) approved nhưng chưa có affiliate link. `ap_sync` đã map `JOINED` là approved; chạy lại sync định kỳ để lấy link còn thiếu.
-- **13 partnership chưa match brand**: 177/190; do store id workbook dạng placeholder và tên khác (BFM vs Brazilian Folk Magik, INSTINCTS vs Coastal Lane…). Cần map tay trước khi dùng link cho Ads.
+- **3 approved / 1 link**: Jeans4you.shop (`0015`) có link; Zero Waste MVMT (`0001`) và Cross & Crown (`0023`) approved nhưng chưa có affiliate link. `ap_sync` đã map `JOINED` là approved; chạy lại sync định kỳ để lấy link còn thiếu. Con số 2 approved là mốc 30/11; Cross & Crown được duyệt sau khi nộp lô `0021`–`0030`.
+- **15 partnership chưa match brand**: 275/290; do store id workbook dạng placeholder và tên khác (BFM vs Brazilian Folk Magik, INSTINCTS vs Coastal Lane…). Cần map tay trước khi dùng link cho Ads. (Mốc 30/11: 177/190.)
 - **6 `needs_human`**: 5 option select còn lệch, 1 câu AI chứa “curate”; sẽ xử lý ở lượt sau.
 - **10 mismatch**: link trỏ nhầm brand (BFM/INSTINCTS/Celestial Gem…) — đã loại, không nộp.
 - **24 closed**: 21 brand `COMMUNITY_SIGN_UP_DISABLED` + 3 `UNAUTHORIZED`; không thử lại.
@@ -100,6 +100,8 @@ Tool: `scripts/ap_session.py`, `ap_api.py`, `ap_keepalive.py`, `ap_survey.py`, `
 
 ## Onboarding
 
+> Bảng dưới giữ **mốc 30/11** để tra lịch sử. Trạng thái hiện tại 01/12 ở mục đầu và [báo cáo 01/12](reports/2026-12-01-system-status.md); `0021`–`0030` đã xong, `0034`/`0035` còn 405.
+
 | Identity | Shopify | Collabs | Bằng chứng và bước còn chờ |
 | --- | --- | --- | --- |
 | `0001` | `email_verify_pending` | `waiting_social` | Đã thấy màn hình social trên live theo handoff. Chờ xác nhận email Shopify. Instagram đã nối tay trước phiên này — xem mục Instagram bên dưới. |
@@ -112,6 +114,8 @@ Tool: `scripts/ap_session.py`, `ap_api.py`, `ap_keepalive.py`, `ap_survey.py`, `
 Đã đọc lại cả 5 checkpoint bằng `python scripts/shopify_signup.py status --identity N`. Khi thao tác tiếp, đối chiếu thêm màn hình hiện tại trong đúng profile. Nguồn ghi nhận live ở [handoff onboarding](../handoffs/2026-11-29-api-setup-and-five-profiles.md) và [handoff Instagram](../handoffs/2026-11-29-instagram.md).
 
 ## Instagram (giai đoạn 1)
+
+> Bảng dưới là **mốc 30/11**. Hiện 01/12 đã có **29/40** ID `waitlist_ineligible` (`0001`–`0019`, `0021`–`0030`); 11 ID chờ token Clonefbig.
 
 | Identity | Handle Instagram | Collabs IG | Mốc và bằng chứng |
 |---|---|---|---|

@@ -35,7 +35,7 @@ Giai đoạn 1 không cần mô hình AI. Các script dùng Playwright, Gmail AP
 
 ### Quy trình chuẩn cho lô identity
 
-Luồng đã chạy thành công cho `0001`–`0005` là **Shopify trial → đăng nhập Collabs bằng cùng tài khoản Shopify → Connect your social accounts**. Khi Anh giao `0006`–`0010` hoặc dải khác, mục tiêu mặc định là `waiting_social` cho từng ID được giao. Lời mời hoặc link merchant là đầu vào của giai đoạn nộp hồ sơ brand. Chỉ yêu cầu ở giai đoạn này nếu giao diện thực tế hiển thị đó là điều kiện bắt buộc.
+Luồng đã chạy thành công cho `0001`–`0005` (mốc đầu 30/11) là **Shopify trial → đăng nhập Collabs bằng cùng tài khoản Shopify → Connect your social accounts**. **Cập nhật 01/12:** 38/40 ID đã tới `waiting_social`; `0034`/`0035` còn 405. Khi Anh giao dải mới, mục tiêu mặc định vẫn là `waiting_social` cho từng ID được giao. Lời mời hoặc link merchant là đầu vào của giai đoạn nộp hồ sơ brand. Chỉ yêu cầu ở giai đoạn này nếu giao diện thực tế hiển thị đó là điều kiện bắt buộc.
 
 1. Từ thư mục gốc, lấy các dòng đã duyệt trong `data/final_identity_list.csv`. Đối chiếu ID, alias, tính đầy đủ của tên, ngày sinh, quốc gia và mapping trong `.local/vela-identities.sqlite3`. Đọc trực tiếp dữ liệu đã duyệt, giữ nguyên quốc gia và tên trên dòng, và tiếp tục mà không hỏi lại để xác nhận chung. Nếu có lỗi, chỉ báo ID và trường thiếu hoặc xung đột, tránh in dữ liệu cá nhân.
 2. Xử lý tuần tự từng ID. Xem `status` trước. Nếu ID chưa được cấp profile, dùng `prepare_shopify_pilot.py --identity N` để cấp profile và hard session đã lưu. Nếu profile đã có, gắn lại đúng cửa sổ và tiếp tục từ checkpoint, giữ các tab đang mở.
@@ -142,7 +142,7 @@ python scripts/shopify_signup.py status --identity 1
 
 Ở hai bước nội dung và loại sản phẩm, script bấm **View more** nếu chưa tìm đủ 5 nhãn ưu tiên. Script ưu tiên tên khớp CSV, rồi dùng ánh xạ nhóm sản phẩm nếu tên cụ thể không xuất hiện. Script giữ các mục đã chọn, bổ sung theo thứ tự hiển thị và xác nhận đúng 5 mục trước khi bấm **Next**. Nếu màn hình cung cấp dưới 5 mục, script dừng tại bước đó.
 
-Sau khi Anh gia hạn Evomi, `0002`–`0005` đã xác nhận 5 lựa chọn mỗi nhóm và tới `waiting_social` trên live. Với `0004`, Shopify Accounts tải chậm, nhưng lần đối soát sau đã thấy Shopify Admin và tìm được thư đúng alias. Khi Collabs mở tab trắng, tải lại đúng tab rồi chạy `python scripts/shopify_signup.py collabs --identity 4` đã tiếp tục thành công. Shopify còn ở `email_verify_pending`. Chạy tuần tự để tab đang thao tác được đưa lên trước.
+**Mốc 30/11:** sau khi Anh gia hạn Evomi, `0002`–`0005` đã xác nhận 5 lựa chọn mỗi nhóm và tới `waiting_social` trên live. Với `0004`, Shopify Accounts tải chậm, nhưng lần đối soát sau đã thấy Shopify Admin và tìm được thư đúng alias. Khi Collabs mở tab trắng, tải lại đúng tab rồi chạy `python scripts/shopify_signup.py collabs --identity 4` đã tiếp tục thành công. Shopify còn ở `email_verify_pending`. Chạy tuần tự để tab đang thao tác được đưa lên trước.
 
 Collabs dùng ngày sinh và quốc gia theo dòng đã xác thực trong CSV. Hồ sơ cũ đã lưu bằng `set-collabs-profile` vẫn dùng được khi chưa có CSV final.
 
@@ -214,7 +214,7 @@ python scripts/ap_keepalive.py --due --interval-hours 6 --workers 2 --json    # 
 python scripts/ap_run.py --all --commit --workers 3 --max-applications 500 --json
 ```
 
-`init` tạo hoặc nâng schema trong giao dịch (hiện schema 6). Default DB là `.local/vela.sqlite3`. Nhập lại cùng catalog không nhân bản brand. `--full` bổ sung GID, store id, category và policy; `policy-scan` mặc định ghi, thêm `--dry-run` để chỉ xem. `ap_run.py` không có `--commit` thì chỉ plan. Mỗi tài khoản bị chặn ở 10 application/tuần; một brand chỉ được một account nộp (`brands.applied_creator`) và account khác bỏ qua. `ap_keepalive` chỉ ping account đã có cookie; account chưa có phiên sẽ được `ap_session`/`ap_run` mở browser lần đầu. Đọc [brand-apply.md](brand-apply.md) trước khi tăng `--max-apply`/`--workers`.
+`init` tạo hoặc nâng schema trong giao dịch (hiện **schema 7**; bản 30/11 ghi schema 6, đã nâng khi bổ sung policy/catalog). Default DB là `.local/vela.sqlite3`. Nhập lại cùng catalog không nhân bản brand. `--full` bổ sung GID, store id, category và policy; `policy-scan` mặc định ghi, thêm `--dry-run` để chỉ xem. `ap_run.py` không có `--commit` thì chỉ plan. Mỗi tài khoản bị chặn ở 10 application/tuần; một brand chỉ được một account nộp (`brands.applied_creator`) và account khác bỏ qua. `ap_keepalive` chỉ ping account đã có cookie; account chưa có phiên sẽ được `ap_session`/`ap_run` mở browser lần đầu. Đọc [brand-apply.md](brand-apply.md) trước khi tăng `--max-apply`/`--workers`.
 
 Luồng thủ công cũ vẫn dùng được để diễn tập hoặc khi cần ghi tay:
 

@@ -1,6 +1,6 @@
 # Trạng thái hệ thống Vela · 01/12/2026
 
-Báo cáo này đối chiếu yêu cầu tối ưu runtime 50/ngày, kết quả phiên song song (190 application) và trạng thái ba giai đoạn: **tạo Shopify/Collabs account → kết nối Instagram → apply brand tự động**.
+Báo cáo này đối chiếu yêu cầu tối ưu runtime 50/ngày, kết quả phiên song song (190 application mốc 30/11, nay 290) và trạng thái ba giai đoạn: **tạo Shopify/Collabs account → kết nối Instagram → apply brand tự động**.
 
 ## 1. Kết luận nhanh
 

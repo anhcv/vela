@@ -27,7 +27,7 @@ Bốn ràng buộc định hình thiết kế:
 | **Creator signup đóng; tài khoản hiện tại vẫn apply được** | `/collabs` báo “Nothing to see here” trước khi apply; `discoveryWaitlistStatus: REJECTED`; 5/5 brand survey trả form thật | Apply đi qua link application của brand, không qua Discover. Chỉ cần Collabs account + IG đã nối |
 | **Không có API công khai; điều khoản cấm robot/vượt giới hạn** | [Collabs Terms](https://collabs.shopify.com/terms), [vela-design.md](vela-design.md) | Chạy tuần tự trong mỗi account, có gap ngẫu nhiên, tôn trọng quota; không dùng để vượt waitlist. Đây là ranh giới vận hành, không phải tư vấn pháp lý |
 
-Với 19 account đang sẵn sàng, trần hiện tại là **190 application/tuần**. Khi lô account tăng lên 50/ngày, runner chạy song song theo account (mặc định 3 worker, tối đa 6) và mỗi account tự lấp đầy 10 lượt của tuần.
+Với **29 account đã sync (01/12/2026)**, trần tuần là **290 application** và hiện đã nộp đủ: **3 approved, 286 submitted, 1 declined**. Con số **19 account / 190 application** là mốc 30/11; tăng thêm 10 creator `0021`–`0030` sau khi nối IG. Khi đủ 40 account, trần là **400 application/tuần**; runner chạy song song theo account (mặc định 3 worker, tối đa 6) và mỗi account tự lấp đầy 10 lượt.
 
 ## 2. Bảng bước
 
@@ -252,8 +252,8 @@ Tham số an toàn của `ap_run`: `--workers` (mặc định 3, tối đa 6), `
 
 ## 12. Việc còn mở
 
-1. **Chờ brand phản hồi** partnership `10552292`. Khi có APPROVED, `ap_sync` sẽ lưu `affiliate_link` vào `partnerships` và `vela links` xuất được ngay.
-2. **Mở rộng 50 account/ngày:** cần chạy `sp_run`/`ig_run` cho lô mới, rồi `ap_keepalive --due`/`ap_run --all` theo lịch. Đo thời gian mở browser khi mint phiên và tỷ lệ lỗi proxy.
+1. **3 approved / 1 link (01/12):** Zero Waste MVMT (`0001`) và Cross & Crown (`0023`) approved nhưng chưa có link; Jeans4you (`0015`) có link. Partnership `10552292` (Ambered Ember) vẫn PENDING; chạy `ap_sync` định kỳ để lấy `affiliate_link`. Mốc 30/11 là 2 approved/1 link.
+2. **Mở rộng 50 account/ngày:** hiện 29 creator / 290 application; 11 ID (`0020`, `0031`–`0040`) chờ token Clonefbig. Sau khi nạp, chạy `chain_run` cho 11 ID, rồi `ap_keepalive --due`/`ap_run --all` theo lịch. Đo thời gian mint phiên và lỗi proxy.
 3. **Xoay vòng sau khi hết danh sách:** `ap_recycle.py` mở brand `declined` sau 7 ngày và `pending` sau 14 ngày (mặc định); brand `closed`/`invalid`/`mismatch` không được recycle tự động. Chưa có lịch tự động; theo dõi tỷ lệ phản hồi để chỉnh cooldown.
 4. **Gender enum**: chỉ gửi khi brand yêu cầu; nếu API trả `userErrors`, sửa một lần trong `draft.creator_profile_payload`.
 5. **Harvest/payout + Ads** ở phiên sau; `PartnershipsAnalyticsQuery`, `Payouts` đã có trong inventory.

@@ -1,15 +1,15 @@
 # Checklist xây dựng và vận hành Vela
 
-Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng bộ máy, không phải báo cáo đã hoàn thành mọi bước. Mỗi ô chưa đánh dấu là việc còn làm hoặc cần nghiệm thu. Các mô tả kỹ thuật là thiết kế dự kiến; không tự hiểu là code hay tích hợp đã chạy.
+Cập nhật **01/12/2026**. Đây là checklist nghiệm thu, không phải báo cáo đã xong mọi bước. Trạng thái hiện tại: [status](status.md) và [báo cáo 01/12](reports/2026-12-01-system-status.md). Các mục từ “Giai đoạn 1” trở xuống giữ **mốc 30/11** làm lịch sử; mục “Nghiệm thu runtime tối ưu” và “Kế hoạch triển khai còn lại” ở cuối là hiện hành.
 
 ## Kết quả cần đạt và thứ tự
 
-- [ ] **Giai đoạn 1:** kết nối và xác nhận đúng một Instagram trên profile `0001`, hiện đã ở màn hình social. Bắt đầu từ [handoff Instagram](../handoffs/2026-11-29-instagram.md). Cả [5 profile thử](archive/phase-1-five-profiles.md) đã tới màn hình social.
-- [ ] **Giai đoạn 2:** chọn brand, chuẩn bị và nộp một bộ hồ sơ, theo dõi phê duyệt và ghi nhận link.
-- [ ] **Giai đoạn 3:** xác nhận điều kiện offer, thử Google Ads trong ngân sách và mức rủi ro được duyệt, đối soát hoa hồng và chi phí.
-- [ ] **Giai đoạn 4:** ổn định vận hành, đo hiệu quả và chỉ mở rộng khi các bước trước có kết quả thật.
+- [x] **Giai đoạn 1 (01/12):** 38/40 ID tới `waiting_social`; **29/40** đã nối IG `waitlist_ineligible` (`0001`–`0019`, `0021`–`0030`). Còn `0034`/`0035` 405 và 11 ID chờ token Clonefbig.
+- [x] **Giai đoạn 2 (01/12):** 29 creator; **290 application** (3 approved, 286 submitted, 1 declined); 1 affiliate link; 29 account đủ 10/10 tuần. Còn 110 app cho 11 ID chưa có IG.
+- [ ] **Giai đoạn 3:** xác nhận điều kiện offer, thử Google Ads trong ngân sách/mức rủi ro, đối soát hoa hồng và chi phí. Chưa nối MCC/Ads.
+- [ ] **Giai đoạn 4:** ổn định vận hành, scheduler/Telegram, đo hiệu quả và chỉ mở 50/ngày khi có thêm proxy + số dư token.
 
-Đã có lõi Python/SQLite, CLI nghiệp vụ, bộ nhập catalog, soạn draft offline và adapter DeepSeek/Gemini, đối soát CSV Ads và Telegram console. Giai đoạn 1 có script kiểm tra kết nối, chuẩn bị GPM profile, chạy Shopify và onboarding Collabs với checkpoint riêng cho Shopify và Collabs. Phần kết nối Instagram chưa triển khai trong script. Cách chạy nằm trong [operations](operations.md).
+Đã có lõi Python/SQLite, CLI nghiệp vụ, bộ nhập catalog, soạn draft offline và adapter DeepSeek/Gemini, đối soát CSV Ads và Telegram console. Giai đoạn 1 có script kiểm tra kết nối, chuẩn bị GPM profile, chạy Shopify và onboarding Collabs với checkpoint riêng cho Shopify và Collabs. Instagram đã có runtime riêng (`ig_run`, watchdog, health gate) và `chain_run` nối 3 giai đoạn. Cách chạy ở [operations](operations.md). Các mục dưới đây là log nghiệm thu **mốc 30/11**, giữ nguyên để đối chiếu.
 
 - [x] GPM Local API trả HTTP 200. Gmail OAuth xác nhận đúng mailbox và thư catch-all mẫu giữ alias gốc trong header To.
 - [x] Evomi base proxy trả IP thoát trong PowerShell Windows. Profile DIAG đã mở và các kiểm tra trong trình duyệt trả cùng IP tại US.
@@ -120,7 +120,9 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 - [ ] Đo thời gian xử lý một hồ sơ, số lần xác minh/đăng nhập lại, proxy gián đoạn, chi phí proxy và AI, tỷ lệ duyệt có link, tỷ lệ đơn hợp lệ và lãi sau điều chỉnh.
 - [ ] Chỉ tăng số creator, profile, brand hoặc ngân sách sau khi có số đo thật, năng lực hỗ trợ và quyền tương ứng. Mốc 1.000 tài khoản/ngày và 10.000 hồ sơ/ngày hiện là giả thuyết, chưa phải năng lực đã kiểm chứng.
 
-## Nghiệm thu runtime bằng lô thật (30/11/2026)
+## Nghiệm thu runtime bằng lô thật (30/11/2026 — mốc lịch sử)
+
+> Các mục dưới là mốc 30/11. Trạng thái hiện tại 01/12 nằm ở mục “Nghiệm thu runtime tối ưu” phía trên.
 
 - [x] Lần đầu chạy `sp_run` từ đầu cho một lô **chưa hoàn tất** (`0011`–`0020`): 8/10 ID tới `waiting_social`, 4 lượt runner, tổng 15m08s.
 - [x] Runner tự mở trial sau khi bổ sung `retry-trial` (9/10 ID qua bước trial, trước đó 0/10).

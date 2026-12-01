@@ -14,7 +14,7 @@ Cập nhật 30/11/2026. Tài liệu này chốt cách biến các lượt chạ
 - **Việc lặp lại chạy bằng Python, không gọi model.** Mua token, nhập cookie, bấm các màn hình, ghi checkpoint đều là mã tất định. Agent không nằm trong vòng lặp thành công.
 - **Mỗi bước là một file tool gọi riêng**, có CLI riêng, exit code riêng và có thể chạy lại mà không làm lại bước trước.
 - **AI chỉ xử lý sự cố**: đọc một file incident, xem một ảnh, quyết định sửa selector, đổi token hay dừng. Không đọc log dài, không theo dõi từng màn hình.
-- **Chi phí đắt nhất là tiền mua token**, không phải token LLM. Guard: chỉ mua khi identity chưa có token; thay tối đa 2 lần và chỉ khi Instagram từ chối session rõ ràng.
+- **Chi phí đắt nhất là tiền mua token**, không phải token LLM. Guard: chỉ mua khi identity chưa có token; **thay tối đa 3 lần** (đổi từ 2 từ 30/11 vì token chết ~15%) và chỉ khi session bị từ chối rõ ràng. Health gate kiểm tra trước Collabs.
 
 ## 2. Bảng bước
 
@@ -112,7 +112,7 @@ Khuyến nghị:
 | AI | Có mặt trong lúc chạy để xử lý màn hình | Chỉ đọc incident khi exit 2 |
 | Checkpoint | Bảng `instagram_run` | Giữ nguyên, không đổi schema |
 
-Phần chưa làm: hàng đợi identity tự động từ CSV, cảnh báo Telegram khi incident, và chạy nền thường trú. Khi cần, thêm một scheduler gọi `ig_run.py`; không cần sửa các bước.
+**Cập nhật 01/12:** đã có `chain_run.py` (chuỗi 3 giai đoạn), `profile_queue.py` (tối đa ~8 profile active) và `sp_release.py`. Phần chưa làm: scheduler/Task Scheduler thường trú và cảnh báo Telegram khi incident. Khi cần, thêm scheduler gọi `chain_run.py`; không cần sửa các bước.
 
 ## 8. Áp dụng cho Shopify/Collabs (30/11/2026)
 
@@ -169,10 +169,10 @@ Khác biệt so với hai runtime trước:
 | Checkpoint | `instagram_run` | `signup_run` + `collabs_run` | `applications` + `brands.applied_creator` + `partnerships` + `apply_attempts` |
 | Cache | token file | checkpoint DB | survey/answers theo `(brand, persona)` |
 | Giới hạn ngoài | token/proxy | email/GPM | **10 application/tuần/tài khoản**; một brand một account |
-| Song song | một dải tuần tự | một dải tuần tự | nhiều account song song (`--workers`), mỗi account tuần tự + gap ngẫu nhiên |
+| Song song | `--workers 1..3` (mặc định 1), mỗi worker một profile/DB | như trên | nhiều account song song, mỗi account tuần tự + gap ngẫu nhiên |
 | Phiên | cookie IG | profile GPM | ping 6h giữ cookie 24h; browser khi cookie chết |
 | AI | chỉ incident | chỉ incident | **soạn free text**, có rule layer |
 
 Bài học áp dụng: cùng một lỗi chỉ ghi một incident có `step`/`reason`/`next_action`; tool đọc lại trạng thái nguồn trước khi thử lại (đặc biệt sau submit); mọi bước ghi đều có plan/commit; chi phí lặp lại nằm ở proxy và thời gian, không ở token LLM.
 
-Phần chưa làm: queue chung, cảnh báo Telegram khi `ap_run` trả exit `2`, chạy Task Scheduler cho keepalive/run, recycle brand sau khi hết danh sách, và module harvest/payout.
+**Cập nhật 01/12:** `chain_run.py` nối 3 giai đoạn và mint session tuần tự; `ap_recycle.py` đã có; 290 application đã nộp. Còn mở: Task Scheduler, cảnh báo Telegram khi `ap_run` exit `2`, và module harvest/payout.
