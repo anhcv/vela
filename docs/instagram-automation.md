@@ -150,7 +150,7 @@ Nguyên tắc: không bấm lại thao tác đã gửi khi kết quả chưa rõ
 - Chi phí: 6 token cho `0002`–`0005` (mốc đầu); **11 token cho `0021`–`0030`** (0022 mua 2 vì token đầu `token_invalid`); 0 token cho 20/31–40 vì Clonefbig HTTP 402. Giá mỗi token chưa ghi trong order record.
 - Việc dùng tài khoản mua sẵn phải tuân điều khoản Instagram/Shopify; rủi ro khoá tài khoản thuộc về vận hành.
 
-## 7. Thứ tự thực thi
+## 7. Thứ tự thực thi (kế hoạch ban đầu 30/11 — đã chạy xong)
 
 1. Chốt các quyết định còn mở (mục 8).
 2. Viết `clonefbig_client.py` + parser + kiểm thử offline.

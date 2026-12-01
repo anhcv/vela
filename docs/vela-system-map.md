@@ -187,13 +187,13 @@ Hermes hỗ trợ cấu hình effort theo model. DeepSeek API chấp nhận `non
 
 ## So với bản đồ đích
 
-| Điểm trong bản đồ | Hiện trạng 30/11/2026 | Khoảng trống |
+| Điểm trong bản đồ | Hiện trạng 30/11/2026 (cập nhật 01/12) | Khoảng trống |
 |---|---|---|
-| Điều phối và hàng đợi | `sp_run.py`, `ig_run.py` và `ap_run.py` điều phối một dải, có log/incident/exit code | Chưa có hàng đợi chung xuyên onboarding → apply → Ads |
+| Điều phối và hàng đợi | `chain_run.py` nối `sp_run` → `ig_run` → `sync-creators` → mint session → `ap_run`; `profile_queue.py` giữ ~8 profile active | Chưa có queue xuyên apply → Ads và scheduler thường trú |
 | Nhánh "cần chủ tài khoản?" | Instagram đã tự động bằng token mua sẵn; người chỉ vào khi IG challenge/OTP | Chưa có cảnh báo Telegram khi incident |
 | Đơn vị creator–brand | `creators.identity_id` nối hai DB; `applications` khóa creator–brand; `brands.applied_creator` giữ slot một account/brand; `partnerships` lưu link/terms | Chưa chạy một partnership thật tới payout |
-| Hồ sơ merchant | Pilot thật: `0002` × Ambered Ember thành công, partnership `10552292` PENDING; profile creator được điền Blake Adams | Chờ merchant duyệt; cần thêm brand để đo tỷ lệ duyệt |
-| Link affiliate | `ap_sync` lưu `partnerships.affiliate_link/code` + commission rules; `vela links` xuất cho Ads | Chưa có partnership approved để lấy link thật |
+| Hồ sơ merchant | **29 creator, 290 application** (3 approved, 286 submitted, 1 declined); pilot đầu `0002` × Ambered Ember PENDING | 11 ID chưa có IG; cần thêm brand để đo tỷ lệ duyệt |
+| Link affiliate | 3 approved, **1 link** (`jeans4you.shop/VATHUD6740`, `0015`); `ap_sync` lưu link/code + commission rules | 2 approved chưa có link; chưa có payout thật |
 | Phiên Collabs | `ap_keepalive` ping 6h, cookie trượt 24h, cache chỉ mở browser khi chết | Chưa đặt Task Scheduler; cần đo tỷ lệ phiên chết khi mở rộng |
 | Ads và đối soát | Có đối soát CSV, chưa nối MCC | Chờ quyền chỉ đọc MCC |
 | Báo cáo và cảnh báo | Dashboard HTML/JSON + live `--serve` + incident file | Chưa có kênh cảnh báo tự động |
@@ -202,7 +202,7 @@ Hermes hỗ trợ cấu hình effort theo model. DeepSeek API chấp nhận `non
 ## Thứ tự ghép chuỗi
 
 1. **Nối hai nhóm dữ liệu.** Đã thêm `creators.identity_id` và đồng bộ **29 tài khoản**; `ap_status`/`dashboard` đọc chung một DB. Nhánh IG đã nghiệm thu cho **29/40** ID (`0001`–`0019`, `0021`–`0030`); email Shopify vẫn là mốc riêng, không chặn Collabs/IG.
-2. **Đi hết một hồ sơ thật.** Catalog, policy, survey và draft đã có; còn một lần `ap_apply --commit` + `ap_sync` để đo thời gian, tỷ lệ lỗi và lấy link. Dùng đúng một cặp creator–brand trước khi mở lứa.
+2. **Đi hết một hồ sơ thật.** Catalog, policy, survey, draft, submit và sync đã chạy: **290 application**, 3 approved, 1 link; 10 creator mới `0021`–`0030` đã 10/10. Bản 30/11 chỉ có 1 pilot; nay đã mở rộng. Còn 110 application cho 11 ID chưa có IG.
 3. **Nối dữ liệu hiệu quả.** Nhập một export Ads và một bộ commission/hoàn/payout cùng kỳ. Sau khi đối soát đúng bằng file, gắn nguồn Ads chỉ đọc và cân nhắc thao tác ghi campaign với duyệt ngân sách.
 4. **Thử chạy liên tục.** Bật bộ điều phối và lệnh Telegram cố định. Nghiệm thu dừng, khởi động lại, chờ rồi tiếp tục, và gửi cùng sự kiện hai lần. Dùng Hermes cho câu lệnh tự nhiên khi luồng gọi script trực tiếp đã ổn định.
 
