@@ -4,6 +4,7 @@ Cập nhật 30/11/2026 · Bản thiết kế để tổ chức lại luồng đ
 
 Vela lấy **một quan hệ creator–brand** làm đơn vị vận hành. Một creator có thể có nhiều hồ sơ merchant. Khi một hồ sơ được duyệt và có link, link đó mới trở thành đầu vào của nhánh quảng cáo. Vela ghép kết quả affiliate với chi phí quảng cáo rồi cập nhật lãi/lỗ theo từng quan hệ.
 
+Cập nhật 01/12/2026: thêm hàng đợi profile (`profile_queue.py`), chain 3 giai đoạn (`chain_run.py`), restart an toàn (`sp_restart.py`). Trạng thái: 38/40 tới `waiting_social`, 29/40 nối IG, 290 application (3 approved, 1 link). Xem [status](status.md) và [báo cáo 01/12](reports/2026-12-01-system-status.md).
 ## Sơ đồ đích
 
 ```mermaid

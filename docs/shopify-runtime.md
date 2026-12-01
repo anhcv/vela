@@ -8,6 +8,11 @@ Mục tiêu của một dải identity là **`waiting_social`** (màn hình **Co
 python scripts/sp_run.py --identities 6-10 --json
 ```
 
+Cập nhật 01/12/2026. Trạng thái hiện tại: **38/40** identity tới `waiting_social` (`0001`–`0033`, `0036`–`0040`). `0034`/`0035` còn 405 trial; `0031` đã qua 405 sau cooldown. 11 ID còn lại chờ token IG, không liên quan Shopify.
+
+- Hàng đợi profile: `profile_queue.py` giữ tối đa ~8 active, `sp_release.py` trả browser ID đã xong; mọi lần start đi qua `profile-start.lock`.
+- Restart an toàn: `sp_restart.py` chỉ reset khi không có thư/Admin/trial checkout; đã dùng cho `0020` (thành công) và `0034`/`0035`.
+- Chuỗi 3 giai đoạn: `chain_run.py`; test hiện **152 bài**. Báo cáo: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 ## 1. Nguyên tắc
 
 - **Việc lặp lại chạy bằng Python, không gọi model.** Mở profile, điền form, bấm nút, chờ thư, chọn onboarding đều tất định.

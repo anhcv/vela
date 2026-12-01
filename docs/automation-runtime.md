@@ -2,6 +2,13 @@
 
 Cập nhật 30/11/2026. Tài liệu này chốt cách biến các lượt chạy thủ công thành công thành runtime lặp lại được, và chỗ nào thực sự cần AI. Thiết kế luồng Instagram nằm ở [instagram-automation.md](instagram-automation.md); bản đồ tác vụ tổng thể ở [vela-system-map.md](vela-system-map.md).
 
+## 0. Cập nhật 01/12/2026
+
+- Chuỗi chuẩn: `sp_run` → `ig_run` → `vela sync-creators` → mint session Collabs tuần tự → `ap_run`; gói trong `scripts/chain_run.py`.
+- Mỗi worker có DB riêng (WAL, busy_timeout 5s), lease profile, focus mutex chỉ khi challenge; `--workers 1..3`, mặc định 1.
+- Metrics mỗi batch: n/median/p90 từng bước, lỗi theo reason, recovery, token/ID, focus waits trong `.local/logs/{sp,ig}/metrics-*.json`.
+- Không AI trong vòng lặp; AI chỉ draft free-text và đọc incident. Test: **152 bài**.
+
 ## 1. Nguyên tắc
 
 - **Việc lặp lại chạy bằng Python, không gọi model.** Mua token, nhập cookie, bấm các màn hình, ghi checkpoint đều là mã tất định. Agent không nằm trong vòng lặp thành công.

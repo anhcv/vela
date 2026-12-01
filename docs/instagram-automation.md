@@ -4,6 +4,14 @@ Bản nháp thiết kế 30/11/2026. Đây là kế hoạch thực thi cho giai 
 
 Đọc kèm: [trạng thái](status.md), [runbook](operations.md), [handoff Instagram](../handoffs/2026-11-29-instagram.md), [checklist](vela-checklist.md).
 
+## 0. Cập nhật 01/12/2026
+
+- **29/40** identity đã nối IG `waitlist_ineligible`: `0001`–`0019`, `0021`–`0030`.
+- 11 ID còn lại (`0020`, `0031`–`0040`) chưa có token vì **Clonefbig hết số dư** (HTTP 402). Mua theo lô 3–5, không mua trùng.
+- Mỗi profile một hard session; proxy chỉ cho ~8–10 profile đồng thời. Dùng `profile_queue.py` + `sp_release.py`, mint session tuần tự, không reset profile.
+- Watchdog 60s/màn, tối đa 2 lần phục hồi rồi `needs_human`; không reload tab OAuth. Health gate kiểm session trước Collabs.
+- Chi tiết đo N=1/N=2: [optimization](experiments/2026-11-30-optimization.md); báo cáo tổng: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
+
 ## 1. Phạm vi
 
 | Hạng mục | Giá trị |

@@ -17,16 +17,45 @@ Ngày 28/11/2026, đã chọn Shopify Collabs và Google Ads. Anh đã có MCC. 
 | Hiểu hệ thống mentor | Đã có [tài liệu tham chiếu](docs/collabs-agent-reference.md) theo tiến trình, dữ liệu, lỗi và các chi tiết chưa xác minh. |
 | Lõi nghiệp vụ local | Python + SQLite schema 7; nhập catalog thật 18.992 URL duy nhất, bổ sung GID/store/category/policy, nhập lại thêm 0. Có đăng ký creator + mapping identity, brand slot một account, recycle, lịch sử sự kiện, đếm theo lứa, ghi hoa hồng/hoàn/chi phí/payout. |
 | AI theo form | Có bản offline, rule layer và hai adapter API tùy chọn. `ap_draft` đã chạy DeepSeek thật cho pilot, kiểm style/shape trước khi lưu. |
-| Apply brand | Catalog **16.272 brand trong pool allowed**; **19 tài khoản**; API creator xác minh live; **190 application** (2 approved, 187 submitted, 1 declined), **177 partnership record**, **1 affiliate link**; dashboard tĩnh + live; keepalive giữ phiên. **0 quota còn lại** (chờ 07/12). Xem [brand-apply.md](docs/brand-apply.md). |
+| Apply brand | Catalog **16.272 brand trong pool allowed**; **29 tài khoản**; **290 application** (3 approved, 286 submitted, 1 declined), **275 partnership record**, **1 affiliate link**; dashboard tĩnh + live; keepalive giữ phiên. **0 quota còn lại** cho 29 account (chờ 07/12). Xem [brand-apply.md](docs/brand-apply.md). |
 | Ads và bot | Có trình đối soát file chuẩn hóa, Telegram console và tổng hợp ngày tùy chọn. Kiểm thử local. Chưa kết nối MCC, API model hoặc Telegram thật, chưa bật campaign, chưa cài tác vụ thường trú. |
-| Instagram → Collabs | Đã tự động hóa cho `0002`–`0005` và backfill `0001`: mua token, nhập cookie, chuyển Instagram professional, cấp quyền Collabs, dừng ở `waitlist_ineligible`. Xem [handoff](handoffs/2026-11-30-instagram-automation.md). Đã tách thành tool gọi riêng và runner không dùng model: [runtime](docs/automation-runtime.md). |
+| Instagram → Collabs | **29/40** đã nối IG: `0001`–`0019`, `0021`–`0030`. 11 ID còn lại chờ token Clonefbig. Đã tách thành tool gọi riêng, runner không dùng model, watchdog + health gate: [runtime](docs/automation-runtime.md). |
 | Thử nghiệm kinh doanh | Cần một mẫu hồ sơ thật, offer cho phép kênh dự kiến, bằng chứng quyền dùng hồ sơ và mức lỗ tối đa. Các con số 1.000 tài khoản/ngày và 10.000 hồ sơ/ngày là giả thuyết công suất. |
 
-## Thứ tự tiếp tục
+## Kế hoạch triển khai hiện tại (01/12/2026)
 
-- Khi Anh giao một dải mới, tiếp tục Shopify trial → Collabs → `waiting_social` theo [quy trình chuẩn](docs/operations.md#quy-trình-chuẩn-cho-lô-identity). Tiếp tục từ checkpoint của từng ID, dùng dữ liệu đã duyệt và cấp GPM profile nếu còn thiếu.
-- Instagram giai đoạn 1 đã xong cho `0001`–`0005`. Xác minh email Shopify vẫn theo dõi riêng.
-- Apply brand: pilot đã xong (`0002` × Ambered Ember, PENDING). Bước tiếp theo: chờ duyệt để `ap_sync` + `vela links` lấy link; chạy thêm brand còn quota (9 lượt); đặt lịch `ap_keepalive --due` và `ap_run --all` khi mở lô 50 account/ngày; chốt cooldown recycle declined (30/60/90 ngày).
+### Giai đoạn A — đóng 0001–0040 (cần Anh nạp Clonefbig)
+
+1. Nạp số dư Clonefbig; mua **11 token** cho `0020`, `0031`–`0040` (mua theo lô 3–5, chạy hết rồi mua tiếp).
+2. Chạy IG cho 11 ID, sync creator, nộp **10 application/account** (110 app) → tổng **400 application**.
+3. Xử lý `0034`/`0035`: còn 405 trial; thử lại sau cooldown, nếu vẫn lỗi cần người mở profile.
+4. Nghiệm thu: 40/40 `waiting_social`, 40/40 IG `waitlist_ineligible`, 400 application, 0 mua token trùng.
+
+Lệnh chuỗi:
+
+```powershell
+python scripts/chain_run.py --identities 20,31-40 --stages instagram,apply --commit --workers 2 --json
+python scripts/sp_run.py --identities 34,35 --workers 1 --json
+```
+
+### Giai đoạn B — vòng quota tuần (07/12)
+
+1. Chờ cửa sổ 7 ngày trượt; chạy `ap_keepalive --due` định kỳ để giữ phiên.
+2. `ap_recycle` declined 7 ngày / pending 14 ngày; mỗi account 10 application/tuần.
+3. Mục tiêu tuần: 40 account × 10 = **400 application/tuần**; đo tỷ lệ approve/link.
+
+### Giai đoạn C — mở 50 account/ngày
+
+1. Chỉ mở thêm khi Clonefbig đủ số dư và proxy có thêm hard session (hiện ~8–10).
+2. Giữ N=2 cho onboarding; AP có thể 3 worker (HTTP) sau khi đo.
+3. Đặt Task Scheduler cho `chain_run`/keepalive; theo dõi RAM (đỉnh ~19,8 GB khi 20+ browser), incident và tỷ lệ token chết.
+4. Không tăng N=3 onboarding trước khi có bằng chứng proxy/RAM ổn định.
+
+### Nguyên tắc cố định
+
+- Một brand một account; brand approved bỏ qua vĩnh viễn; restricted ngoài pool apply.
+- Không reset profile, không tạo profile mới để retry; ID kẹt người dùng `needs_human`.
+- AI chỉ dùng cho draft free-text và đọc incident; mọi bước lặp chạy tool Python.
 
 **Sau mốc Instagram**
 

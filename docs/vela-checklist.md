@@ -156,6 +156,27 @@ Cập nhật 29/11/2026. Đây là bản để Anh review và định hướng b
 - [ ] SP cho 0034/0035: còn 405 trial; cần cooldown/người kiểm tra.
 - [ ] Apply đủ 10 cho 20, 31-40 sau khi có IG: 11 account × 10 = 110 app còn lại để đạt 400.
 
+## Kế hoạch triển khai còn lại (01/12/2026)
+
+### A. Đóng 0001–0040
+
+- [ ] Nạp Clonefbig và mua 11 token IG cho 0020, 0031–0040 (mua theo lô, không mua trùng).
+- [ ] 0034/0035: chạy lại sau cooldown; nếu vẫn 405, người mở profile kiểm tra.
+- [ ] Chạy IG 11 ID, sync creator, nộp 10 app/account (110 app) → tổng 400.
+- [ ] Nghiệm thu 40/40 waiting_social, 40/40 IG, 400 application, 0 mua trùng.
+
+### B. Vòng quota tuần
+
+- [ ] Giữ 40 phiên bằng ap_keepalive --due trước 07/12.
+- [ ] Recycle declined 7 ngày / pending 14 ngày; chạy 400 application/tuần.
+- [ ] Đo approve/link, thời gian/ID, tỷ lệ token chết và chi phí AI.
+
+### C. Mở 50 account/ngày
+
+- [ ] Chỉ mở khi có thêm hard session proxy và số dư token.
+- [ ] Giữ N=2 onboarding; AP 3 worker sau khi đo; đặt Task Scheduler cho chain_run/keepalive.
+- [ ] Theo dõi RAM/proxy/incident; không tăng N=3 trước bằng chứng.
+
 ## Quyết định cần Anh review
 
 1. Quy tắc tên email và hậu tố khi trùng cụ thể là gì? Lô đầu đã chốt 1.000; lô bổ sung tạm mặc định 1.000.

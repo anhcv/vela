@@ -1,6 +1,6 @@
 # Vela · Trạng thái hiện tại
 
-Cập nhật 01/12/2026. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành.
+Cập nhật 01/12/2026 10:20. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
 ## Runtime 50/ngày (01/12/2026)
 
@@ -13,6 +13,33 @@ Cập nhật 01/12/2026. Đây là nơi bàn giao mốc hiện hành. Ghi bằng
 | Apply | **290 application**; **3 approved**, 286 submitted, 1 declined; **1 link**; 275 partnership. `0021`–`0030` đủ **10/10** mỗi account; `0001`–`0019` đủ 10/10. |
 
 Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-optimization.md), [handoff runtime](../handoffs/2026-11-30-runtime-50day.md).
+
+## Kế hoạch triển khai (01/12/2026)
+
+### A. Đóng 0001–0040 — cần nạp Clonefbig
+
+| Bước | Việc | Lệnh / điều kiện |
+|---|---|---|
+| A1 | Nạp số dư, mua **11 token** cho 0020, 0031–0040 | mua theo lô 3–5; chạy IG cho 20,31-33,36-40 trước, 34/35 sau khi SP xong |
+| A2 | Chạy IG cho 11 ID, sync creator | chain_run.py --identities 20,31-40 --stages instagram,apply --commit --workers 2 |
+| A3 | Nộp 10 app/account cho 11 ID mới (110 app) | ap_run --identities 20,31-40 --commit --workers 2 --max-apply 10 |
+| A4 | Xử lý 0034/0035 (405 trial) | sp_restart.py --identities 34,35 + sp_run; nếu vẫn 405 thì người kiểm tra |
+| A5 | Nghiệm thu | 40/40 waiting_social, 40/40 IG, **400 application**, 0 mua trùng |
+
+### B. Vòng quota tuần (07/12)
+
+1. ap_keepalive.py --due mỗi vài giờ để giữ 40 phiên.
+2. Khi quota trượt: ap_recycle declined 7 ngày / pending 14 ngày.
+3. Mục tiêu 40 × 10 = **400 application/tuần**; đo approve/link, thời gian/ID.
+
+### C. Mở 50 account/ngày
+
+1. Chỉ mở khi Clonefbig đủ số dư và proxy có thêm hard session (hiện ~8–10).
+2. Giữ N=2 onboarding; AP có thể 3 worker HTTP sau khi đo.
+3. Đặt Task Scheduler cho chain_run + keepalive; theo dõi RAM (~19,8 GB khi 20+ browser) và token chết.
+4. Không tăng N=3 onboarding trước khi có bằng chứng ổn định.
+
+**Không làm:** thay identity, tạo GPM profile mới để retry, reset profile, mua token khi chưa rõ số dư/đơn cũ.
 
 ## Đã chạy hết quota (30/11/2026)
 

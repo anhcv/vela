@@ -4,6 +4,14 @@
 
 Bản local ngày 28/11/2026 dùng Python 3.11 và thư viện chuẩn. Chạy từ thư mục repo. CLI ghi nghiệp vụ vào SQLite. Bot đọc cùng DB. Chương trình đối soát CSV dành cho Ads có thể chạy riêng khi chưa đủ chi tiết để nhập từng đơn vào sổ cái.
 
+## Trạng thái 01/12/2026 và thứ tự chạy
+
+- **38/40** identity tới Collabs `waiting_social` (`0001`–`0033`, `0036`–`0040`); `0034`/`0035` còn 405 trial.
+- **29/40** đã nối IG (`0001`–`0019`, `0021`–`0030`); 11 ID chờ token Clonefbig (`0020`, `0031`–`0040`).
+- **290 application**: 3 approved, 286 submitted, 1 declined, 1 link; 29 account đủ 10/10; quota trượt ~07/12.
+- Chặn: Clonefbig HTTP 402, proxy ~8–10 hard session. Kế hoạch A/B/C ở [PLAN](../PLAN.md); trạng thái chi tiết ở [báo cáo 01/12](reports/2026-12-01-system-status.md).
+
+Chuỗi 3 giai đoạn: `python scripts/chain_run.py --identities N-M --stages onboard,instagram,apply --commit --workers 2 --json`. Trước khi apply song song, chain mint session Collabs tuần tự; `profile_queue.py` giữ tối đa ~8 profile active.
 ## Giai đoạn 1 trên Windows
 
 | Phần việc | Lệnh hoặc thao tác | Kết quả |

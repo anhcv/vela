@@ -1,5 +1,7 @@
 # Báo cáo tổng hợp hệ thống · 30/11/2026
 
+> Báo cáo kế tiếp (01/12/2026): [2026-12-01-system-status](2026-12-01-system-status.md). Báo cáo này giữ nguyên làm mốc lịch sử 30/11.
+
 Báo cáo này gộp ba luồng đang chạy của Vela: tạo tài khoản Collabs, nối Instagram, và apply brand tự động. Số liệu lấy từ SQLite local, API Collabs và lần chạy thật ngày 30/11. Tài liệu kỹ thuật tương ứng: [Shopify runtime](../shopify-runtime.md), [Instagram runtime](../automation-runtime.md), [Apply brand](../brand-apply.md), [API Collabs](../collabs-api.md), [bộ luật viết](../apply-style.md).
 
 > **Cập nhật 21:36 30/11 (đã chạy hết quota):** **190 application**: **2 approved**, 187 submitted, 1 declined; **177 partnership record**, **1 affiliate link** (`jeans4you.shop/VATHUD6740`). 19/19 account đủ 10/10, không còn quota. Survey 812 brand; 24 closed, 10 mismatch. Carabux (adult) bị đánh dấu prohibited sau khi đã nộp. Trạng thái và lệnh tiếp tục ở [handoff 190 application](../../handoffs/2026-11-30-190-applications.md).

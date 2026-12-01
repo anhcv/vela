@@ -2,6 +2,18 @@
 
 Cập nhật 30/11/2026. Thiết kế và runtime của nhánh “creator → brand application → duyệt → link”. API chi tiết ở [collabs-api.md](collabs-api.md); giọng văn và kiểm tra câu trả lời ở [apply-style.md](apply-style.md); trạng thái hiện hành ở [status.md](status.md).
 
+## 0. Cập nhật 01/12/2026
+
+| Mốc | Giá trị |
+|---|---|
+| Creator đã sync | **29** |
+| Application | **290**: 3 approved, 286 submitted, 1 declined |
+| Partnership / link | **275** record; **1 affiliate link** |
+| Quota tuần | **0** cho 29 account; quota trượt khoảng **07/12** |
+| Việc tiếp | 11 account chưa có IG (`0020`, `0031`–`0040`) → sau khi mua token, sync creator và nộp 10 app/account (110 app) để đạt 400 |
+
+AP không cần browser khi đã có session; mint session tuần tự trước để tránh `ProxyCheckFailed`. AI chỉ dùng cho câu free-text theo brand.
+
 ## 1. Mục tiêu và ràng buộc thật
 
 Mục tiêu: mỗi tài khoản Collabs rà form của brand trong catalog, soạn câu trả lời có dữ kiện, nộp application, ghi trạng thái, và khi brand duyệt thì lấy affiliate link để chuyển sang nhánh Ads.

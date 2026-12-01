@@ -2,6 +2,13 @@
 
 Vela kết nối creator với chương trình affiliate, theo dõi hồ sơ và link, rồi đối soát hoa hồng với chi phí quảng cáo.
 
+## Trạng thái nhanh (01/12/2026)
+
+- **38/40** identity đã tới Collabs `waiting_social`; **29/40** đã nối Instagram.
+- **290 application**: 3 approved, 286 submitted, 1 declined, 1 affiliate link; 29 creator đủ 10/10 tuần.
+- Chặn: **Clonefbig hết số dư** (11 token IG) và **proxy ~8–10 hard session**. `0034`/`0035` còn 405 trial.
+- Kế hoạch và lệnh tiếp theo: [PLAN.md](PLAN.md), [trạng thái](docs/status.md), [báo cáo 01/12](docs/reports/2026-12-01-system-status.md).
+
 ## Bắt đầu
 
 - [AGENTS.md](AGENTS.md) hướng dẫn mở phiên và thao tác theo phạm vi Anh giao.

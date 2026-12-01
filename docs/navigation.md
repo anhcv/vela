@@ -22,9 +22,12 @@ Bắt đầu ở [AGENTS.md](../AGENTS.md), xem [trạng thái](status.md), rồ
 | [brand-apply.md](brand-apply.md) | Runtime apply brand: dữ liệu catalog, policy Google Ads, quota, tool, dashboard, so với bản đồ | Đổi luồng survey/draft/submit/sync hoặc thêm tool |
 | [collabs-api.md](collabs-api.md) | API creator của Collabs: xác thực CSRF, endpoint, 70 operation name, field tối thiểu, giới hạn | Đổi API, thêm operation hoặc cập nhật inventory |
 | [apply-style.md](apply-style.md) | Bộ luật viết câu trả lời application, cấm cụm AI, rule boilerplate, ví dụ | Đổi giọng văn, model hoặc tiêu chí duyệt đáp án |
-| [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md) | Báo cáo tổng hợp ba luồng, số đo, so với bản đồ và việc tiếp theo | Có mốc tổng kết mới |
+| [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md) | Báo cáo tổng hợp ba luồng (mốc 30/11) | Tra lịch sử |
+| [reports/2026-12-01-system-status.md](reports/2026-12-01-system-status.md) | Trạng thái 01/12: 38/40 SP, 29/40 IG, 290 app, blocker token/proxy, kế hoạch A/B/C | Có mốc tổng kết mới |
 | [handoffs/2026-11-30-pause-resume.md](../handoffs/2026-11-30-pause-resume.md) | Trạng thái tạm dừng, lỗi đã gặp, lệnh và checklist khi Anh nói “làm tiếp” | Mỗi lần tạm dừng/bàn giao |
 | [handoffs/2026-11-30-190-applications.md](../handoffs/2026-11-30-190-applications.md) | Kết quả chạy hết quota: 190 application, 2 approved, 1 link, lỗi và việc tiếp theo | Sau lượt chạy 19 account |
+| [handoffs/2026-11-30-runtime-50day.md](../handoffs/2026-11-30-runtime-50day.md) | Đo N=1/N=2, watchdog, worker pool, proxy queue, lỗi runtime | Tra kết quả tối ưu runtime |
+| [handoffs/2026-12-01-deployment-plan.md](../handoffs/2026-12-01-deployment-plan.md) | Trạng thái 01/12 và kế hoạch đóng 0001–0040 | Bàn giao phiên hiện tại |
 
 Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó ảnh hưởng cách mở phiên thì cập nhật phần chỉ dẫn ngắn trong `AGENTS.md`. Khi chạy ra kết quả, cập nhật `status.md` và tick checklist nếu đã đủ bằng chứng.
 
@@ -36,6 +39,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | Nối Instagram cho `0001` | [Handoff Instagram](../handoffs/2026-11-29-instagram.md) | [Trạng thái](status.md) |
 | Nối Instagram tự động cho `0002`–`0005` | [Runtime](automation-runtime.md) | [Runbook](operations.md#instagram-tự-động-giai-đoạn-1), [trạng thái](status.md) |
 | Lỗi GPM, Gmail hoặc proxy | [Runbook](operations.md#giai-đoạn-1-trên-windows) | [Handoff API và pilot](../handoffs/2026-11-29-api-setup-and-five-profiles.md), [lịch sử sự cố GPM](../handoffs/2026-11-28-gpm-profile-startup.md) |
+| Chạy trọn chuỗi 3 giai đoạn | [chain_run.py](../scripts/chain_run.py) và [báo cáo 01/12](reports/2026-12-01-system-status.md) | [PLAN](../PLAN.md), [status](status.md), [brand-apply](brand-apply.md) |
 | Làm form brand, ghi link hoặc đối soát Ads | [Runtime apply brand](brand-apply.md) và [API Collabs](collabs-api.md) | [Bộ luật viết](apply-style.md), [checklist](vela-checklist.md), [sơ đồ hệ thống](vela-system-map.md) |
 | Tra tài liệu mentor hoặc lịch sử pilot | [Phân tích Collabs Agent](collabs-agent-reference.md) | [CLI mentor](../resources/collabs_agent_tool.md), [lưu trữ](archive/) |
 
@@ -78,6 +82,10 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | [ap_recycle.py](../scripts/ap_recycle.py) | Mở lại brand declined sau cooldown để account khác nộp vòng sau |
 | [ap_run.py](../scripts/ap_run.py), [ap_status.py](../scripts/ap_status.py) | Chạy cả dải (song song theo account) và đọc trạng thái không mở browser |
 | [ap_dashboard.py](../scripts/ap_dashboard.py) | Sinh dashboard HTML/JSON từ SQLite; `--serve` cho bản live tự làm mới |
+| [chain_run.py](../scripts/chain_run.py) | Chuỗi 3 giai đoạn: sp_run → ig_run → sync-creators → mint session → ap_run |
+| [profile_queue.py](../scripts/profile_queue.py), [sp_release.py](../scripts/sp_release.py) | Hàng đợi profile theo hạn mức proxy; trả browser ID đã xong |
+| [sp_restart.py](../scripts/sp_restart.py) | Restart onboarding Shopify an toàn, không tạo profile/identity mới |
+| [runtime_guard.py](../scripts/runtime_guard.py), [runtime_pool.py](../scripts/runtime_pool.py) | Watchdog/phục hồi; lease, focus mutex, DB WAL |
 | [draft_application.py](../scripts/draft_application.py) | Soạn nháp form offline hoặc qua adapter model từ dữ kiện đã xác minh |
 | [ads_review.py](../scripts/ads_review.py) | Đối soát chi phí Ads và hoa hồng từ CSV chuẩn |
 | [telegram_console.py](../scripts/telegram_console.py) | Lệnh Telegram cố định và tổng hợp theo lịch tùy chọn |

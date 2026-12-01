@@ -79,7 +79,18 @@ python scripts/chain_run.py --identities 20,32-40 --stages apply --commit --work
 - **AI cost**: draft free-text mới cho 10 persona; theo dõi số lần gọi và cache trước khi mở 50 account/ngày.
 - **Chưa có scheduler**: nên đặt `ap_keepalive --due` và `chain_run` theo lịch sau khi 40 account ổn định.
 
-## 8. Bằng chứng
+
+## 8. Kế hoạch triển khai A/B/C
+
+| Giai đoạn | Việc | Điều kiện hoàn tất |
+|---|---|---|
+| A. Đóng 0001–0040 | Nạp Clonefbig, mua 11 token, IG cho 20/31–40, 34/35 405, apply 110 app | 40/40 `waiting_social`, 40/40 IG, 400 application |
+| B. Vòng quota tuần | Keepalive 40 phiên, recycle 7/14, 400 app/tuần | 07/12 quota trượt; đo approve/link |
+| C. Mở 50/ngày | Thêm hard session + số dư, N=2 onboarding, AP 3 worker, scheduler | RAM/proxy ổn định, không incident hệ thống |
+
+Chi tiết và lệnh: [PLAN.md](../../PLAN.md). Nguyên tắc: không thay identity, không tạo profile mới, không reset profile; AI chỉ draft/incident.
+
+## 9. Bằng chứng
 
 - Identity/IG: `.local/vela-identities.sqlite3`; incident `.local/incidents/{sp,ig}/<id>.json`.
 - Apply: `.local/vela.sqlite3`; log `.local/logs/ap/`; dashboard `reports/dashboard.html`.

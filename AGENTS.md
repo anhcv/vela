@@ -2,13 +2,21 @@
 
 Đọc file này trước. Dùng [bản đồ điều hướng](docs/navigation.md) để chọn tài liệu của đúng bước. Kiểm tra [trạng thái hiện tại](docs/status.md) trước khi tiếp tục công việc đang dở.
 
+## Trạng thái hiện tại (01/12/2026)
+
+- **38/40** identity đã tới Collabs `waiting_social` (`0001`–`0033`, `0036`–`0040`); `0034`/`0035` còn 405 trial.
+- **29/40** đã nối Instagram `waitlist_ineligible` (`0001`–`0019`, `0021`–`0030`). 11 ID còn lại chờ token: `0020`, `0031`–`0040`.
+- **290 application**: 3 approved, 286 submitted, 1 declined; 1 affiliate link; **29 creator đủ 10/10 tuần**. Quota trượt khoảng **07/12**.
+- Chặn hiện tại: **Clonefbig hết số dư** (HTTP 402) và **proxy/GPM ~8–10 hard session đồng thời**. Không thay identity, không tạo GPM profile mới, không reset profile.
+- Chuỗi chuẩn: `scripts/chain_run.py` (`sp_run` → `ig_run` → `sync-creators` → mint session tuần tự → `ap_run`). Chi tiết ở [status](docs/status.md) và [báo cáo 01/12](docs/reports/2026-12-01-system-status.md).
+
 ## Việc tiếp theo
 
-Khi Anh giao một dải identity như `0006`–`0010`, tiếp tục **onboarding đến `waiting_social`** theo [quy trình chuẩn](docs/operations.md#quy-trình-chuẩn-cho-lô-identity). Đây là luồng đã chạy trên `0001`–`0005`: mở Shopify trial qua `www.shopify.com/signup`, dùng cùng tài khoản vào `collabs.shopify.com`, rồi dừng tại **Connect your social accounts**. Link merchant và lời mời thuộc bước nộp hồ sơ brand. Chỉ xử lý yêu cầu đó trong onboarding nếu màn hình thực tế chặn ở đúng bước ấy.
+Khi Anh giao một dải identity mới, tiếp tục **onboarding đến `waiting_social`** theo [quy trình chuẩn](docs/operations.md#quy-trình-chuẩn-cho-lô-identity). Trước mắt, sau khi nạp Clonefbig: mua 11 token cho `0020`, `0031`–`0040`, chạy IG, sync creator và nộp 10 application/account; xử lý `0034`/`0035` nếu 405 còn. Đây là luồng đã chạy trên `0001`–`0005`: mở Shopify trial qua `www.shopify.com/signup`, dùng cùng tài khoản vào `collabs.shopify.com`, rồi dừng tại **Connect your social accounts**. Link merchant và lời mời thuộc bước nộp hồ sơ brand. Chỉ xử lý yêu cầu đó trong onboarding nếu màn hình thực tế chặn ở đúng bước ấy.
 
 `data/final_identity_list.csv` chứa danh sách identity Anh đã xác thực. Đối chiếu alias với SQLite và lấy mapping GPM, checkpoint từ SQLite. Chạy cả dải bằng `python scripts/sp_run.py --identities N-M --json`; runner tự cấp profile còn thiếu, mở trial, tạo tài khoản, xác thực email và onboarding Collabs rồi dừng ở `waiting_social`. Chỉ đọc incident và ảnh khi lệnh trả exit `2`; không theo dõi từng màn hình. Khi cần đúng một bước, dùng tool `sp_*` theo [runtime Shopify/Collabs](docs/shopify-runtime.md). Tiếp tục ngay với dòng hợp lệ mà không hỏi lại từng creator. Chỉ hỏi khi có ID hoặc trường cụ thể bị thiếu, xung đột, nằm ngoài danh sách đã duyệt hoặc gặp bước cần người xử lý.
 
-Instagram giai đoạn 1 đã xong cho `0001`–`0005`: Collabs hiển thị **Connected** đúng handle và ở màn hình `waitlist_ineligible`. Khi Anh giao chạy thêm hoặc làm lại, chạy `python scripts/ig_run.py --identities N-M --json` theo [runtime](docs/automation-runtime.md). Chỉ mở incident khi lệnh trả exit `2`; không theo dõi từng màn hình. Token chỉ nằm ở `.local/instagram-tokens.json`; không in, không chép sang tài liệu hay Git.
+Instagram đã nối cho **29/40** identity (`0001`–`0019`, `0021`–`0030`); 11 ID còn lại chờ token Clonefbig. Khi có token, chạy `python scripts/ig_run.py --identities N-M --json` hoặc `chain_run.py` theo [runtime](docs/automation-runtime.md). Chỉ mở incident khi lệnh trả exit `2`; không theo dõi từng màn hình. Token chỉ nằm ở `.local/instagram-tokens.json`; không in, không chép sang tài liệu hay Git.
 
 Apply brand đã có runtime riêng: `python scripts/ap_run.py --identities N-M --json` là kế hoạch, thêm `--commit` mới survey/nộp. Thiết kế, quota và lệnh từng bước ở [brand-apply.md](docs/brand-apply.md); API ở [collabs-api.md](docs/collabs-api.md); giọng văn ở [apply-style.md](docs/apply-style.md). Mỗi tài khoản bị giới hạn **10 application/tuần**, nên không chạy vét cạn và không tự tăng `--max-apply` khi chưa được giao. Nộp là hành động thật: chỉ chạy `ap_apply --commit` cho brand Anh đã duyệt, đọc plan trước, và ghi bằng chứng vào `docs/status.md`. Bước soạn câu trả lời cần `DEEPSEEK_API_KEY` trong `.env`; nếu thiếu, tool dừng ở `needs_human` và không nộp. Giữ phiên bằng `python scripts/ap_keepalive.py --due` mỗi vài giờ; một brand chỉ một account nộp, và chỉ mở lại brand cũ bằng `ap_recycle.py` sau cooldown.
 
