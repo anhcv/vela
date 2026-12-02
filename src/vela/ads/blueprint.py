@@ -1,18 +1,19 @@
-"""Immutable campaign blueprints with hard money, bid and copy invariants.
+"""Immutable brand campaign blueprints with hard money, bid and copy invariants.
 
-A blueprint is the only object deployment may send. Version 2 keeps the money
-invariants of version 1 and adds the mentor's campaign shape:
+Version 3 is brand-only, because that is the only shape the economics survive: the
+campaign bids on the domain, the short domain, the brand and the brand's product
+words, and never on a generic query. One ad group, at most fifteen keywords, one
+RSA whose headlines carry those keywords, four descriptions that all name the
+brand, six sitelinks, four callouts, and whatever snippets and image the page
+gave us.
 
-* three tiers named for what they bid on, not for what they look like;
-* one keyword-priced bid per tier instead of one bid for everything;
-* a tier is deployable only when its measured top-of-page CPC fits under this
-  campaign's bid cap *and* under the economics ceiling, so a campaign that
-  cannot buy a click is refused before it is created;
-* one RSA of fifteen headlines, four descriptions and two paths per tier, plus
-  six campaign sitelinks and four callouts.
+The bid comes from the *low* end of the planner's top-of-page range, not the high
+end: the high end is what a national retailer pays for the same string, and the
+brand owner should not fight that auction. When the planner has no estimate at
+all, the tier bids a floor and says so (`cpc_source: "assumed_floor"`).
 
-Validation is a hard gate with stable codes, and `deployable` is recomputed from
-the numbers rather than trusted, so a hand-edited payload cannot claim a tier is
+Validation is a hard gate with stable codes. `deployable` is recomputed from the
+numbers rather than trusted, so a hand-edited payload cannot claim a tier is
 affordable.
 """
 
@@ -27,22 +28,25 @@ from zoneinfo import ZoneInfo
 
 from . import creative, econ, store
 
-SCHEMA_VERSION = 2
-BUDGET_VND = 450_000
+SCHEMA_VERSION = 3
+MODE = "brand"
+BUDGET_VND = 50_000
 DAILY_CAP_VND = 1_000_000
 TOTAL_CAP_VND = 20_000_000
-MAX_CPC_VND = 500
+BID_CAP_VND = 500
+BRAND_BID_CAP_VND = 3_000
+FLOOR_CPC_VND = 300
 HARD_CEILING_VND = 1000
 TRANCHE_DAYS = 7
-MIN_PER_GROUP = 3
-MAX_PER_GROUP = 8
-MIN_MONTHLY_VOLUME = 100
-BID_REACH = 0.75
-AD_GROUPS = ("core_brand", "product_terms", "long_tail")
-GROUP_TITLES = {"core_brand": "Core Brand", "product_terms": "Product Terms",
-                "long_tail": "Long Tail"}
+MIN_KEYWORDS = 3
+MAX_KEYWORDS = 15
+MIN_BRAND_VOLUME = 10
+REFERENCE_TOLERANCE = 2.0
+BRAND_CVR_FLOOR = 0.03
+AD_GROUP = "core_brand"
+GROUP_TITLE = "Brand"
 KNOWN_TOKENS = {"jeans4you": "J4Y", "zero waste mvmt": "ZWM", "cross & crown": "CC",
-                "art-o-rama": "AOR"}
+                "art-o-rama": "AOR", "art o rama": "AOR", "taylor mafia": "TMS"}
 NEGATIVE_KEYWORDS = [
     "free", "used", "second hand", "repair", "tutorial", "how to", "jobs",
     "wholesale", "dropship", "aliexpress", "knockoff", "sewing pattern",
@@ -79,7 +83,7 @@ def campaign_token(brand_name: str) -> str:
 
 
 def campaign_name(offer: dict) -> str:
-    return "VL-" + campaign_token(offer.get("brand_name")) + "-US-SRCH-PROD-V02"
+    return "VL-" + campaign_token(offer.get("brand_name")) + "-US-SRCH-BRAND-V03"
 
 
 def _iso_date(value):
@@ -95,21 +99,25 @@ def _number(value):
     return value
 
 
-def tier_state(group: dict, campaign_cap, econ_ceiling) -> tuple:
+def tier_state(group: dict, campaign: dict, econ_ceiling) -> tuple:
     """Return (deployable, withhold_reason) from the tier's own numbers."""
     keywords = group.get("keywords") or []
-    if len(keywords) < MIN_PER_GROUP:
+    if len(keywords) < MIN_KEYWORDS:
         return False, "too_few_keywords"
-    if int(group.get("monthly_volume") or 0) < MIN_MONTHLY_VOLUME:
+    if len(keywords) > MAX_KEYWORDS:
+        return False, "too_many_keywords"
+    if int(group.get("monthly_volume") or 0) < MIN_BRAND_VOLUME:
         return False, "volume_too_low"
-    target = _number(group.get("target_cpc_vnd"))
     bid = _number(group.get("cpc_bid_vnd"))
-    cap = _number(campaign_cap)
-    ceiling = _number(econ_ceiling)
-    if target is None or bid is None:
+    cap = _number((campaign or {}).get("brand_bid_cap_vnd"))
+    if bid is None:
         return False, "cpc_unknown"
-    if cap is None or bid < BID_REACH * target:
+    if cap is None or bid > cap:
         return False, "cpc_above_cap"
+    reference = _number(group.get("reference_cpc_vnd"))
+    if reference is not None and cap and reference > cap * REFERENCE_TOLERANCE:
+        return False, "cpc_above_cap"
+    ceiling = _number(econ_ceiling)
     if ceiling is not None and bid > ceiling:
         return False, "cpc_above_econ_ceiling"
     return True, ""
@@ -140,14 +148,12 @@ def _campaign_errors(campaign) -> list:
         add("budget_missing", "budget_amount_vnd is missing or not numeric.")
     elif daily is not None and budget > daily:
         add("budget_above_cap", "budget_amount_vnd must not exceed daily_cap_vnd.")
-    bid = _number(campaign.get("max_cpc_bid_vnd"))
-    if bid is None:
+    cap = _number(campaign.get("brand_bid_cap_vnd"))
+    if cap is None or not 0 < cap <= BRAND_BID_CAP_VND:
+        add("brand_bid_cap_invalid",
+            "brand_bid_cap_vnd must be between 1 and " + str(BRAND_BID_CAP_VND) + " VND.")
+    if _number(campaign.get("max_cpc_bid_vnd")) is None:
         add("bid_missing", "max_cpc_bid_vnd is missing or not numeric.")
-    else:
-        try:
-            econ.check_pilot_bid(bid)
-        except econ.BidRejected as exc:
-            add(exc.code, str(exc))
     start = _iso_date(campaign.get("start_date"))
     end = _iso_date(campaign.get("end_date"))
     if start is None:
@@ -174,85 +180,83 @@ def _campaign_errors(campaign) -> list:
 
 def _group_errors(ad_groups, campaign, economics) -> list:
     errors = []
-    if not isinstance(ad_groups, list) or not ad_groups:
-        return [{"code": "ad_group_missing", "message": "At least one ad group is required.",
+    if not isinstance(ad_groups, list) or len(ad_groups) != 1:
+        return [{"code": "ad_group_count",
+                 "message": "A brand campaign has exactly one ad group.",
                  "where": "ad_groups"}]
-    keys = [str(group.get("key")) for group in ad_groups if isinstance(group, dict)]
-    if len(set(keys)) != len(keys):
-        errors.append({"code": "ad_group_duplicate", "message": "A tier is repeated.",
-                       "where": "ad_groups"})
-    for key in keys:
-        if key not in AD_GROUPS:
-            errors.append({"code": "ad_group_keys",
-                           "message": "Tiers must be core_brand, product_terms or long_tail.",
-                           "where": "ad_group:" + key})
-    cap = campaign.get("max_cpc_bid_vnd") if isinstance(campaign, dict) else None
-    ceiling = (economics or {}).get("max_deployable_cpc_vnd")
+    group = ad_groups[0]
+    if not isinstance(group, dict) or str(group.get("key")) != AD_GROUP:
+        return [{"code": "ad_group_keys",
+                 "message": "The ad group must be " + AD_GROUP + ".",
+                 "where": "ad_groups"}]
+    where = "ad_group:" + AD_GROUP
+    keywords = group.get("keywords")
+    if not isinstance(keywords, list):
+        errors.append({"code": "ad_group_keywords_missing",
+                       "message": "Ad group has no keyword list.", "where": where})
+        keywords = []
+    volume = 0
     seen = set()
-    for group in ad_groups:
-        if not isinstance(group, dict):
-            errors.append({"code": "ad_group_invalid", "message": "Ad group is not an object.",
-                           "where": "ad_groups"})
+    for item in keywords:
+        if not isinstance(item, dict):
+            errors.append({"code": "keyword_invalid",
+                           "message": "Keyword entry is not an object.", "where": where})
             continue
-        where = "ad_group:" + str(group.get("key") or "?")
-        keywords = group.get("keywords")
-        if not isinstance(keywords, list):
-            errors.append({"code": "ad_group_keywords_missing",
-                           "message": "Ad group has no keyword list.", "where": where})
-            keywords = []
-        if len(keywords) > MAX_PER_GROUP:
-            errors.append({"code": "keyword_group_size",
-                           "message": "A tier may hold at most " + str(MAX_PER_GROUP)
-                           + " keywords.", "where": where})
-        total_volume = 0
-        for item in keywords:
-            if not isinstance(item, dict):
-                errors.append({"code": "keyword_invalid",
-                               "message": "Keyword entry is not an object.", "where": where})
-                continue
-            text = " ".join(str(item.get("text") or "").split())
-            if not text:
-                errors.append({"code": "keyword_empty", "message": "Keyword text is empty.",
-                               "where": where})
-                continue
-            if text.casefold() in seen:
-                errors.append({"code": "duplicate_keyword",
-                               "message": "Duplicate keyword " + text, "where": where})
-            seen.add(text.casefold())
-            match_type = str(item.get("match_type") or "").upper()
-            if match_type == "BROAD":
-                errors.append({"code": "broad_match_not_allowed",
-                               "message": "Broad match is not allowed.", "where": where})
-            elif match_type not in ("EXACT", "PHRASE"):
-                errors.append({"code": "match_type_invalid",
-                               "message": "Keyword match type must be EXACT or PHRASE.",
-                               "where": where})
-            total_volume += int(item.get("search_volume") or 0)
-            cpc = item.get("top_of_page_cpc_vnd")
-            if cpc is not None and (not isinstance(cpc, int) or cpc < 0):
-                errors.append({"code": "toppage_cpc_invalid",
-                               "message": "top_of_page_cpc_vnd must be a non-negative"
-                               " integer or null.", "where": where})
-        if int(group.get("monthly_volume") or 0) != total_volume:
-            errors.append({"code": "monthly_volume_mismatch",
-                           "message": "monthly_volume must equal the keyword volumes.",
+        text = " ".join(str(item.get("text") or "").split())
+        if not text:
+            errors.append({"code": "keyword_empty", "message": "Keyword text is empty.",
                            "where": where})
-        bid = _number(group.get("cpc_bid_vnd"))
-        if bid is not None and _number(cap) is not None and bid > cap:
-            errors.append({"code": "bid_above_cap",
-                           "message": "A tier bid cannot exceed the campaign bid cap.",
-                           "where": where})
-        expected, reason = tier_state(group, cap, ceiling)
-        if bool(group.get("deployable")) != expected or \
-                str(group.get("withhold_reason") or "") != reason:
-            errors.append({"code": "tier_deployable_mismatch",
-                           "message": "deployable/withhold_reason do not follow from the"
-                           " tier numbers.", "where": where})
-        rsas = group.get("rsas")
-        if not isinstance(rsas, list) or len(rsas) != 1:
-            errors.append({"code": "rsa_count",
-                           "message": "Exactly one RSA is required per tier.", "where": where})
             continue
+        if text.casefold() in seen:
+            errors.append({"code": "duplicate_keyword",
+                           "message": "Duplicate keyword " + text, "where": where})
+        seen.add(text.casefold())
+        match_type = str(item.get("match_type") or "").upper()
+        if match_type == "BROAD":
+            errors.append({"code": "broad_match_not_allowed",
+                           "message": "Broad match is not allowed.", "where": where})
+        elif match_type not in ("EXACT", "PHRASE"):
+            errors.append({"code": "match_type_invalid",
+                           "message": "Keyword match type must be EXACT or PHRASE.",
+                           "where": where})
+        volume += int(item.get("search_volume") or 0)
+        cpc = item.get("top_of_page_cpc_vnd")
+        if cpc is not None and (not isinstance(cpc, int) or cpc < 0):
+            errors.append({"code": "toppage_cpc_invalid",
+                           "message": "top_of_page_cpc_vnd must be a non-negative"
+                           " integer or null.", "where": where})
+    if int(group.get("monthly_volume") or 0) != volume:
+        errors.append({"code": "monthly_volume_mismatch",
+                       "message": "monthly_volume must equal the keyword volumes.",
+                       "where": where})
+
+    bid = _number(group.get("cpc_bid_vnd"))
+    expected, reason = tier_state(group, campaign, (economics or {}).get(
+        "max_deployable_cpc_vnd"))
+    if bool(group.get("deployable")) != expected or \
+            str(group.get("withhold_reason") or "") != reason:
+        errors.append({"code": "tier_deployable_mismatch",
+                       "message": "deployable/withhold_reason do not follow from the"
+                       " tier numbers.", "where": where})
+        if reason:
+            errors.append({"code": reason,
+                           "message": "The tier numbers say: " + reason.replace("_", " ")
+                           + ".", "where": where})
+    source = str(group.get("cpc_source") or "")
+    if source not in ("measured_low", "assumed_floor"):
+        errors.append({"code": "cpc_source_invalid",
+                       "message": "cpc_source must be measured_low or assumed_floor.",
+                       "where": where})
+    if bid is not None and bid < FLOOR_CPC_VND:
+        errors.append({"code": "bid_below_floor",
+                       "message": "A brand bid cannot be below the floor.",
+                       "where": where})
+
+    rsas = group.get("rsas")
+    if not isinstance(rsas, list) or len(rsas) != 1:
+        errors.append({"code": "rsa_count",
+                       "message": "Exactly one RSA is required.", "where": where})
+    else:
         for error in creative.validate_rsa(rsas[0]):
             errors.append({**error, "where": where + ":rsa0"})
     return errors
@@ -263,8 +267,27 @@ def _asset_errors(payload) -> list:
     if not isinstance(assets, dict):
         return [{"code": "assets_missing", "message": "Campaign assets are missing.",
                  "where": "assets"}]
-    return [{**error, "where": "assets"} for error in creative.validate_assets(
+    errors = [{**error, "where": "assets"} for error in creative.validate_assets(
         assets.get("sitelinks"), assets.get("callouts"))]
+    snippets = assets.get("snippets")
+    if snippets:
+        if not isinstance(snippets, list) or not 3 <= len(snippets) <= 10:
+            errors.append({"code": "snippet_count", "where": "assets"})
+        for value in snippets if isinstance(snippets, list) else []:
+            text = " ".join(str(value).split())
+            if not text or len(text) > 25:
+                errors.append({"code": "snippet_value_invalid", "text": text,
+                               "where": "assets"})
+            if creative.banned(text):
+                errors.append({"code": "snippet_banned", "text": text,
+                               "where": "assets"})
+    images = assets.get("images")
+    if images is not None and not isinstance(images, list):
+        errors.append({"code": "image_invalid", "where": "assets"})
+    for entry in images if isinstance(images, list) else []:
+        if not isinstance(entry, dict) or not entry.get("sha") or not entry.get("mime"):
+            errors.append({"code": "image_invalid", "where": "assets"})
+    return errors
 
 
 def _negative_errors(negatives) -> list:
@@ -295,11 +318,14 @@ def validate_payload(payload) -> list:
         return [{"code": "schema_version",
                  "message": "Only blueprint schema " + str(SCHEMA_VERSION)
                  + " can be deployed.", "where": "schema_version"}]
+    if payload.get("mode") != MODE:
+        return [{"code": "mode_unsupported", "message": "Only brand campaigns build.",
+                 "where": "mode"}]
     errors = []
     campaign = payload.get("campaign")
     errors.extend(_campaign_errors(campaign))
-    ad_groups = payload.get("ad_groups")
-    errors.extend(_group_errors(ad_groups, campaign, payload.get("economics")))
+    errors.extend(_group_errors(payload.get("ad_groups"), campaign,
+                                payload.get("economics")))
     errors.extend(_asset_errors(payload))
     errors.extend(_negative_errors(payload.get("negative_keywords")))
     stored_checksum = payload.get("checksum")
@@ -313,27 +339,24 @@ def validate_payload(payload) -> list:
     return errors
 
 
-def _tier_keywords(items, assumed_cpc_vnd):
+def _tier_keywords(items):
     keywords = []
     for item in items:
-        cpc = item.get("top_of_page_cpc_vnd")
-        if cpc is None and assumed_cpc_vnd is not None:
-            cpc = int(assumed_cpc_vnd)
         keywords.append({
             "text": item["keyword"],
             "match_type": item["match_type"],
             "search_volume": int(item.get("search_volume") or 0),
-            "top_of_page_cpc_vnd": cpc,
+            "top_of_page_cpc_vnd": item.get("top_of_page_cpc_vnd"),
         })
     return keywords
 
 
 def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
-          copy_by_group: dict, copy_meta: dict | None = None,
+          copy: dict, copy_meta: dict | None = None, images=None,
           campaign_name_value: str | None = None, start_date: str | None = None,
           end_date: str | None = None, budget_vnd: int = BUDGET_VND,
-          max_cpc_bid_vnd: int = MAX_CPC_VND,
-          assumed_cpc_vnd: int | None = None) -> dict:
+          brand_bid_cap_vnd: int = BRAND_BID_CAP_VND,
+          floor_cpc_vnd: int = FLOOR_CPC_VND) -> dict:
     keyword_payload = keyword_set.get("payload") or {}
     items = keyword_payload.get("items") or []
     if not items:
@@ -341,6 +364,9 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
     if keyword_payload.get("offer_id") != offer["offer_id"]:
         raise BlueprintError("keyword_set_offer_mismatch",
                              "The keyword set belongs to a different offer.")
+    if any(item.get("ad_group") != AD_GROUP for item in items):
+        raise BlueprintError("keyword_set_not_brand",
+                             "Only brand keywords build a schema 3 campaign.")
     start, end = default_dates()
     start = start_date or start
     end = end_date or end
@@ -348,40 +374,49 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
     if ceiling is None:
         ceiling = econ.tier_ceiling_vnd(economics.get("commission_per_order_vnd") or 0)
 
-    grouped = {key: [] for key in AD_GROUPS}
-    for item in items:
-        grouped.setdefault(item["ad_group"], []).append(item)
-
-    ad_groups = []
-    for key in AD_GROUPS:
-        rows = grouped.get(key) or []
-        if not rows and key != "core_brand":
-            continue
-        keywords = _tier_keywords(rows, assumed_cpc_vnd)
-        prices = [item["top_of_page_cpc_vnd"] for item in keywords
-                  if item["top_of_page_cpc_vnd"] is not None]
-        target = max(prices) if prices else None
-        bid = min(target, max_cpc_bid_vnd) if target is not None else None
-        group = {
-            "key": key,
-            "name": GROUP_TITLES[key],
-            "target_cpc_vnd": target,
-            "cpc_bid_vnd": bid,
-            "monthly_volume": sum(item["search_volume"] for item in keywords),
-            "keywords": keywords,
-            "rsas": [],
-        }
-        group["deployable"], group["withhold_reason"] = tier_state(
-            group, max_cpc_bid_vnd, ceiling)
-        group["rsas"] = [creative.build_rsa(
-            facts, copy_by_group.get(key) or {}, offer["link"],
-            brand=offer.get("brand_name", ""))]
-        ad_groups.append(group)
-
-    shared = copy_by_group.get("shared") or {}
+    keywords = _tier_keywords(items)
+    prices = [item["top_of_page_cpc_vnd"] for item in keywords
+              if item["top_of_page_cpc_vnd"] is not None]
+    reference = max(prices) if prices else None
+    if reference is None:
+        bid, source = min(int(floor_cpc_vnd), int(brand_bid_cap_vnd)), "assumed_floor"
+    else:
+        # One bid for the group: never below the floor, never above the cap.
+        bid = max(int(floor_cpc_vnd), int(reference))
+        bid, source = min(int(brand_bid_cap_vnd), bid), "measured_low"
+    group = {
+        "key": AD_GROUP,
+        "name": GROUP_TITLE,
+        "monthly_volume": sum(item["search_volume"] for item in keywords),
+        "reference_cpc_vnd": reference,
+        "cpc_bid_vnd": bid,
+        "cpc_source": source,
+        "keywords": keywords,
+        "rsas": [creative.build_rsa(facts, copy or {}, offer["link"],
+                                    brand=offer.get("brand_name", ""))],
+    }
+    campaign = {
+        "name": campaign_name_value or campaign_name(offer),
+        "budget_amount_vnd": int(budget_vnd),
+        "daily_cap_vnd": DAILY_CAP_VND,
+        "total_cap_vnd": TOTAL_CAP_VND,
+        "max_cpc_bid_vnd": int(brand_bid_cap_vnd),
+        "brand_bid_cap_vnd": int(brand_bid_cap_vnd),
+        "start_date": start,
+        "end_date": end,
+        "geo": "US",
+        "language": "en",
+        "network": "SEARCH",
+        "partner_network": False,
+        "display_network": False,
+        "status": "PAUSED",
+        "tranche_days": TRANCHE_DAYS,
+    }
+    group["deployable"], group["withhold_reason"] = tier_state(group, campaign, ceiling)
     meta = copy_meta or {}
     payload = {
         "schema_version": SCHEMA_VERSION,
+        "mode": MODE,
         "offer": {
             "offer_id": offer["offer_id"],
             "partnership_id": offer["partnership_id"],
@@ -401,32 +436,22 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
         },
         "economics": {
             "commission_per_order_vnd": economics.get("commission_per_order_vnd"),
-            "pilot_cpc_vnd": economics.get("pilot_cpc_vnd"),
+            "commission_percent": economics.get("commission_rate") and round(
+                economics["commission_rate"] * 100, 2),
+            "commission_source": economics.get("commission_source", ""),
+            "aov_vnd": (economics.get("aov") or {}).get("vnd"),
+            "aov_basis": (economics.get("aov") or {}).get("basis", ""),
             "break_even_cvr_percent": economics.get("break_even_cvr_percent"),
             "max_deployable_cpc_vnd": ceiling,
             "cvr_floor": economics.get("cvr_floor"),
-            "scenarios": economics.get("scenarios", []),
         },
-        "campaign": {
-            "name": campaign_name_value or campaign_name(offer),
-            "budget_amount_vnd": int(budget_vnd),
-            "daily_cap_vnd": DAILY_CAP_VND,
-            "total_cap_vnd": TOTAL_CAP_VND,
-            "max_cpc_bid_vnd": int(max_cpc_bid_vnd),
-            "start_date": start,
-            "end_date": end,
-            "geo": "US",
-            "language": "en",
-            "network": "SEARCH",
-            "partner_network": False,
-            "display_network": False,
-            "status": "PAUSED",
-            "tranche_days": TRANCHE_DAYS,
-        },
-        "ad_groups": ad_groups,
+        "campaign": campaign,
+        "ad_groups": [group],
         "assets": {
-            "sitelinks": copy.deepcopy(shared.get("sitelinks") or []),
-            "callouts": list(shared.get("callouts") or []),
+            "sitelinks": [dict(entry) for entry in (copy or {}).get("sitelinks") or []],
+            "callouts": list((copy or {}).get("callouts") or []),
+            "snippets": list((copy or {}).get("snippets") or []),
+            "images": list(images or []),
         },
         "copy": {
             "source": meta.get("source", ""),
@@ -496,17 +521,25 @@ def summary(payload: dict) -> dict:
         groups[group["key"]] = {
             "keywords": len(group.get("keywords") or []),
             "volume": group.get("monthly_volume"),
-            "target_cpc_vnd": group.get("target_cpc_vnd"),
+            "reference_cpc_vnd": group.get("reference_cpc_vnd"),
             "bid_vnd": group.get("cpc_bid_vnd"),
+            "cpc_source": group.get("cpc_source"),
             "deployable": group.get("deployable"),
             "withhold_reason": group.get("withhold_reason"),
         }
+    assets = payload.get("assets") or {}
     return {
         "schema_version": payload.get("schema_version"),
+        "mode": payload.get("mode"),
         "campaign": payload.get("campaign", {}).get("name", ""),
+        "budget_vnd": payload.get("campaign", {}).get("budget_amount_vnd"),
+        "brand_bid_cap_vnd": payload.get("campaign", {}).get("brand_bid_cap_vnd"),
         "copy": payload.get("copy", {}),
+        "economics": payload.get("economics", {}),
         "groups": groups,
         "deployable_tiers": [key for key, value in groups.items() if value["deployable"]],
-        "sitelinks": len((payload.get("assets") or {}).get("sitelinks") or []),
-        "callouts": len((payload.get("assets") or {}).get("callouts") or []),
+        "sitelinks": len(assets.get("sitelinks") or []),
+        "callouts": len(assets.get("callouts") or []),
+        "snippets": len(assets.get("snippets") or []),
+        "images": len(assets.get("images") or []),
     }

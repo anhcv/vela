@@ -13,10 +13,12 @@ the service-level "results" key.
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import api, blueprint, store
 from .config import clean_customer_id
@@ -82,10 +84,13 @@ WHERE campaign.id = %s
 """
 ASSET_QUERY = """
 SELECT campaign_asset.field_type,
+       asset.type,
        asset.sitelink_asset.link_text,
        asset.sitelink_asset.description1,
        asset.sitelink_asset.description2,
-       asset.callout_asset.callout_text
+       asset.callout_asset.callout_text,
+       asset.structured_snippet_asset.header,
+       asset.structured_snippet_asset.values
 FROM campaign_asset
 WHERE campaign.id = %s
 """
@@ -268,7 +273,47 @@ def _asset_operations(payload: dict, customer: str, campaign_resource: str) -> l
             "asset": resource,
             "fieldType": "CALLOUT",
         }}})
+    snippets = assets.get("snippets") or []
+    if snippets:
+        index += 1
+        resource = _resource(customer, "assets", TEMP_ASSET_BASE - index)
+        operations.append({"assetOperation": {"create": {
+            "resourceName": resource,
+            "structuredSnippetAsset": {"header": "Types", "values": list(snippets)},
+        }}})
+        operations.append({"campaignAssetOperation": {"create": {
+            "campaign": campaign_resource,
+            "asset": resource,
+            "fieldType": "STRUCTURED_SNIPPET",
+        }}})
+    for entry in assets.get("images") or []:
+        data = _image_bytes(entry)
+        if not data:
+            continue
+        index += 1
+        resource = _resource(customer, "assets", TEMP_ASSET_BASE - index)
+        operations.append({"assetOperation": {"create": {
+            "resourceName": resource,
+            "name": "Brand image " + str(index),
+            "imageAsset": {"data": data, "mimeType": entry.get("mime", "")},
+        }}})
+        operations.append({"campaignAssetOperation": {"create": {
+            "campaign": campaign_resource,
+            "asset": resource,
+            "fieldType": "IMAGE",
+        }}})
     return operations
+
+
+def _image_bytes(entry) -> str:
+    """Read a cached image and return it base64 encoded, or an empty string."""
+    path = str((entry or {}).get("path") or "")
+    if not path:
+        return ""
+    try:
+        return base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    except OSError:
+        return ""
 
 
 def campaign_resource_from_response(data) -> str:
@@ -423,11 +468,15 @@ def read_snapshot(client, customer_id: str, campaign_id: str,
                              login_customer_id=login_customer_id):
         link = row.get("sitelinkAsset") or {}
         callout = row.get("calloutAsset") or {}
+        snippet = row.get("structuredSnippetAsset") or {}
         snapshot["assets"].append({
             "field": str(row.get("fieldType") or ""),
+            "asset_type": str((row.get("asset") or {}).get("type") or ""),
             "text": str(link.get("linkText") or callout.get("calloutText") or ""),
             "description1": str(link.get("description1") or ""),
             "description2": str(link.get("description2") or ""),
+            "header": str(snippet.get("header") or ""),
+            "values": [str(value) for value in snippet.get("values") or []],
         })
     snapshot["assets"].sort(key=lambda item: (item["field"], item["text"]))
     snapshot["keywords"].sort(key=lambda item: (item["ad_group"], item["text"]))
@@ -501,14 +550,25 @@ def compare_snapshot(snapshot: dict, payload: dict) -> list:
 
     assets = payload.get("assets") or {}
     if assets:
-        expected_assets = sorted(
+        expected_assets = (
             [("SITELINK", entry["text"], entry.get("description1", ""),
               entry.get("description2", "")) for entry in assets.get("sitelinks") or []]
             + [("CALLOUT", text, "", "") for text in assets.get("callouts") or []])
+        if assets.get("snippets"):
+            expected_assets.append(("STRUCTURED_SNIPPET", "Types", "",
+                                    ",".join(assets["snippets"])))
         actual_assets = sorted(
-            (item["field"], item["text"], item["description1"], item["description2"])
-            for item in snapshot.get("assets") or [])
-        diff("assets", expected_assets, actual_assets)
+            (item["field"], item["text"], item["description1"],
+             (item["description2"] if item["field"] != "STRUCTURED_SNIPPET"
+              else ",".join(item.get("values") or [])))
+            for item in snapshot.get("assets") or []
+            if item["field"] != "IMAGE")
+        diff("assets", sorted(expected_assets), actual_assets)
+        expected_images = len(assets.get("images") or [])
+        actual_images = sum(1 for item in snapshot.get("assets") or []
+                            if item["field"] == "IMAGE")
+        if expected_images:
+            diff("assets.images", min(expected_images, 1), min(actual_images, 1))
     return differences[:50]
 
 

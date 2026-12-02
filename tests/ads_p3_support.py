@@ -1,4 +1,4 @@
-"""Shared P3 fixtures: a stored blueprint and a fake Google Ads client."""
+"""Shared P3 fixtures: a stored brand blueprint and a fake Google Ads client."""
 
 from __future__ import annotations
 
@@ -10,11 +10,9 @@ for _path in (ROOT / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from ads_p2_support import (add_offer, cheap_items, copy_by_group,  # noqa: E402
-                            fixture_items, keyword_set)
+from ads_p2_support import add_brand_offer, brand_items, copy_for  # noqa: E402
 from vela.ads import blueprint, econ, offer  # noqa: E402
 
-FIXTURE = ROOT / "tests" / "fixtures" / "ads" / "jeans_us_keywords.csv"
 CUSTOMER = "2600015713"
 CAMPAIGN_ID = "1234567890"
 CAMPAIGN_RESOURCE = "customers/" + CUSTOMER + "/campaigns/" + CAMPAIGN_ID
@@ -22,28 +20,50 @@ START, END = "2026-12-03", "2026-12-09"
 
 
 def stored_blueprint(conn, campaign_name=None, items=None, **kwargs):
-    add_offer(conn)
-    item = offer.load_offer(conn, "10553191")
-    items = items if items is not None else cheap_items()
+    from ads_p2_support import FACTS, keyword_set
+    add_brand_offer(conn)
+    item = offer.load_offer(conn, "10552801")
+    items = items if items is not None else brand_items()
     stored_set = keyword_set(conn, item, items)
-    economics = econ.evaluate(item, 1_785_000)
-    copy = copy_by_group(item, items)
-    payload = blueprint.build(item, stored_set, economics, facts=kwargs.pop("facts", None)
-                              or __import__("ads_p2_support").FACTS,
-                              copy_by_group=copy,
+    economics = econ.evaluate(item, 1_000_000, commission_percent=15.0,
+                              cvr_floor=blueprint.BRAND_CVR_FLOOR)
+    copy = copy_for(item, items, kwargs.pop("facts", None) or FACTS)
+    payload = blueprint.build(item, stored_set, economics,
+                              facts=kwargs.pop("facts_meta", None) or FACTS,
+                              copy=copy,
                               copy_meta={"source": "ai", "provider_source": "ai",
-                                         "model": "test", "page_hash": "hash-jeans"},
+                                         "model": "test", "page_hash": "hash-art"},
+                              images=kwargs.pop("images", None),
                               start_date=START, end_date=END,
                               campaign_name_value=campaign_name, **kwargs)
     stored = blueprint.store_blueprint(conn, payload)
     return blueprint.load_blueprint(conn, stored["blueprint_id"])
 
 
+def _snapshot_assets(assets):
+    rows = [{"field": "SITELINK", "asset_type": "SITELINK", "text": entry["text"],
+             "description1": entry.get("description1") or "",
+             "description2": entry.get("description2") or "",
+             "header": "", "values": []}
+            for entry in assets.get("sitelinks") or []]
+    rows += [{"field": "CALLOUT", "asset_type": "CALLOUT", "text": text,
+              "description1": "", "description2": "", "header": "", "values": []}
+             for text in assets.get("callouts") or []]
+    if assets.get("snippets"):
+        rows.append({"field": "STRUCTURED_SNIPPET", "asset_type": "STRUCTURED_SNIPPET",
+                     "text": "", "description1": "", "description2": "",
+                     "header": "Types", "values": list(assets["snippets"])})
+    rows += [{"field": "IMAGE", "asset_type": "IMAGE", "text": "",
+              "description1": "", "description2": "", "header": "", "values": []}
+             for _entry in assets.get("images") or []]
+    return rows
+
+
 def matching_snapshot(payload):
-    tiers = [group for group in payload["ad_groups"] if group.get("deployable")]
-    id_by_name = {group["name"]: str(index + 1)
-                  for index, group in enumerate(tiers)}
+    group = payload["ad_groups"][0]
+    name = group["name"]
     campaign = payload["campaign"]
+    assets = payload["assets"]
     snapshot = {
         "campaign": {
             "id": CAMPAIGN_ID, "name": campaign["name"], "status": "PAUSED",
@@ -54,33 +74,26 @@ def matching_snapshot(payload):
             "target_google_search": True, "target_search_network": False,
             "target_content_network": False, "target_partner_search_network": False,
         },
-        "ad_groups": {group["name"]: {"status": "ENABLED",
-                                      "cpc_bid_micros": group["cpc_bid_vnd"] * 1_000_000}
-                      for group in tiers},
-        "keywords": [{"ad_group": group["name"], "text": keyword["text"],
+        "ad_groups": {name: {"status": "ENABLED",
+                             "cpc_bid_micros": group["cpc_bid_vnd"] * 1_000_000}},
+        "keywords": [{"ad_group": name, "text": keyword["text"],
                       "match_type": keyword["match_type"],
                       "cpc_bid_micros": group["cpc_bid_vnd"] * 1_000_000,
                       "status": "ENABLED"}
-                     for group in tiers for keyword in group["keywords"]],
+                     for keyword in group["keywords"]],
         "negatives": [{"text": item, "match_type": "PHRASE"}
                       for item in payload["negative_keywords"]],
         "geo": ["geoTargetConstants/2840"],
         "languages": ["languageConstants/1000"],
-        "ads": [{"ad_group": group["name"], "headlines": list(rsa["headlines"]),
+        "ads": [{"ad_group": name, "headlines": list(rsa["headlines"]),
                  "descriptions": list(rsa["descriptions"]),
                  "path1": rsa.get("path1", ""), "path2": rsa.get("path2", ""),
-                 "strength": "GOOD",
+                 "strength": "EXCELLENT",
                  "final_urls": [rsa["final_url"]], "status": "ENABLED"}
-                for group in tiers for rsa in group["rsas"]],
-        "assets": ([{"field": "SITELINK", "text": entry["text"],
-                     "description1": entry.get("description1") or "",
-                     "description2": entry.get("description2") or ""}
-                    for entry in (payload.get("assets") or {}).get("sitelinks") or []]
-                   + [{"field": "CALLOUT", "text": text, "description1": "",
-                       "description2": ""}
-                      for text in (payload.get("assets") or {}).get("callouts") or []]),
+                for rsa in group["rsas"]],
+        "assets": _snapshot_assets(assets),
     }
-    snapshot["_ids"] = id_by_name
+    snapshot["_ids"] = {name: "1"}
     return snapshot
 
 
@@ -146,10 +159,13 @@ class FakeDeployClient:
             }]
         if "FROM campaign_asset" in query:
             return [{"fieldType": item["field"],
+                     "asset": {"type": item["asset_type"]},
                      "sitelinkAsset": {"linkText": item["text"],
                                        "description1": item["description1"],
                                        "description2": item["description2"]},
-                     "calloutAsset": {"calloutText": item["text"]}}
+                     "calloutAsset": {"calloutText": item["text"]},
+                     "structuredSnippetAsset": {"header": item["header"],
+                                                "values": list(item["values"])}}
                     for item in snapshot.get("assets") or []]
         if "ad_group_criterion" in query:
             return [{"adGroup": {"id": self._ids[item["ad_group"]],

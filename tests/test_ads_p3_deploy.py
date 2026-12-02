@@ -36,10 +36,11 @@ class DeployUnitTests(unittest.TestCase):
                          + len(payload["negative_keywords"]) + len(tiers)
                          + 2 * len(assets["sitelinks"]) + 2 * len(assets["callouts"]))
         budget = operations[0]["campaignBudgetOperation"]["create"]
-        self.assertEqual(budget["amountMicros"], "450000000000")
+        self.assertEqual(budget["amountMicros"],
+                         str(payload["campaign"]["budget_amount_vnd"] * 1_000_000))
         campaign = operations[1]["campaignOperation"]["create"]
         self.assertEqual(campaign["status"], "PAUSED")
-        self.assertEqual(campaign["name"], "VL-J4Y-US-SRCH-PROD-V02")
+        self.assertEqual(campaign["name"], "VL-AOR-US-SRCH-BRAND-V03")
         self.assertEqual(campaign["startDateTime"], "2026-12-03 00:00:00")
         self.assertEqual(campaign["endDateTime"], "2026-12-09 23:59:59")
         self.assertFalse(campaign["networkSettings"]["targetContentNetwork"])
@@ -49,7 +50,7 @@ class DeployUnitTests(unittest.TestCase):
             "campaign": "customers/" + CUSTOMER + "/campaigns/-2",
             "location": {"geoTargetConstant": "geoTargetConstants/2840"}}}}, operations)
         keywords = [item for item in operations if "adGroupCriterionOperation" in item]
-        self.assertEqual(len(keywords), 3)
+        self.assertEqual(len(keywords), len(tiers[0]["keywords"]))
         self.assertTrue(all("cpcBidMicros"
                             not in item["adGroupCriterionOperation"]["create"]
                             for item in keywords))
@@ -57,9 +58,13 @@ class DeployUnitTests(unittest.TestCase):
         self.assertEqual(len(ads), 1)
         self.assertEqual(ads[0]["adGroupAdOperation"]["create"]["ad"]
                          ["responsiveSearchAd"]["path1"], "shop")
-        self.assertEqual(len([item for item in operations if "assetOperation" in item]), 10)
+        expected_assets = (len(assets["sitelinks"]) + len(assets["callouts"])
+                           + (1 if assets.get("snippets") else 0)
+                           + len(assets.get("images") or []))
         self.assertEqual(len([item for item in operations
-                              if "campaignAssetOperation" in item]), 10)
+                              if "assetOperation" in item]), expected_assets)
+        self.assertEqual(len([item for item in operations
+                              if "campaignAssetOperation" in item]), expected_assets)
 
     def test_intent_key_is_stable_and_checksum_scoped(self):
         first = deploy.intent_key(CUSTOMER, "production", "pilot", "abc")
@@ -128,7 +133,8 @@ class DeployStageTests(unittest.TestCase):
         self.assertEqual(binding["campaign_id"], CAMPAIGN_ID)
         state = self.conn.execute("SELECT * FROM campaign_state").fetchone()
         self.assertEqual(state["status"], "PAUSED")
-        self.assertEqual(state["budget_micros"], 450_000_000_000)
+        self.assertEqual(state["budget_micros"],
+                         self.payload["campaign"]["budget_amount_vnd"] * 1_000_000)
 
     def test_validate_failure_sends_no_commit(self):
         client = self.client(validate_error=api.InvalidRequest("bad"))

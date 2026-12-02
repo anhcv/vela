@@ -61,18 +61,37 @@ def tier_ceiling_vnd(commission_per_order_vnd, *, cvr_floor=DEFAULT_CVR_FLOOR,
 
 
 def evaluate(offer: dict, aov_vnd, cvrs=None,
-             pilot_cpc_vnd: int = PILOT_MAX_CPC_VND) -> dict:
+             pilot_cpc_vnd: int = PILOT_MAX_CPC_VND, commission_percent=None,
+             commission_source: str = "catalog",
+             cvr_floor: float = DEFAULT_CVR_FLOOR) -> dict:
     try:
         aov = float(aov_vnd)
     except (TypeError, ValueError):
         raise OfferError("aov_invalid", "AOV must be a positive number of VND.") from None
     if aov <= 0:
         raise OfferError("aov_invalid", "AOV must be a positive number of VND.")
+    if commission_percent is None:
+        rate = offer.get("commission_rate")
+        if rate is None:
+            raise OfferError("commission_unsupported",
+                             "The offer has no usable commission rule; pass"
+                             " --commission-percent.", exit_code=2)
+        source = commission_source
+    else:
+        try:
+            rate = float(commission_percent) / 100.0
+        except (TypeError, ValueError):
+            raise OfferError("commission_invalid",
+                             "Commission percent must be a number.") from None
+        if not 0 < rate <= 1:
+            raise OfferError("commission_invalid",
+                             "Commission percent must be between 0 and 100.")
+        source = "operator"
     check_pilot_bid(pilot_cpc_vnd)
     scenarios_in = list(cvrs or DEFAULT_CVRS)
     if not scenarios_in:
         raise OfferError("cvr_invalid", "At least one CVR scenario is required.")
-    commission_per_order = round(aov * float(offer["commission_rate"]))
+    commission_per_order = round(aov * rate)
     if commission_per_order <= 0:
         raise OfferError("commission_invalid", "Commission per order rounds to zero.")
 
@@ -109,7 +128,8 @@ def evaluate(offer: dict, aov_vnd, cvrs=None,
         "brand_name": offer.get("brand_name", ""),
         "offer_version_id": offer["version_id"],
         "currency": offer.get("currency", ""),
-        "commission_rate": offer["commission_rate"],
+        "commission_rate": rate,
+        "commission_source": source,
         "aov": {"vnd": int(aov), "basis": "estimated",
                 "note": "no live AOV yet; update after the first order"},
         "commission_per_order_vnd": commission_per_order,
@@ -118,8 +138,9 @@ def evaluate(offer: dict, aov_vnd, cvrs=None,
         "hard_ceiling_cpc_vnd": HARD_CEILING_CPC_VND,
         "break_even_cvr_at_pilot_cpc": round(break_even_cvr, 6),
         "break_even_cvr_percent": round(break_even_cvr * 100, 4),
-        "max_deployable_cpc_vnd": tier_ceiling_vnd(commission_per_order),
-        "cvr_floor": DEFAULT_CVR_FLOOR,
+        "max_deployable_cpc_vnd": tier_ceiling_vnd(commission_per_order,
+                                                   cvr_floor=cvr_floor),
+        "cvr_floor": float(cvr_floor),
         "scenarios": scenarios,
         "read": ("At the 500 VND pilot bid the risk is delivery, not margin: "
                  "ordinary US CPCs are far above the break-even CPC."),

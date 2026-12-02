@@ -148,5 +148,72 @@ class LadderTest(unittest.TestCase):
         self.assertIn("callout_count", codes)
 
 
+BRAND_FACTS = {
+    "domain": "artoramashop.com",
+    "brand": "Art-O-Rama Shop",
+    "product_type": "Art",
+    "products": [{"title": "Wave Print", "type": "Art"}],
+    "headings": [],
+    "facts_source": "keywords",
+    "page_hash": "hash-art",
+}
+BRAND_KEYWORDS = [
+    {"text": "artoramashop.com"}, {"text": "artoramashop"}, {"text": "art o rama"},
+    {"text": "art o rama t shirts"}, {"text": "art o rama prints"},
+    {"text": "artorama"}, {"text": "art o rama shop"},
+]
+
+
+class BrandCopyTest(unittest.TestCase):
+    def test_every_keyword_reaches_a_headline(self):
+        copy = creative.assemble_brand(BRAND_FACTS, BRAND_KEYWORDS, "Art-O-Rama Shop",
+                                       GENERATED)
+        for item in BRAND_KEYWORDS:
+            self.assertIn(item["text"], copy["headlines"])
+
+    def test_keyword_headlines_stop_at_ten(self):
+        many = [{"text": "art o rama " + str(index)} for index in range(14)]
+        copy = creative.assemble_brand(BRAND_FACTS, many, "Art-O-Rama Shop")
+        keyword_rows = [text for text in copy["headlines"] if text.startswith("art o rama")]
+        self.assertLessEqual(len(keyword_rows), 10)
+
+    def test_the_ad_always_reaches_fifteen_headlines(self):
+        copy = creative.assemble_brand(BRAND_FACTS, [], "Art-O-Rama Shop")
+        self.assertEqual(len(copy["headlines"]), 15)
+        self.assertEqual(len(copy["descriptions"]), 4)
+
+    def test_every_description_names_the_brand(self):
+        copy = creative.assemble_brand(BRAND_FACTS, BRAND_KEYWORDS,
+                                       "Art-O-Rama Shop", GENERATED)
+        self.assertEqual(len(copy["descriptions"]), 4)
+        for text in copy["descriptions"]:
+            self.assertTrue(creative.has_brand(text, "Art-O-Rama Shop"), text)
+
+    def test_a_model_description_without_the_brand_is_dropped(self):
+        generated = {"descriptions": ["A print for every wall in the house."]}
+        copy = creative.assemble_brand(BRAND_FACTS, BRAND_KEYWORDS,
+                                       "Art-O-Rama Shop", generated)
+        self.assertNotIn("A print for every wall in the house.", copy["descriptions"])
+
+    def test_snippets_need_three_grounded_values(self):
+        core_only = [{"text": "artoramashop.com"}, {"text": "artoramashop"},
+                     {"text": "art o rama"}]
+        self.assertEqual(creative.snippet_values(BRAND_FACTS, core_only,
+                                                 "Art-O-Rama Shop"), [])
+        values = creative.snippet_values(BRAND_FACTS, BRAND_KEYWORDS,
+                                         "Art-O-Rama Shop")
+        self.assertIn("Art", values)
+        self.assertIn("prints", values)
+        self.assertNotIn("artoramashop com", values)
+
+    def test_the_brand_copy_passes_its_own_validator(self):
+        copy = creative.assemble_brand(BRAND_FACTS, BRAND_KEYWORDS,
+                                       "Art-O-Rama Shop", GENERATED)
+        rsa = creative.build_rsa(BRAND_FACTS, copy, "https://artoramashop.com?dt_id=1",
+                                 brand="Art-O-Rama Shop")
+        self.assertEqual(creative.validate_rsa(rsa), [])
+        self.assertEqual(creative.validate_assets(copy["sitelinks"], copy["callouts"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

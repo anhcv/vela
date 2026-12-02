@@ -1,14 +1,14 @@
 #!/usr/bin/env python
-"""Build, preview, show or validate one immutable campaign blueprint.
+"""Build, preview, show or validate one brand campaign blueprint.
 
 draft     read the page, ask for copy, assemble and print it without storing
 build     do the same, then validate and persist the blueprint
-show      print the full stored blueprint and its tier summary
+show      print the stored blueprint and its summary
 validate  validate a blueprint JSON file without writing
 
 The copy comes from three independent pieces: pagefacts reads the products,
-copyai asks the model (and caches it), creative applies the rules. This tool only
-decides the order and records what happened.
+copyai asks the model (and caches it), creative applies the brand rules. This tool
+only decides the order and records what happened.
 
 One JSON object is always printed to stdout; progress goes to stderr.
 Exit 0 done/valid, 1 invalid input or blueprint, 2 a person must act.
@@ -22,10 +22,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from vela.ads import (blueprint, copyai, econ, keywords, offer, pagefacts,  # noqa: E402
-                      creative, report, store)
+from vela.ads import (blueprint, copyai, creative, econ, keywords, offer,  # noqa: E402
+                      pagefacts, report, store)
 
 TOOL = "ads_blueprint"
+IMAGE_DIR = ROOT / ".local" / "ads-images"
 
 
 def next_action(reason: str) -> str:
@@ -33,28 +34,34 @@ def next_action(reason: str) -> str:
         "offer_not_found": "run: python scripts/aff_offers.py export",
         "offer_no_link": "run: python scripts/aff_offers.py export",
         "offer_not_open": "pick an open offer",
-        "keyword_set_not_found": "run: python scripts/ads_keywords.py research ... then import",
-        "keyword_set_empty": "import a keyword set with 3-24 keywords",
+        "commission_unsupported": "pass --commission-percent from the approval email",
+        "commission_invalid": "use a percentage between 1 and 100",
+        "keyword_set_not_found": "run: python scripts/ads_keywords.py research --offer <id> --out <csv>",
+        "keyword_set_empty": "import a keyword set with 3-15 brand keywords",
         "keyword_set_offer_mismatch": "use a keyword set for this offer",
+        "keyword_set_not_brand": "build the set with --mode brand",
         "keyword_source_is_fixture": "run: python scripts/ads_keywords.py research --offer <id> --out <csv>",
-        "keyword_group_size": "keep 3-8 keywords in each tier",
-        "keyword_count_out_of_range": "keep 3-24 keywords in the set",
+        "keyword_group_size": "keep 3-15 keywords in the brand set",
+        "keyword_count_out_of_range": "keep 3-15 brand keywords",
         "broad_match_not_allowed": "use EXACT or PHRASE only",
         "duplicate_keyword": "remove duplicate keywords",
-        "bid_above_pilot_max": "lower --bid-cap; 500 VND is the approved pilot maximum",
-        "bid_at_or_above_hard_ceiling": "1,000 VND is an absolute ceiling; stop and report",
+        "brand_bid_cap_invalid": "keep the brand bid cap at or below 3,000 VND",
+        "bid_below_floor": "a brand bid must stay above the floor",
         "budget_above_cap": "keep the budget at or below the approved daily cap",
+        "too_many_keywords": "a brand set holds at most 15 keywords",
+        "volume_too_low": "this brand has no measurable demand; consider not running",
+        "cpc_above_cap": "raise the brand bid cap or pick another offer",
         "too_many_headlines": "keep at most 15 headlines per RSA",
         "headline_too_long": "shorten headlines to 30 characters",
         "duplicate_headline": "remove duplicate headlines",
-        "headline_banned": "remove promises the shop cannot keep (shipping, refunds, promos)",
-        "missing_url": "give every RSA a final URL",
+        "headline_banned": "remove promises the shop cannot keep",
+        "missing_url": "give the RSA a final URL",
         "sitelink_count": "the campaign needs 4-6 sitelinks",
         "callout_count": "the campaign needs 2-4 callouts",
         "assets_missing": "assemble the campaign assets before building",
-        "no_deployable_tier": "raise the bid cap or pick a cheaper tier; see groups",
+        "no_deployable_tier": "see groups; nothing is affordable at this cap",
         "tier_deployable_mismatch": "rebuild the blueprint instead of editing it",
-        "schema_version": "rebuild with this tool; only schema 2 deploys",
+        "schema_version": "rebuild with this tool; only schema 3 deploys",
         "blueprint_not_found": "build the blueprint first",
         "invalid_link": "run: python scripts/aff_offers.py export",
         "file": "check the JSON path",
@@ -77,10 +84,10 @@ def load_json(path):
 
 
 def prepare(args, item, keyword_set):
-    """Return (facts, copy_by_group, meta) without touching the database."""
+    """Return (facts, copy, meta, images) without touching the database."""
     items = (keyword_set.get("payload") or {}).get("items") or []
-    facts = pagefacts.read(item["link"], brand=item.get("brand_name", ""),
-                           keywords=items)
+    brand = item.get("brand_name", "")
+    facts = pagefacts.read(item["link"], brand=brand, keywords=items)
     settings = copyai.settings_from_env()
     provider = args.provider or settings["provider"]
     generated = copyai.generate(
@@ -88,38 +95,27 @@ def prepare(args, item, keyword_set):
         model=args.model or settings["model"],
         key=settings["key"], base_url=settings["base_url"],
         refresh=args.refresh_copy)
-    grouped = {}
-    for entry in items:
-        grouped.setdefault(entry["ad_group"], []).append(entry)
-    copy_by_group = {}
-    model_items = 0
-    sources = []
-    for key in blueprint.AD_GROUPS:
-        copy = creative.assemble(facts, generated.get("payload"), grouped.get(key) or [],
-                                 brand=item.get("brand_name", ""))
-        copy_by_group[key] = copy
-        model_items += copy["written_by_model"]
-        sources.append(copy["source"])
-    copy_by_group["shared"] = creative.assemble(facts, generated.get("payload"), items,
-                                                brand=item.get("brand_name", ""))
+    copy = creative.assemble_brand(facts, items, brand, generated.get("payload"))
+    images = []
+    if not args.skip_images:
+        image = pagefacts.fetch_image(item["link"], IMAGE_DIR)
+        images = [image] if image else []
     meta = {
-        "source": "ai" if "ai" in sources else ("mixed" if "mixed" in sources
-                                                else "fallback"),
+        "source": copy.get("source", ""),
         "provider_source": generated.get("source", ""),
         "reason": generated.get("reason", ""),
-        "written_by_model": model_items,
+        "written_by_model": copy.get("written_by_model", 0),
         "model": generated.get("model", ""),
         "page_hash": facts.get("page_hash", ""),
     }
-    return facts, copy_by_group, meta
+    return facts, copy, meta, images
 
 
 def command_draft(args):
     item = offer.load_offer(args.connection, args.offer, require_link=True,
                             require_open=True, require_commission=False)
     keyword_set = keywords.load_set(args.connection, args.keyword_set or args.offer)
-    facts, copy_by_group, meta = prepare(args, item, keyword_set)
-    shared = copy_by_group.pop("shared")
+    facts, copy, meta, images = prepare(args, item, keyword_set)
     result = {
         "offer_id": item["offer_id"], "brand_name": item.get("brand_name", ""),
         "facts": {"domain": facts["domain"], "product_type": facts["product_type"],
@@ -127,21 +123,23 @@ def command_draft(args):
                   "products": [row["title"] for row in facts["products"]],
                   "page_hash": facts["page_hash"]},
         "meta": meta,
-        "groups": {key: {"source": value["source"],
-                         "written_by_model": value["written_by_model"],
-                         "headlines": value["headlines"],
-                         "descriptions": value["descriptions"]}
-                   for key, value in copy_by_group.items()},
-        "sitelinks": shared["sitelinks"],
-        "callouts": shared["callouts"],
+        "copy": {"headlines": copy["headlines"],
+                 "descriptions": copy["descriptions"],
+                 "sitelinks": copy["sitelinks"],
+                 "callouts": copy["callouts"],
+                 "snippets": copy.get("snippets") or []},
+        "images": [{"sha": entry["sha"], "mime": entry["mime"],
+                    "bytes": entry["bytes"]} for entry in images],
         "audit": {
-            "headlines": len(shared["headlines"]),
-            "descriptions": len(shared["descriptions"]),
-            "sitelinks": len(shared["sitelinks"]),
-            "callouts": len(shared["callouts"]),
-            "dropped": shared["dropped"],
-            "distinct_by_tier": len({tuple(value["headlines"][:6])
-                                     for value in copy_by_group.values()}),
+            "headlines": len(copy["headlines"]),
+            "descriptions": len(copy["descriptions"]),
+            "descriptions_with_brand": sum(
+                1 for text in copy["descriptions"] if creative.has_brand(
+                    text, item.get("brand_name", ""))),
+            "sitelinks": len(copy["sitelinks"]),
+            "callouts": len(copy["callouts"]),
+            "snippets": len(copy.get("snippets") or []),
+            "images": len(images),
         },
     }
     payload = report.envelope(TOOL, ok=1, total=1,
@@ -156,33 +154,34 @@ def command_draft(args):
 
 def command_build(args):
     item = offer.load_offer(args.connection, args.offer, require_link=True,
-                            require_open=True)
+                            require_open=True, require_commission=False)
     keyword_set = keywords.load_set(args.connection, args.keyword_set or args.offer)
-    facts, copy_by_group, meta = prepare(args, item, keyword_set)
-    economics = econ.evaluate(item, args.aov_vnd)
+    facts, copy, meta, images = prepare(args, item, keyword_set)
+    economics = econ.evaluate(item, args.aov_vnd,
+                              commission_percent=args.commission_percent)
     payload = blueprint.build(
-        item, keyword_set, economics, facts=facts, copy_by_group=copy_by_group,
-        copy_meta=meta, campaign_name_value=args.campaign_name,
+        item, keyword_set, economics, facts=facts, copy=copy, copy_meta=meta,
+        images=images, campaign_name_value=args.campaign_name,
         start_date=args.start_date, end_date=args.end_date,
-        budget_vnd=args.budget_vnd, max_cpc_bid_vnd=args.bid_cap,
-        assumed_cpc_vnd=args.assume_cpc)
+        budget_vnd=args.budget_vnd, brand_bid_cap_vnd=args.bid_cap,
+        floor_cpc_vnd=args.floor_cpc)
     stored = blueprint.store_blueprint(args.connection, payload)
+    summary = blueprint.summary(payload)
     result = {
         "blueprint_id": stored["blueprint_id"], "version": stored["version"],
         "created": stored["created"], "checksum": stored["checksum"],
-        "summary": blueprint.summary(payload),
-        "campaign": payload["campaign"], "economics": payload["economics"],
-        "valid": True,
+        "summary": summary, "campaign": payload["campaign"],
+        "economics": payload["economics"], "valid": True,
     }
     envelope = report.envelope(
         TOOL, ok=1, total=1, scope={"offer": item["offer_id"],
                                     "blueprint": stored["blueprint_id"]},
         results=[result], checkpoint={"version": stored["version"],
                                       "checksum": stored["checksum"]})
-    deployable = blueprint.summary(payload)["deployable_tiers"]
     print("ads_blueprint build: " + stored["blueprint_id"] + " v"
           + str(stored["version"]) + " " + payload["campaign"]["name"]
-          + " deployable=" + (",".join(deployable) or "none"), file=sys.stderr)
+          + " deployable=" + (",".join(summary["deployable_tiers"]) or "none"),
+          file=sys.stderr)
     return envelope, 0
 
 
@@ -214,19 +213,24 @@ def main():
     parser.add_argument("command", choices=["draft", "build", "show", "validate"])
     parser.add_argument("--offer", help="offer id or partnership id")
     parser.add_argument("--keyword-set", help="keyword set id (default: latest for offer)")
-    parser.add_argument("--aov-vnd", type=int, help="estimated AOV in VND")
+    parser.add_argument("--aov-vnd", type=int, default=1_000_000,
+                        help="estimated AOV in VND (default: 1,000,000)")
+    parser.add_argument("--commission-percent", type=float, default=None,
+                        help="operator-supplied commission percent when terms are unclear")
     parser.add_argument("--start-date", help="YYYY-MM-DD (default: today, account timezone)")
     parser.add_argument("--end-date", help="YYYY-MM-DD (default: start + 6)")
     parser.add_argument("--campaign-name", help="override the VL- campaign name")
     parser.add_argument("--budget-vnd", type=int, default=blueprint.BUDGET_VND)
-    parser.add_argument("--bid-cap", type=int, default=blueprint.MAX_CPC_VND,
-                        help="per-tier bid cap; must stay inside the approval")
-    parser.add_argument("--assume-cpc", type=int, default=None,
-                        help="VND to use when the planner has no top-of-page bid")
+    parser.add_argument("--bid-cap", type=int, default=blueprint.BRAND_BID_CAP_VND,
+                        help="brand bid cap in VND (approved: 3,000)")
+    parser.add_argument("--floor-cpc", type=int, default=blueprint.FLOOR_CPC_VND,
+                        help="bid used when the planner has no estimate")
     parser.add_argument("--provider", choices=list(copyai.PROVIDERS))
     parser.add_argument("--model", help="model id (default: VELA_COPY_MODEL or deepseek-chat)")
     parser.add_argument("--refresh-copy", action="store_true",
                         help="ignore the copy cache and call the model again")
+    parser.add_argument("--skip-images", action="store_true",
+                        help="do not fetch the storefront image")
     parser.add_argument("--blueprint", help="blueprint id or offer id for show")
     parser.add_argument("--file", help="blueprint JSON for validate")
     parser.add_argument("--db", help="Ads database path (default: repository .local)")
@@ -235,8 +239,6 @@ def main():
     args = parser.parse_args()
     if args.command in ("draft", "build") and not args.offer:
         parser.error(args.command + " needs --offer")
-    if args.command == "build" and not args.aov_vnd:
-        parser.error("build needs --aov-vnd")
     if args.command == "show" and not args.blueprint:
         parser.error("show needs --blueprint")
     if args.command == "validate" and not args.file:

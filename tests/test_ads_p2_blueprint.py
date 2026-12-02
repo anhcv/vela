@@ -1,4 +1,4 @@
-"""Blueprint v2: tiers priced from measured CPC, and a refusal that is honest."""
+"""Brand blueprint: one group, fifteen keywords, a bid the brand can defend."""
 
 import json
 import sys
@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ads_p2_support import (FACTS, ROOT, add_offer, ads_db, cheap_items,  # noqa: E402
-                            copy_by_group, fixture_items, keyword_set, make_blueprint)
+from ads_p2_support import (FACTS, add_brand_offer, ads_db, brand_items,  # noqa: E402
+                            copy_for, make_blueprint)
 
 from vela.ads import blueprint, econ, keywords, offer  # noqa: E402
 
@@ -17,156 +17,183 @@ def codes(payload):
     return [error["code"] for error in blueprint.validate_payload(payload)]
 
 
-class BlueprintBuildTest(unittest.TestCase):
+class BrandBuildTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.conn = ads_db(Path(self.tmp.name) / "ads.sqlite3")
         self.addCleanup(self.conn.close)
-        add_offer(self.conn)
+        add_brand_offer(self.conn)
 
-    def test_a_built_blueprint_has_the_mentor_shape(self):
-        payload = make_blueprint(self.conn, start_date="2026-12-03",
-                                 end_date="2026-12-09")
-        self.assertEqual(payload["schema_version"], 2)
-        self.assertEqual(len(payload["ad_groups"]), 3)
-        for group in payload["ad_groups"]:
-            self.assertEqual(len(group["rsas"]), 1)
-            self.assertEqual(len(group["rsas"][0]["headlines"]), 15)
-            self.assertEqual(len(group["rsas"][0]["descriptions"]), 4)
-            self.assertEqual(group["rsas"][0]["path1"], "shop")
+    def build(self, **kwargs):
+        kwargs.setdefault("start_date", "2026-12-03")
+        kwargs.setdefault("end_date", "2026-12-09")
+        return make_blueprint(self.conn, **kwargs)
+
+    def test_the_campaign_has_one_brand_group(self):
+        payload = self.build()
+        self.assertEqual(payload["schema_version"], 3)
+        self.assertEqual(payload["mode"], "brand")
+        self.assertEqual(len(payload["ad_groups"]), 1)
+        group = payload["ad_groups"][0]
+        self.assertEqual(group["key"], "core_brand")
+        self.assertEqual(len(group["rsas"]), 1)
+        self.assertEqual(len(group["rsas"][0]["headlines"]), 15)
+        self.assertEqual(len(group["rsas"][0]["descriptions"]), 4)
+        self.assertEqual(group["rsas"][0]["path1"], "shop")
         self.assertEqual(len(payload["assets"]["sitelinks"]), 6)
         self.assertEqual(len(payload["assets"]["callouts"]), 4)
         self.assertEqual(blueprint.validate_payload(payload), [])
 
-    def test_an_expensive_tier_is_withheld_not_underbid(self):
-        payload = make_blueprint(self.conn, start_date="2026-12-03",
-                                 end_date="2026-12-09")
-        product = next(group for group in payload["ad_groups"]
-                       if group["key"] == "product_terms")
-        self.assertFalse(product["deployable"])
-        self.assertEqual(product["withhold_reason"], "cpc_above_cap")
-        self.assertEqual(product["cpc_bid_vnd"], 500)
-        self.assertGreater(product["target_cpc_vnd"], 500)
+    def test_the_bid_follows_the_measured_low_price(self):
+        group = self.build(items=brand_items(price=400))["ad_groups"][0]
+        self.assertEqual(group["cpc_bid_vnd"], 400)
+        self.assertEqual(group["cpc_source"], "measured_low")
+        self.assertTrue(group["deployable"])
 
-    def test_an_unpriced_tier_is_unknown_not_cheap(self):
-        payload = make_blueprint(self.conn, items=cheap_items(price=None),
-                                 start_date="2026-12-03", end_date="2026-12-09")
-        core = payload["ad_groups"][0]
-        self.assertEqual(core["withhold_reason"], "cpc_unknown")
-        self.assertIsNone(core["cpc_bid_vnd"])
+    def test_the_bid_never_exceeds_the_brand_cap(self):
+        group = self.build(items=brand_items(price=2_500))["ad_groups"][0]
+        self.assertEqual(group["cpc_bid_vnd"], 2_500)
+        group = self.build(items=brand_items(price=2_900))["ad_groups"][0]
+        self.assertLessEqual(group["cpc_bid_vnd"], blueprint.BRAND_BID_CAP_VND)
 
-    def test_assumed_cpc_prices_a_brand_tier(self):
-        payload = make_blueprint(self.conn, items=cheap_items(price=None),
-                                 assumed_cpc_vnd=400, start_date="2026-12-03",
-                                 end_date="2026-12-09")
-        core = payload["ad_groups"][0]
-        self.assertTrue(core["deployable"])
-        self.assertEqual(core["cpc_bid_vnd"], 400)
-        self.assertEqual(core["keywords"][0]["top_of_page_cpc_vnd"], 400)
+    def test_a_silent_planner_bids_the_floor_and_says_so(self):
+        group = self.build(items=brand_items(price=None))["ad_groups"][0]
+        self.assertEqual(group["cpc_bid_vnd"], blueprint.FLOOR_CPC_VND)
+        self.assertEqual(group["cpc_source"], "assumed_floor")
+        self.assertIsNone(group["reference_cpc_vnd"])
 
-    def test_a_thin_volume_tier_is_withheld(self):
-        payload = make_blueprint(self.conn, items=cheap_items(volume=10),
-                                 start_date="2026-12-03", end_date="2026-12-09")
-        self.assertEqual(payload["ad_groups"][0]["withhold_reason"], "volume_too_low")
+    def test_a_price_far_above_the_cap_is_withheld(self):
+        group = self.build(items=brand_items(price=9_000))["ad_groups"][0]
+        self.assertFalse(group["deployable"])
+        self.assertEqual(group["withhold_reason"], "cpc_above_cap")
+        self.assertEqual(group["cpc_bid_vnd"], blueprint.BRAND_BID_CAP_VND)
 
-    def test_a_tier_above_the_economics_ceiling_is_withheld(self):
-        # 400 VND is affordable at the pilot bid but breaks the loss ceiling
-        payload = make_blueprint(self.conn, items=cheap_items(price=400),
-                                 aov_vnd=1_000, start_date="2026-12-03",
-                                 end_date="2026-12-09")
-        self.assertEqual(payload["ad_groups"][0]["withhold_reason"],
-                         "cpc_above_econ_ceiling")
+    def test_a_brand_without_demand_is_withheld(self):
+        group = self.build(items=brand_items(volume=5))["ad_groups"][0]
+        self.assertEqual(group["withhold_reason"], "volume_too_low")
 
-    def test_an_unaffordable_plan_still_builds_and_records_why(self):
-        payload = make_blueprint(self.conn, start_date="2026-12-03",
-                                 end_date="2026-12-09")
-        reasons = {group["key"]: group["withhold_reason"]
-                   for group in payload["ad_groups"]}
-        self.assertEqual(reasons, {"core_brand": "volume_too_low",
-                                   "product_terms": "cpc_above_cap",
-                                   "long_tail": "cpc_above_cap"})
-        self.assertEqual(blueprint.summary(payload)["deployable_tiers"], [])
+    def test_a_thin_commission_withholds_the_tier(self):
+        group = self.build(commission_percent=1.0)["ad_groups"][0]
+        self.assertEqual(group["withhold_reason"], "cpc_above_econ_ceiling")
+
+    def test_the_economics_carry_their_source(self):
+        payload = self.build()
+        self.assertEqual(payload["economics"]["commission_percent"], 15.0)
+        self.assertEqual(payload["economics"]["commission_source"], "operator")
+        self.assertEqual(payload["economics"]["aov_basis"], "estimated")
+
+    def test_a_generic_keyword_set_cannot_build_a_brand_campaign(self):
+        item = offer.load_offer(self.conn, "10552801")
+        items = [{"keyword": "canvas prints", "match_type": "PHRASE",
+                  "ad_group": "product_terms", "search_volume": 10,
+                  "top_of_page_cpc_vnd": 100}]
+        stored = keywords.load_set(self.conn, keywords.store_set(
+            self.conn, keywords.build_set(item["offer_id"], items,
+                                          source="test", metric_type="search_volume",
+                                          fetched_at="2026-12-03"))["id"])
+        economics = econ.evaluate(item, 1_000_000, commission_percent=15.0)
+        with self.assertRaises(blueprint.BlueprintError) as caught:
+            blueprint.build(item, stored, economics, facts=FACTS,
+                            copy=copy_for(item, items))
+        self.assertEqual(caught.exception.code, "keyword_set_not_brand")
 
 
-class BlueprintGateTest(unittest.TestCase):
+class BrandGateTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.conn = ads_db(Path(self.tmp.name) / "ads.sqlite3")
         self.addCleanup(self.conn.close)
-        add_offer(self.conn)
-        self.payload = make_blueprint(self.conn, items=cheap_items(),
-                                      start_date="2026-12-03", end_date="2026-12-09")
+        add_brand_offer(self.conn)
+        self.payload = make_blueprint(self.conn, start_date="2026-12-03",
+                                      end_date="2026-12-09")
 
     def tampered(self):
         return json.loads(json.dumps(self.payload))
 
+    def seal(self, payload):
+        payload["checksum"] = blueprint.store.digest(blueprint.store.canonical(payload))
+        return payload
+
     def test_a_hand_edited_deployable_flag_is_caught(self):
         payload = self.tampered()
         payload["ad_groups"][0]["deployable"] = False
-        payload["ad_groups"][0]["withhold_reason"] = ""
-        payload["checksum"] = blueprint.store.digest(blueprint.store.canonical(payload))
-        self.assertIn("tier_deployable_mismatch", codes(payload))
+        self.assertIn("tier_deployable_mismatch", codes(self.seal(payload)))
+
+    def test_a_bid_above_the_cap_is_caught(self):
         payload = self.tampered()
         payload["ad_groups"][0]["cpc_bid_vnd"] = 5_000
-        payload["checksum"] = blueprint.store.digest(blueprint.store.canonical(payload))
-        self.assertIn("bid_above_cap", codes(payload))
+        self.assertIn("cpc_above_cap", codes(self.seal(payload)))
 
     def test_a_budget_above_the_daily_cap_is_refused(self):
         payload = self.tampered()
         payload["campaign"]["budget_amount_vnd"] = 2_000_000
-        payload["checksum"] = blueprint.store.digest(blueprint.store.canonical(payload))
-        self.assertIn("budget_above_cap", codes(payload))
+        self.assertIn("budget_above_cap", codes(self.seal(payload)))
 
-    def test_schema_one_cannot_deploy(self):
+    def test_a_brand_cap_above_the_approved_ceiling_is_refused(self):
         payload = self.tampered()
-        payload["schema_version"] = 1
+        payload["campaign"]["brand_bid_cap_vnd"] = 9_000
+        self.assertIn("brand_bid_cap_invalid", codes(self.seal(payload)))
+
+    def test_schema_two_cannot_deploy(self):
+        payload = self.tampered()
+        payload["schema_version"] = 2
         self.assertEqual(codes(payload), ["schema_version"])
 
-    def test_two_ads_per_tier_are_refused(self):
+    def test_two_groups_cannot_deploy(self):
+        payload = self.tampered()
+        payload["ad_groups"] = [payload["ad_groups"][0], payload["ad_groups"][0]]
+        self.assertIn("ad_group_count", codes(self.seal(payload)))
+
+    def test_two_ads_are_refused(self):
         payload = self.tampered()
         group = payload["ad_groups"][0]
         group["rsas"] = [group["rsas"][0], group["rsas"][0]]
-        payload["checksum"] = blueprint.store.digest(blueprint.store.canonical(payload))
-        self.assertIn("rsa_count", codes(payload))
+        self.assertIn("rsa_count", codes(self.seal(payload)))
 
     def test_a_missing_sitelink_set_is_refused(self):
         payload = self.tampered()
         payload["assets"]["sitelinks"] = payload["assets"]["sitelinks"][:2]
-        payload["checksum"] = blueprint.store.digest(blueprint.store.canonical(payload))
-        self.assertIn("sitelink_count", codes(payload))
+        self.assertIn("sitelink_count", codes(self.seal(payload)))
 
     def test_a_changed_payload_without_a_new_checksum_is_refused(self):
         payload = self.tampered()
-        payload["campaign"]["name"] = "VL-OTHER-US-SRCH-PROD-V02"
+        payload["campaign"]["name"] = "VL-OTHER-US-SRCH-BRAND-V03"
         self.assertIn("checksum_mismatch", codes(payload))
 
-    def test_storing_is_idempotent_and_a_change_versions_up(self):
+    def test_storing_is_idempotent(self):
         first = blueprint.store_blueprint(self.conn, self.payload)
         again = blueprint.store_blueprint(self.conn, self.payload)
         self.assertTrue(first["created"])
         self.assertFalse(again["created"])
-        self.assertEqual(first["blueprint_id"], again["blueprint_id"])
 
-    def test_summary_names_the_deployable_tiers(self):
+    def test_summary_names_the_single_tier(self):
         summary = blueprint.summary(self.payload)
         self.assertEqual(summary["deployable_tiers"], ["core_brand"])
         self.assertEqual(summary["sitelinks"], 6)
+        self.assertEqual(summary["budget_vnd"], blueprint.BUDGET_VND)
 
 
-class BlueprintGateMathTest(unittest.TestCase):
+class BrandEconomicTest(unittest.TestCase):
+    def test_brand_intent_is_underwritten_at_a_higher_conversion_rate(self):
+        # A brand searcher converts better than a generic one, so the brand floor
+        # is higher and the ceiling it allows is higher too.
+        self.assertGreater(blueprint.BRAND_CVR_FLOOR, econ.DEFAULT_CVR_FLOOR)
+
     def test_the_ceiling_follows_commission_and_floor(self):
         item = {"offer_id": "o", "partnership_id": "p", "version_id": "v",
-                "brand_name": "B", "currency": "USD", "commission_rate": 0.1}
-        result = econ.evaluate(item, 1_785_000)
-        self.assertEqual(result["commission_per_order_vnd"], 178_500)
-        self.assertEqual(result["max_deployable_cpc_vnd"], 1_428)
-        self.assertEqual(econ.tier_ceiling_vnd(178_500, cvr_floor=0.002), 286)
+                "brand_name": "B", "currency": "USD", "commission_rate": 0.15}
+        result = econ.evaluate(item, 1_000_000, cvr_floor=0.03)
+        self.assertEqual(result["commission_per_order_vnd"], 150_000)
+        self.assertEqual(result["max_deployable_cpc_vnd"], 3_600)
 
-    def test_a_ceiling_needs_a_positive_commission(self):
-        with self.assertRaises(econ.OfferError):
-            econ.tier_ceiling_vnd(0)
+    def test_an_operator_percentage_overrides_the_catalog(self):
+        item = {"offer_id": "o", "partnership_id": "p", "version_id": "v",
+                "brand_name": "B", "currency": "USD", "commission_rate": None}
+        result = econ.evaluate(item, 1_000_000, commission_percent=15)
+        self.assertEqual(result["commission_source"], "operator")
+        self.assertEqual(result["commission_per_order_vnd"], 150_000)
 
 
 if __name__ == "__main__":

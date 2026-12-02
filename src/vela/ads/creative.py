@@ -72,6 +72,23 @@ SITELINK_POOL = (
     {"text": "View Products", "description1": "See what is new", "description2": "Shop the store"},
 )
 CALLOUT_POOL = ("Shop Online", "Full Collection", "New Arrivals", "Official Store")
+BRAND_KEYWORD_HEADLINES = 10
+SNIPPET_HEADER = "Types"
+MIN_SNIPPET_VALUES = 3
+
+BRAND_HEADLINE_POOL = (
+    "{B}", "Shop {B}", "Buy {B}", "{B} Store", "{B} Online", "Discover {B}",
+    "Explore {B}", "Shop {B} Today", "{B} Collection", "The {B} Shop",
+    "{B} Official Site", "Shop The {B} Range", "{B} New Arrivals",
+    "Browse {B} Online", "{B} Online Store", "See {B} Online",
+    "Shop {B} Prints", "Find {B} Favourites", "{T} at {B}", "Shop {T} at {B}",
+)
+BRAND_DESCRIPTION_POOL = (
+    "Shop {BRAND} online. Browse the full range and find your next favourite.",
+    "The official {BRAND} store online. See every style in one place.",
+    "Discover {BRAND} online today. New pieces are added to the store regularly.",
+    "Browse the {BRAND} collection and shop online.",
+)
 
 
 class CreativeError(ValueError):
@@ -248,6 +265,121 @@ def assemble(facts: dict, generated: dict | None, keywords, *, brand=None) -> di
         "source": source,
         "written_by_model": ai_items,
         "dropped": dropped,
+    }
+
+
+def brand_words(brand) -> set:
+    return {word for word in re.split(r"[^a-z0-9]+", str(brand or "").casefold())
+            if len(word) > 2}
+
+
+def has_brand(text, brand) -> bool:
+    lowered = str(text or "").casefold()
+    return any(word in lowered for word in brand_words(brand))
+
+
+SNIPPET_BLOCKED = {"shop", "store", "online", "official", "the", "com", "www",
+                   "net", "org", "and", "for", "with", "your", "you"}
+
+
+def _compact(value) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
+
+
+def snippet_values(facts: dict, keywords, brand, limit: int = 6) -> list:
+    """Structured snippet values taken only from what the page or the planner said.
+
+    A value must survive two filters: it may not be the brand spelled differently,
+    and it must still say something after the brand words are removed.
+    """
+    blocked = brand_words(brand) | SNIPPET_BLOCKED
+    compact_brand = _compact(brand)
+    values = []
+    product = _text((facts or {}).get("product_type"), 20)
+    if product:
+        values.append(product)
+    for item in keywords or []:
+        text = item.get("text") if isinstance(item, dict) else item
+        words = [word for word in re.split(r"[^A-Za-z0-9]+", str(text or ""))
+                 if len(word) > 1 and word.casefold() not in blocked]
+        value = " ".join(words).strip()
+        compact = _compact(value)
+        if not compact or compact in compact_brand:
+            continue
+        if 3 <= len(value) <= 25 and value.casefold() not in {v.casefold() for v in values}:
+            values.append(value)
+    values = values[:limit]
+    return values if len(values) >= MIN_SNIPPET_VALUES else []
+
+
+def assemble_brand(facts: dict, keywords, brand, generated: dict | None = None) -> dict:
+    """Brand-only copy: keywords fill the headlines, brand sentences fill the rest."""
+    name, short, product = _brand_parts(facts, brand)
+    values = {"B": short, "T": product, "BRAND": name}
+    generated = generated if isinstance(generated, dict) else {}
+    texts = [item.get("text") if isinstance(item, dict) else item
+             for item in keywords or []]
+
+    headlines, written_by_model = [], 0
+    for text in texts:
+        if len(headlines) >= BRAND_KEYWORD_HEADLINES:
+            break
+        _push(headlines, text, MAX_HEADLINE_CHARS, strict=False)
+    for text in generated.get("headlines") or []:
+        if len(headlines) >= MAX_HEADLINES:
+            break
+        if _push(headlines, text, MAX_HEADLINE_CHARS, strict=True):
+            written_by_model += 1
+    for template in BRAND_HEADLINE_POOL:
+        if len(headlines) >= MAX_HEADLINES:
+            break
+        _push(headlines, template.format(**values), MAX_HEADLINE_CHARS, strict=False)
+    while len(headlines) < MIN_HEADLINES:
+        headlines.append(fit(short, MAX_HEADLINE_CHARS))
+
+    descriptions = []
+    for text in generated.get("descriptions") or []:
+        if len(descriptions) >= MAX_DESCRIPTIONS:
+            break
+        if has_brand(text, brand) and _push(descriptions, text, MAX_DESCRIPTION_CHARS,
+                                            strict=False):
+            written_by_model += 1
+    for template in BRAND_DESCRIPTION_POOL:
+        if len(descriptions) >= MAX_DESCRIPTIONS:
+            break
+        _push(descriptions, template.format(**values), MAX_DESCRIPTION_CHARS,
+              strict=False)
+
+    sitelinks, callouts = [], []
+    for entry in generated.get("sitelinks") or []:
+        if len(sitelinks) >= MAX_SITELINKS:
+            break
+        if _push_sitelink(sitelinks, entry):
+            written_by_model += 1
+    for entry in SITELINK_POOL:
+        if len(sitelinks) >= MAX_SITELINKS:
+            break
+        _push_sitelink(sitelinks, entry)
+    for text in generated.get("callouts") or []:
+        if len(callouts) >= MAX_CALLOUTS:
+            break
+        if _push(callouts, text, MAX_CALLOUT_CHARS, strict=False):
+            written_by_model += 1
+    for text in CALLOUT_POOL:
+        if len(callouts) >= MAX_CALLOUTS:
+            break
+        _push(callouts, text, MAX_CALLOUT_CHARS, strict=False)
+
+    return {
+        "headlines": headlines[:MAX_HEADLINES],
+        "descriptions": descriptions[:MAX_DESCRIPTIONS],
+        "sitelinks": sitelinks[:MAX_SITELINKS],
+        "callouts": callouts[:MAX_CALLOUTS],
+        "snippets": snippet_values(facts, keywords, brand),
+        "source": "ai" if written_by_model >= 3 else ("mixed" if written_by_model
+                                                      else "fallback"),
+        "written_by_model": written_by_model,
+        "dropped": {"banned": 0, "similar": 0, "duplicate": 0, "empty": 0},
     }
 
 

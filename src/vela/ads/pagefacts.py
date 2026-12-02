@@ -85,6 +85,74 @@ def _json(text):
         return None
 
 
+def og_image(html: str) -> str:
+    for pattern in (r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
+                    r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']'):
+        match = re.search(pattern, str(html or ""), re.IGNORECASE)
+        if match:
+            return unescape(match.group(1)).strip()
+    return ""
+
+
+def _http_bytes(url: str, timeout: float = DEFAULT_TIMEOUT,
+                max_bytes: int = 2_000_000):
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
+                                                   "Accept": "image/*"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read(max_bytes + 1)[:max_bytes]
+            return (int(getattr(response, "status", 200) or 200), body,
+                    response.headers.get("Content-Type", ""))
+    except Exception:  # noqa: BLE001 - an image we cannot read is optional
+        return 0, b"", ""
+
+
+IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+
+
+def fetch_image(link: str, dest_dir, *, fetch=None, fetch_bytes=None,
+                timeout: float = DEFAULT_TIMEOUT,
+                max_bytes: int = 2_000_000) -> dict | None:
+    """Download the storefront's social image once and cache it on disk.
+
+    Images are optional: every failure returns None and the campaign ships
+    without them.
+    """
+    from pathlib import Path
+
+    domain = domain_of(link)
+    fetch = fetch or _http_fetch
+    fetch_bytes = fetch_bytes or _http_bytes
+    status, html = fetch("https://" + domain + "/", timeout, DEFAULT_MAX_BYTES)
+    if status != 200 or not html:
+        return None
+    url = og_image(html)
+    if not url:
+        return None
+    if url.startswith("//"):
+        url = "https:" + url
+    elif url.startswith("/"):
+        url = "https://" + domain + url
+    elif not url.lower().startswith("http"):
+        return None
+    status, data, content_type = fetch_bytes(url, timeout, max_bytes)
+    if status != 200 or not data:
+        return None
+    mime = str(content_type or "").split(";")[0].strip().lower()
+    suffix = IMAGE_TYPES.get(mime)
+    if suffix is None:
+        return None
+    folder = Path(dest_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(data).hexdigest()
+    path = folder / (digest[:16] + "." + suffix)
+    path.write_bytes(data)
+    return {"sha": digest, "mime": mime, "path": str(path), "bytes": len(data)}
+
+
 def _products_from_json(text) -> list:
     data = _json(text)
     if not isinstance(data, dict):

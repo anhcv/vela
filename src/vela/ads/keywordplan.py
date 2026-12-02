@@ -243,16 +243,23 @@ def brand_keywords(brand: str, link: str, ideas, *, limit: int = MAX_BRAND_KEYWO
 
 
 def brand_rows(brand: str, link: str, ideas, *, limit: int = MAX_BRAND_KEYWORDS) -> list:
-    """Flatten brand keywords into CSV rows: first three EXACT, rest PHRASE."""
+    """Flatten brand keywords into CSV rows: first three EXACT, rest PHRASE.
+
+    The price column carries the *low* end of the top-of-page range: the brand
+    owner should not fight the national retailer that sets the high end. When the
+    planner only reports a high value, that value is used.
+    """
     rows = []
     for index, item in enumerate(brand_keywords(brand, link, ideas, limit=limit)):
+        price = item.get("low_cpc_vnd")
+        if price is None:
+            price = item.get("top_of_page_cpc_vnd")
         rows.append({
             "keyword": item["keyword"],
             "match_type": "EXACT" if index < CORE_BRAND_EXACT else "PHRASE",
             "ad_group": "core_brand",
             "search_volume": item["search_volume"],
-            "top_of_page_cpc": ("" if item.get("top_of_page_cpc_vnd") is None
-                                else item["top_of_page_cpc_vnd"]),
+            "top_of_page_cpc": "" if price is None else price,
         })
     return rows
 
