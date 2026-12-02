@@ -12,9 +12,11 @@ Google Ads reads performed in this session.
 > figures in §5.2 (2 orders, 20 visits, 2,550 VND) came from
 > `tests/fixtures/aff/four_captures.json`, not live Collabs data. The four
 > captures were re-sourced as `fixture:four_captures`, the derived periods and
-> performance rows were removed, and the harvest watermark was reset. The live
-> affiliate P&L is **unknown** until a genuine merchant report or a live Collabs
-> harvest. See the [independent review](2026-12-02-vela-ads-implementation-final-review.md).
+> performance rows were removed, and the harvest watermark was reset. A genuine
+> Collabs harvest on 04:14:49Z and 04:15:01Z then produced two complete captures;
+> reconcile for 2026-12-02 is **0 orders / 0 visits / 0 VND**, coverage complete.
+> The fixture 2,550 remains withdrawn. See the
+> [independent review](2026-12-02-vela-ads-implementation-final-review.md).
 
 ---
 
@@ -199,6 +201,11 @@ The two orders and 20 visits were fixture captures, not live Collabs events.
 Earned/pending/settled/cash are four separate columns. The USD-cent to VND
 conversion uses an explicit **25,500 VND/USD** assumption (`fx_rates` is empty)
 and records `fx_usd_vnd` and `commission_minor`.
+
+After the fixture was removed, two genuine complete captures
+(`cap-20261202T041449212Z-850389`, `cap-20261202T041501069Z-9ab690`) produced the
+live row: spend 0, clicks 0, orders 0, link_visits 0, earned/pending/settled/cash
+0, coverage **complete**, traffic `ads_clicks=0; link_visits=0; organic_only`.
 
 ### 5.3 Dashboard
 

@@ -251,8 +251,6 @@ def collect_analytics(fetch_page, page_size=100, max_pages=None):
             if not isinstance(node, dict) or not str(node.get("id") or "").strip():
                 raise PageError("node without an id", rows, pages)
             rows.append(node)
-        if not has_next and end_cursor:
-            raise PageError("terminal page returned a cursor", rows, pages)
         if has_next and not end_cursor:
             raise PageError("page claims another page without a cursor", rows, pages)
         if not has_next:

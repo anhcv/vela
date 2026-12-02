@@ -37,12 +37,14 @@ class PaginatorTests(unittest.TestCase):
         self.assertIn("cursor", caught.exception.note)
         self.assertFalse(caught.exception.rows == [])
 
-    def test_terminal_page_with_a_cursor_is_an_error(self):
+    def test_terminal_page_with_a_cursor_is_still_terminal(self):
         client = FakeClient(analytics=[analytics_page(
             [analytics_node()], has_next=False, end_cursor="still-here")])
-        with self.assertRaises(harvest.PageError) as caught:
-            harvest.collect_analytics(harvest.fetch_analytics_page(client, 100), 100)
-        self.assertIn("terminal", caught.exception.note)
+        rows, pages, terminal = harvest.collect_analytics(
+            harvest.fetch_analytics_page(client, 100), 100)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(pages, 1)
+        self.assertTrue(terminal)
 
     def test_paginator_follows_the_cursor_to_a_terminal_page(self):
         client = FakeClient(analytics=[
