@@ -89,9 +89,20 @@ of the three approved accounts still returns no `affiliateLink` from Collabs:
 | Cross & Crown | 0023 | JOINED, no link issued by the merchant |
 | arrlea | 0037 | JOINED, no link issued by the merchant |
 
-A full `ap_sync --all` was started again at 02:30 and was still running when this
-report was written; the previous attempt stalled past two hours. The engine needs
-only a link to take a new offer through `research → import → build → stage → enable`.
+Two full `ap_sync --all` runs (02:20 and 02:30) captured identities up to 15 and
+then stalled on a session that needs a browser login; a targeted run of 16–25
+stalled the same way. The catalog is therefore complete for 0001–0015 — which is
+where all three links live (Taylor Mafia belongs to 0012, not 0015) — and stale
+for the rest. Resuming is one command per chunk once the sessions are refreshed:
+
+```powershell
+python scripts/ap_keepalive.py --due
+python scripts/ap_sync.py --identities 16-50
+python scripts/aff_offers.py export
+```
+
+The engine needs only a link to take a new offer through
+`research → import → build → stage → enable`.
 
 ## 6. What to watch
 
