@@ -16,12 +16,19 @@ CAMPAIGN = "24579313626"
 
 
 class FakeActionClient:
-    def __init__(self, status="ENABLED"):
+    def __init__(self, status="ENABLED", bid=400_000_000):
         self.status = status
+        self.bid = bid
+        self.negatives = []
         self.calls = []
 
     def search(self, customer_id, query, *, login_customer_id=None, max_pages=50):
-        self.calls.append({"kind": "search"})
+        self.calls.append({"kind": "search", "query": query})
+        if "ad_group_criterion.cpc_bid_micros" in query:
+            return [{"adGroupCriterion": {"cpcBidMicros": str(self.bid)}}]
+        if "campaign_criterion.keyword.text" in query:
+            return [{"campaignCriterion": {"keyword": {"text": text}}}
+                    for text in self.negatives]
         return [{"campaign": {"id": CAMPAIGN, "status": self.status}}]
 
     def mutate(self, customer_id, operations, *, login_customer_id=None,
@@ -32,6 +39,14 @@ class FakeActionClient:
                 update = (operation.get("campaignOperation") or {}).get("update")
                 if isinstance(update, dict) and update.get("status"):
                     self.status = update["status"]
+                criterion = (operation.get("adGroupCriterionOperation") or {}).get(
+                    "update")
+                if isinstance(criterion, dict) and criterion.get("cpcBidMicros"):
+                    self.bid = int(criterion["cpcBidMicros"])
+                create = (operation.get("campaignCriterionOperation") or {}).get(
+                    "create")
+                if isinstance(create, dict) and create.get("negative"):
+                    self.negatives.append(create["keyword"]["text"])
         return {"mutateOperationResponses": [{} for _ in operations]}
 
 
@@ -119,6 +134,53 @@ class ActionTests(unittest.TestCase):
         row = self.conn.execute("SELECT status FROM actions WHERE id=?",
                                 (action["id"],)).fetchone()
         self.assertEqual(row[0], "verified")
+
+    def test_bid_above_500_is_rejected(self):
+        criterion = "customers/2600015713/adGroupCriteria/1~2"
+        action = actions.create(
+            self.conn, "bid", CAMPAIGN,
+            {"status": "ENABLED", "criterion_resource": criterion,
+             "criterion_bid_micros": 400_000_000},
+            {"criterion_resource": criterion, "bid_micros": 500_000_001})
+        client = FakeActionClient()
+        with self.assertRaises(actions.ActionError) as caught:
+            self.apply(action["action"]["id"], client)
+        self.assertEqual(caught.exception.code, "bid_above_pilot_max")
+        self.assertFalse(any(call["kind"] == "mutate" for call in client.calls))
+
+    def test_bid_applies_and_verifies_by_readback(self):
+        criterion = "customers/2600015713/adGroupCriteria/1~2"
+        action = actions.create(
+            self.conn, "bid", CAMPAIGN,
+            {"status": "ENABLED", "criterion_resource": criterion,
+             "criterion_bid_micros": 400_000_000},
+            {"criterion_resource": criterion, "bid_micros": 500_000_000})
+        client = FakeActionClient(bid=400_000_000)
+        result = self.apply(action["action"]["id"], client)
+        self.assertTrue(result["verified"])
+        self.assertEqual(client.bid, 500_000_000)
+
+    def test_bid_state_changed_is_refused_before_mutating(self):
+        criterion = "customers/2600015713/adGroupCriteria/1~2"
+        action = actions.create(
+            self.conn, "bid", CAMPAIGN,
+            {"status": "ENABLED", "criterion_resource": criterion,
+             "criterion_bid_micros": 400_000_000},
+            {"criterion_resource": criterion, "bid_micros": 500_000_000})
+        client = FakeActionClient(bid=450_000_000)
+        with self.assertRaises(actions.ActionError) as caught:
+            self.apply(action["action"]["id"], client)
+        self.assertEqual(caught.exception.code, "state_changed")
+        self.assertFalse(any(call["kind"] == "mutate" for call in client.calls))
+
+    def test_negative_applies_and_verifies_by_readback(self):
+        action = actions.create(
+            self.conn, "negative", CAMPAIGN, {"status": "ENABLED"},
+            {"keyword": "free shipping", "match_type": "PHRASE"})
+        client = FakeActionClient()
+        result = self.apply(action["action"]["id"], client)
+        self.assertTrue(result["verified"])
+        self.assertIn("free shipping", client.negatives)
 
 
 class DecideTests(unittest.TestCase):

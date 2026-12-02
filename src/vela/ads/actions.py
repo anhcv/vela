@@ -12,6 +12,7 @@ pilot keeps optimization proposal-only: nothing here is applied automatically.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -20,6 +21,8 @@ from . import api, launch, store
 ACTIONS = ("pause", "bid", "negative")
 EXPIRY_HOURS = 24
 MAX_BID_MICROS = 500_000_000
+CRITERION = re.compile(r"^customers/[0-9]{10}/adGroupCriteria/[0-9]+~[0-9]+$")
+CAMPAIGN_ID = re.compile(r"^[0-9]{1,20}$")
 
 
 class ActionError(RuntimeError):
@@ -97,7 +100,7 @@ def _operations(kind, target, after, customer_id):
     if kind == "bid":
         resource = str(after.get("criterion_resource") or "")
         bid = int(after.get("bid_micros") or 0)
-        if not resource.startswith("customers/" + customer_id + "/adGroupCriteria/"):
+        if not CRITERION.fullmatch(resource):
             raise ActionError("criterion_invalid", "Bid action needs a criterion resource.")
         if bid <= 0 or bid > MAX_BID_MICROS:
             raise ActionError("bid_above_pilot_max", "Bid exceeds 500 VND.")
@@ -113,6 +116,54 @@ def _operations(kind, target, after, customer_id):
     return [{"campaignCriterionOperation": {"create": {
         "campaign": campaign, "negative": True,
         "keyword": {"text": keyword, "matchType": match_type}}}}]
+
+
+def _criterion_bid(client, customer_id, resource, login_customer_id):
+    if not CRITERION.fullmatch(resource):
+        raise ActionError("criterion_invalid", "Criterion resource is malformed.")
+    rows = client.search(
+        customer_id,
+        "SELECT ad_group_criterion.cpc_bid_micros FROM ad_group_criterion"
+        " WHERE ad_group_criterion.resource_name = '" + resource + "'",
+        login_customer_id=login_customer_id)
+    for row in rows:
+        criterion = row.get("adGroupCriterion") if isinstance(row, dict) else None
+        if isinstance(criterion, dict) and criterion.get("cpcBidMicros") is not None:
+            return int(str(criterion["cpcBidMicros"]))
+    return None
+
+
+def _negatives(client, customer_id, campaign_id, login_customer_id):
+    if not CAMPAIGN_ID.fullmatch(str(campaign_id)):
+        raise ActionError("campaign_invalid", "Campaign id is malformed.")
+    rows = client.search(
+        customer_id,
+        "SELECT campaign_criterion.keyword.text FROM campaign_criterion"
+        " WHERE campaign.id = " + str(campaign_id)
+        + " AND campaign_criterion.negative = TRUE",
+        login_customer_id=login_customer_id)
+    texts = []
+    for row in rows:
+        criterion = row.get("campaignCriterion") if isinstance(row, dict) else None
+        keyword = (criterion or {}).get("keyword") if isinstance(criterion, dict) else None
+        if isinstance(keyword, dict) and keyword.get("text"):
+            texts.append(str(keyword["text"]))
+    return texts
+
+
+def _verify(client, customer_id, action, after, login_customer_id):
+    kind = action["kind"]
+    if kind == "pause":
+        return launch.campaign_status(client, customer_id, action["target"],
+                                      login_customer_id) == "PAUSED"
+    if kind == "bid":
+        return _criterion_bid(client, customer_id,
+                              str(after.get("criterion_resource") or ""),
+                              login_customer_id) == int(after.get("bid_micros") or 0)
+    keyword = str(after.get("keyword") or "")
+    return any(text.casefold() == keyword.casefold()
+               for text in _negatives(client, customer_id, action["target"],
+                                      login_customer_id))
 
 
 def apply(conn, client, action_id: int, *, customer_id: str, guard_state: dict,
@@ -139,13 +190,22 @@ def apply(conn, client, action_id: int, *, customer_id: str, guard_state: dict,
         raise ActionError("pause_unverified",
                           "An unverified pause blocks actions.", exit_code=2)
     before = store.canonical(json_loads(action["before_json"]))
+    before_data = json_loads(action["before_json"])
     live = launch.campaign_status(client, customer_id, action["target"],
                                   login_customer_id)
-    before_status = json_loads(action["before_json"]).get("status")
+    before_status = before_data.get("status")
     if before_status is not None and live != before_status:
         raise ActionError("state_changed",
                           "Live campaign state no longer matches the action's before state.",
                           exit_code=2)
+    if action["kind"] == "bid" and before_data.get("criterion_bid_micros") is not None:
+        live_bid = _criterion_bid(client, customer_id,
+                                  str(before_data.get("criterion_resource") or ""),
+                                  login_customer_id)
+        if live_bid != int(before_data["criterion_bid_micros"]):
+            raise ActionError("state_changed",
+                              "Live criterion bid no longer matches the before state.",
+                              exit_code=2)
     after = json_loads(action["after_json"])
     operations = _operations(action["kind"], action["target"], after, customer_id)
     client.mutate(customer_id, operations, login_customer_id=login_customer_id,
@@ -159,10 +219,8 @@ def apply(conn, client, action_id: int, *, customer_id: str, guard_state: dict,
         raise ActionError("unknown_outcome",
                           "Action outcome is unknown; read back before retrying.",
                           exit_code=2) from None
-    verified = 1
-    if action["kind"] == "pause":
-        verified = 1 if launch.campaign_status(
-            client, customer_id, action["target"], login_customer_id) == "PAUSED" else 0
+    verified = 1 if _verify(client, customer_id, action, after,
+                            login_customer_id) else 0
     conn.execute(
         "UPDATE actions SET status=?, applied_at=?, verified_at=? WHERE id=?",
         ("verified" if verified else "failed", _now(), _now(), action_id))
