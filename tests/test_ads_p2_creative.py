@@ -1,106 +1,151 @@
-import io
-import json
+"""The copy ladder: keywords first, then the model, then the pool."""
+
 import sys
-import tempfile
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ads_p2_support import add_offer, ads_db  # noqa: E402
+import ads_p2_support  # noqa: F401,E402 - puts src on sys.path
 
 from vela.ads import creative  # noqa: E402
-from scripts import ads_creative  # noqa: E402
 
-OFFER = {"offer_id": "offer-10553191", "brand_name": "Jeans4you.shop",
-         "link": "https://jeans4you.shop/VATHUD6740"}
+FACTS = {
+    "domain": "jeans4you.shop",
+    "brand": "Jeans4you.shop",
+    "product_type": "Denim",
+    "products": [{"title": "The Straight Leg Jean", "type": "Denim"}],
+    "headings": ["Denim for everyone"],
+    "facts_source": "products_json",
+    "page_hash": "abc",
+}
+KEYWORDS = [
+    {"text": "wide leg jeans", "search_volume": 18100},
+    {"text": "skinny jeans", "search_volume": 40500},
+    {"text": "mom jeans", "search_volume": 49500},
+    {"text": "black jeans", "search_volume": 14800},
+    {"text": "high waisted jeans", "search_volume": 22200},
+    {"text": "slim fit jeans", "search_volume": 9900},
+    {"text": "relaxed fit jeans", "search_volume": 6600},
+    {"text": "dave's jeans", "search_volume": 10},
+    {"text": "daves jeans", "search_volume": 9},
+]
+GENERATED = {
+    "headlines": ["Denim Made For Every Day", "Shop The New Season Denim",
+                  "Straight Leg Styles Online", "Wide leg jeans online",
+                  "Free shipping on every order", "Find Your Everyday Pair",
+                  "Classic Denim, Modern Cut", "Shop Jeans4you Online Today",
+                  "Premium Denim Essentials", "Everyday Denim Staples",
+                  "New Denim Just Landed", "The Fit You Have Been After",
+                  "Denim For Work And Weekend", "Soft Denim, Honest Prices",
+                  "Browse The Full Denim Range"],
+    "descriptions": ["Shop the full denim range at Jeans4you.shop online today.",
+                     "New denim styles land every week. Find your fit online.",
+                     "Classic and modern denim for every day of the week.",
+                     "Browse every style in one place and shop online."],
+    "sitelinks": [{"text": "Shop Denim", "description1": "The full range",
+                   "description2": "Every style online"},
+                  {"text": "New In", "description1": "Fresh denim",
+                   "description2": "Just added"}],
+    "callouts": ["Shop Denim", "New In"],
+}
 
 
-class CreativeTemplateTests(unittest.TestCase):
-    def test_template_produces_two_valid_rsas(self):
-        rsas = creative.build_rsas(OFFER, category="Denim")
-        self.assertEqual(len(rsas), 2)
-        for rsa in rsas:
-            self.assertEqual(len(rsa["headlines"]), 8)
-            self.assertEqual(len(rsa["descriptions"]), 3)
-            self.assertEqual(rsa["final_url"], OFFER["link"])
-            self.assertTrue(all(len(text) <= 30 for text in rsa["headlines"]))
-            self.assertTrue(all(len(text) <= 90 for text in rsa["descriptions"]))
-            self.assertEqual(creative.validate_rsa(rsa), [])
-        review = creative.review(rsas)
-        self.assertTrue(review["valid"])
+class LadderTest(unittest.TestCase):
+    def test_fit_trims_at_a_word_boundary(self):
+        self.assertEqual(creative.fit("Denim for every single day", 18), "Denim for every")
+        self.assertEqual(creative.fit("Short", 30), "Short")
 
-    def test_validator_rejects_more_than_fifteen_headlines(self):
-        rsa = creative.build_rsas(OFFER)[0]
-        rsa["headlines"] = ["Headline " + str(index) for index in range(16)]
-        codes = [error["code"] for error in creative.validate_rsa(rsa)]
-        self.assertIn("too_many_headlines", codes)
+    def test_keyword_headlines_come_first_by_volume(self):
+        copy = creative.assemble(FACTS, GENERATED, KEYWORDS, brand="Jeans4you.shop")
+        self.assertEqual(copy["headlines"][:6],
+                         ["mom jeans", "skinny jeans", "high waisted jeans",
+                          "wide leg jeans", "black jeans", "slim fit jeans"])
 
-    def test_validator_rejects_a_headline_over_thirty_characters(self):
-        rsa = creative.build_rsas(OFFER)[0]
-        rsa["headlines"][0] = "This headline is far too long to fit"
-        codes = [error["code"] for error in creative.validate_rsa(rsa)]
-        self.assertIn("headline_too_long", codes)
+    def test_keyword_headlines_are_capped_at_six(self):
+        copy = creative.assemble(FACTS, GENERATED, KEYWORDS, brand="Jeans4you.shop")
+        keyword_rows = [headline for headline in copy["headlines"]
+                        if headline in {item["text"] for item in KEYWORDS}]
+        self.assertEqual(len(keyword_rows), 6)
 
-    def test_validator_rejects_a_duplicate_headline(self):
-        rsa = creative.build_rsas(OFFER)[0]
-        rsa["headlines"][1] = rsa["headlines"][0]
+    def test_only_an_exact_duplicate_keyword_is_dropped(self):
+        # both spellings are distinct queries and both must survive the first pass
+        keywords = [{"text": "dave's jeans", "search_volume": 10},
+                    {"text": "daves jeans", "search_volume": 9},
+                    {"text": "daves jeans", "search_volume": 9}]
+        copy = creative.assemble(FACTS, {}, keywords, brand="x", )
+        self.assertEqual(copy["headlines"].count("daves jeans"), 1)
+        self.assertIn("dave's jeans", copy["headlines"])
+
+    def test_a_similar_model_sentence_wastes_no_slot(self):
+        copy = creative.assemble(FACTS, {"headlines": ["wide leg jeans online"]},
+                                 KEYWORDS, brand="Jeans4you.shop")
+        self.assertNotIn("wide leg jeans online", copy["headlines"])
+        self.assertGreaterEqual(copy["dropped"]["similar"], 1)
+
+    def test_fifteen_headlines_and_no_gaps(self):
+        copy = creative.assemble(FACTS, GENERATED, KEYWORDS, brand="Jeans4you.shop")
+        self.assertEqual(len(copy["headlines"]), 15)
+        self.assertTrue(all(text and len(text) <= 30 for text in copy["headlines"]))
+
+    def test_four_descriptions_within_ninety_characters(self):
+        copy = creative.assemble(FACTS, GENERATED, KEYWORDS, brand="Jeans4you.shop")
+        self.assertEqual(len(copy["descriptions"]), 4)
+        self.assertTrue(all(len(text) <= 90 for text in copy["descriptions"]))
+
+    def test_six_sitelinks_and_four_callouts(self):
+        copy = creative.assemble(FACTS, GENERATED, KEYWORDS, brand="Jeans4you.shop")
+        self.assertEqual(len(copy["sitelinks"]), 6)
+        self.assertEqual(len(copy["callouts"]), 4)
+        self.assertTrue(all(len(item["text"]) <= 25 for item in copy["sitelinks"]))
+        self.assertTrue(all(len(text) <= 25 for text in copy["callouts"]))
+
+    def test_banned_promises_never_survive(self):
+        copy = creative.assemble(FACTS, GENERATED, KEYWORDS, brand="Jeans4you.shop")
+        for text in copy["headlines"] + copy["descriptions"] + copy["callouts"]:
+            self.assertEqual(creative.banned(text), "", text)
+        self.assertNotIn("Free shipping on every order", copy["headlines"])
+
+    def test_no_model_material_still_produces_a_valid_ad(self):
+        copy = creative.assemble(FACTS, None, KEYWORDS, brand="Jeans4you.shop")
+        self.assertEqual(copy["source"], "fallback")
+        rsa = creative.build_rsa(FACTS, copy, "https://jeans4you.shop/VATHUD6740")
+        self.assertEqual(creative.validate_rsa(rsa), [])
+        self.assertEqual(len(copy["headlines"]), 15)
+        self.assertEqual(creative.validate_assets(copy["sitelinks"], copy["callouts"]), [])
+
+    def test_model_material_is_marked_as_such(self):
+        copy = creative.assemble(FACTS, GENERATED, KEYWORDS, brand="Jeans4you.shop")
+        self.assertEqual(copy["source"], "ai")
+        self.assertGreater(copy["written_by_model"], 6)
+
+    def test_paths_stay_alphanumeric_and_short(self):
+        path1, path2 = creative.paths("Art-O-Rama Shop")
+        self.assertEqual(path1, "shop")
+        self.assertEqual(path2, "ArtORamaShop")
+
+    def test_validator_rejects_long_duplicate_and_banned_headlines(self):
+        rsa = {"headlines": ["Denim", "Denim", "x" * 31], "descriptions": ["a", "b"],
+               "path1": "shop", "path2": "jeans", "final_url": "https://example.com/x"}
         codes = [error["code"] for error in creative.validate_rsa(rsa)]
         self.assertIn("duplicate_headline", codes)
+        self.assertIn("headline_too_long", codes)
+        rsa["headlines"] = ["Denim", "Free shipping", "Jeans"]
+        self.assertIn("headline_banned",
+                      [error["code"] for error in creative.validate_rsa(rsa)])
 
-    def test_validator_rejects_a_missing_url(self):
-        rsa = creative.build_rsas(OFFER)[0]
-        rsa["final_url"] = ""
+    def test_validator_rejects_a_bad_path(self):
+        rsa = {"headlines": ["Denim"], "descriptions": ["a", "b"],
+               "path1": "shop now", "path2": "x" * 16, "final_url": "https://example.com"}
         codes = [error["code"] for error in creative.validate_rsa(rsa)]
-        self.assertIn("missing_url", codes)
+        self.assertIn("path_invalid", codes)
+        self.assertIn("path_too_long", codes)
 
-
-class CreativeCliTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.path = Path(self.tmp.name) / "ads.sqlite3"
-        self.conn = ads_db(self.path)
-        self.addCleanup(self.conn.close)
-        add_offer(self.conn)
-
-    def test_cli_draft_prints_two_rsas_and_records_a_run(self):
-        captured = {}
-
-        def fake_run(tool, scope, code, summary, started):
-            captured.update({"tool": tool, "code": code})
-            return 51
-
-        with patch.object(ads_creative.report, "record_run", side_effect=fake_run), \
-                patch.object(sys, "argv", [
-                    "ads_creative.py", "draft", "--offer", "10553191",
-                    "--db", str(self.path)]), \
-                redirect_stdout(io.StringIO()) as out:
-            code = ads_creative.main()
-        payload = json.loads(out.getvalue())
-        self.assertEqual(code, 0)
-        self.assertEqual(payload["run"], 51)
-        self.assertEqual(len(payload["results"][0]["rsas"]), 2)
-        self.assertTrue(payload["results"][0]["review"]["valid"])
-        self.assertEqual(captured["tool"], "ads_creative")
-
-    def test_cli_review_rejects_invalid_copy(self):
-        rsa = creative.build_rsas(OFFER)[0]
-        rsa["headlines"] = rsa["headlines"][:2]      # too few
-        path = Path(self.tmp.name) / "rsas.json"
-        path.write_text(json.dumps({"rsas": [rsa]}), encoding="utf-8")
-        with patch.object(ads_creative.report, "record_run", return_value=52), \
-                patch.object(sys, "argv", [
-                    "ads_creative.py", "review", "--file", str(path),
-                    "--db", str(self.path)]), \
-                redirect_stdout(io.StringIO()) as out:
-            code = ads_creative.main()
-        payload = json.loads(out.getvalue())
-        self.assertEqual(code, 1)
-        self.assertFalse(payload["results"][0]["valid"])
-        self.assertIn("too_few_headlines",
-                      [error["code"] for error in payload["results"][0]["rsas"][0]["errors"]])
+    def test_asset_validator_rejects_a_short_or_duplicate_set(self):
+        codes = [error["code"] for error in creative.validate_assets(
+            [{"text": "A"}, {"text": "A"}], ["One"])]
+        self.assertIn("sitelink_count", codes)
+        self.assertIn("duplicate_sitelink", codes)
+        self.assertIn("callout_count", codes)
 
 
 if __name__ == "__main__":
