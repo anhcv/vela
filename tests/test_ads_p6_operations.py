@@ -305,6 +305,30 @@ class BackupAlertTests(unittest.TestCase):
         self.assertIn("chat_id=456", captured["body"])
         self.assertIn("simulated+incident+body", captured["body"])
 
+    def test_flush_outbox_sends_and_clears(self):
+        outbox = Path(self.tmp.name) / "outbox.jsonl"
+        outbox.write_text('{"text": "one"}\n{"text": "two"}\n', encoding="utf-8")
+        with patch.object(vela_alert, "OUTBOX", outbox), \
+                patch.object(vela_alert, "deliver",
+                             return_value={"sent": True}) as sender:
+            result = vela_alert.flush_outbox()
+        self.assertEqual(result["sent"], 2)
+        self.assertEqual(result["remaining"], 0)
+        self.assertFalse(outbox.exists())
+        self.assertEqual(sender.call_count, 2)
+
+    def test_flush_outbox_keeps_failures(self):
+        outbox = Path(self.tmp.name) / "outbox.jsonl"
+        outbox.write_text('{"text": "one"}\n{"text": "two"}\n', encoding="utf-8")
+        with patch.object(vela_alert, "OUTBOX", outbox), \
+                patch.object(vela_alert, "deliver",
+                             return_value={"sent": False,
+                                           "reason": "telegram_not_configured"}):
+            result = vela_alert.flush_outbox()
+        self.assertEqual(result["sent"], 0)
+        self.assertEqual(result["remaining"], 2)
+        self.assertTrue(outbox.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

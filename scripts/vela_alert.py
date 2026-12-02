@@ -63,10 +63,37 @@ def deliver(text):
             "message_id": message_id}
 
 
+def flush_outbox(deliver_fn=None) -> dict:
+    """Send every queued outbox line; keep the ones that still fail."""
+    deliver_fn = deliver_fn or deliver
+    if not OUTBOX.is_file():
+        return {"sent": 0, "remaining": 0, "failed": []}
+    remaining, sent, failed = [], 0, []
+    for line in OUTBOX.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            text = json.loads(line).get("text", "")
+        except ValueError:
+            continue
+        result = deliver_fn(text)
+        if result.get("sent"):
+            sent += 1
+        else:
+            remaining.append(line)
+            failed.append(result.get("reason", "unknown"))
+    if remaining:
+        OUTBOX.write_text("\n".join(remaining) + "\n", encoding="utf-8")
+    else:
+        OUTBOX.unlink(missing_ok=True)
+    return {"sent": sent, "remaining": len(remaining),
+            "failed": sorted(set(failed))}
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["send", "incident", "test"])
+    parser.add_argument("command", choices=["send", "incident", "test", "flush"])
     parser.add_argument("--text", default="")
     parser.add_argument("--file", default="")
     parser.add_argument("--db", help="Ads database path (default: repository .local)")
@@ -78,24 +105,35 @@ def main():
     code = 1
     text = args.text
     try:
-        if args.command == "incident":
-            with open(args.file, encoding="utf-8-sig") as stream:
-                incident = json.load(stream)
-            text = ("Vela incident\nkind: " + str(incident.get("kind", ""))
-                    + "\nreason: " + str(incident.get("reason", ""))
-                    + "\nstep: " + str(incident.get("step", ""))
-                    + "\nnext: " + str(incident.get("next_action", "")))
-        elif args.command == "test":
-            text = "Vela alert test " + datetime.now(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ")
-        if not text.strip():
-            parser.error("a non-empty --text or --file is required")
-        result = deliver(text)
-        payload = report.envelope(TOOL, ok=1 if result["sent"] else 0, total=1,
-                                  scope={"command": args.command}, results=[result])
-        code = 0
-        print("vela_alert " + args.command + ": sent=" + str(result["sent"])
-              + " " + result.get("reason", ""), file=sys.stderr)
+        if args.command == "flush":
+            result = flush_outbox()
+            payload = report.envelope(
+                TOOL, ok=1 if result["remaining"] == 0 else 0, total=1,
+                scope={"command": "flush"}, results=[result],
+                checkpoint={"remaining": result["remaining"]})
+            code = 0 if result["remaining"] == 0 else 2
+            print("vela_alert flush: sent=" + str(result["sent"]) + " remaining="
+                  + str(result["remaining"]), file=sys.stderr)
+        else:
+            if args.command == "incident":
+                with open(args.file, encoding="utf-8-sig") as stream:
+                    incident = json.load(stream)
+                text = ("Vela incident\nkind: " + str(incident.get("kind", ""))
+                        + "\nreason: " + str(incident.get("reason", ""))
+                        + "\nstep: " + str(incident.get("step", ""))
+                        + "\nnext: " + str(incident.get("next_action", "")))
+            elif args.command == "test":
+                text = "Vela alert test " + datetime.now(timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ")
+            if not text.strip():
+                parser.error("a non-empty --text or --file is required")
+            result = deliver(text)
+            payload = report.envelope(
+                TOOL, ok=1 if result["sent"] else 0, total=1,
+                scope={"command": args.command}, results=[result])
+            code = 0
+            print("vela_alert " + args.command + ": sent=" + str(result["sent"])
+                  + " " + result.get("reason", ""), file=sys.stderr)
     except (OSError, ValueError) as exc:
         path = report.write_incident(TOOL, "alert",
                                      {"reason": "config", "message": type(exc).__name__},

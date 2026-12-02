@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from vela.ads import api, config, metrics, reconcile, report, store  # noqa: E402
+from vela.ads import api, config, dashboard, metrics, reconcile, report, store  # noqa: E402
 
 TOOL = "vela_daily"
 
@@ -88,7 +88,10 @@ def main():
                 (today, report.timestamp()))
         payload = report.envelope(
             TOOL, ok=1, total=1, scope={"customer": customer, "campaign": campaign_id},
-            results=[{"collected": collected, "reconciled": reconciled}],
+            results=[{"collected": collected, "reconciled": reconciled,
+                      "dashboard": dashboard.write(
+                          connection, today, today,
+                          ROOT / "reports" / "ads-dashboard.html")}],
             checkpoint={"date": today, "watermark": today})
         code = 0
         print("vela_daily: " + today + " cost " + str(collected["spend_micros"])
