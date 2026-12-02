@@ -26,7 +26,7 @@ Chi tiết và bằng chứng: [báo cáo tối ưu](experiments/2026-11-30-opti
 | Review P0 | 2 blocker đã sửa: v26 từ chối `pageSize` (`PAGE_SIZE_NOT_SUPPORTED`, tái hiện live) và lộ secret qua exception OAuth. 4 major đã sửa: đọc thiếu trang, transport/401, stdout khi login, ID/manager |
 | Closing review 02/12 | `mutateOperationResponses` thay `results`; `nextPageToken` null bị từ chối; customer ID ASCII; schema **4** dùng `capture_id`; P1 nhận chuỗi 4 capture làm nghiệm thu |
 | Follow-up 02/12 | Sửa 5 phát hiện: redaction mọi message + tắt DEBUG OAuth; mutation 5xx không retry (kể cả khi body có mã quota) và 200 hỏng là `unknown_outcome`; nâng schema **3** rebuild toàn bộ để bản nâng cấp giống bản mới; response sai kiểu là lỗi; ghi `.env` lỗi không để lại `.tmp`; snapshot dedupe theo `source_cutoff` |
-| Chờ | Thêm billing (thẻ VN, VND) trước P5 enable |
+| Chờ | Billing đã **APPROVED** (kiểm live 02/12); không còn chặn P5 |
 | Tiếp | P1 hoàn tất. P2 hoàn tất (mục dưới). **P3** chờ quyết định test account. |
 
 Chi tiết: [kế hoạch v2](../handoffs/2026-12-01-vela-ads-final-implementation-plan.md) ·
@@ -95,6 +95,22 @@ Chi tiết: [handoff P3](../handoffs/2026-12-02-vela-ads-p3-pipeline.md).
 | Tiếp | **P5**: guard + launch + tranche 7 ngày; billing vẫn là phụ thuộc riêng |
 
 Chi tiết: [handoff P4](../handoffs/2026-12-02-vela-ads-p4.md).
+
+## Google Ads P5 (xong 02/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Drill | **14 test**: overspend 810k → pause verified; kill switch sống qua reload; lost pause → `pause_unverified` chặn enable; stale spend 750k + 10% → pause; account midnight reset; restore → disarmed; cap approval/envelope; stale approval |
+| Approval | `appr-offer-10553191-…-2026-12-01` active · daily **1.000.000** · bid cap **500** · total **20.000.000** VND |
+| Envelope | `env-2026-12-01-2026-12-07` active · daily **1.000.000** · total **20.000.000** VND |
+| Live enable | Campaign **24579313626** **ENABLED**, **2026-12-01 00:00:00 → 2026-12-07 23:59:59** (America/New_York), budget **450.000 VND/ngày**, bid **500 VND** |
+| Billing | Kiểm live: **APPROVED**, payments account có; ghi chú cũ "chờ billing" đã lỗi thời |
+| Guard | Armed, spend **0 VND** lúc enable và sau enable; loop 5 phút đang chạy; P6 sẽ thay bằng Scheduled Task |
+| Metrics | Coverage 2026-12-01 **complete**, 0 micros, VND |
+| Gate | **Đạt** |
+| Tiếp | **P6**: decide/actions/scheduler/alert/backup/status; guard phải thành task bền |
+
+Chi tiết: [handoff P5](../handoffs/2026-12-02-vela-ads-p5.md).
 
 
 ## Kế hoạch triển khai (01/12/2026)

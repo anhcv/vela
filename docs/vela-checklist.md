@@ -109,7 +109,7 @@ Cập nhật **01/12/2026**. Đây là checklist nghiệm thu, không phải bá
 - [x] **P2 (02/12):** 3+ kịch bản CVR với break-even CPC (357/500/714/1.071 VND); keyword set ghi source/ngày/metric_type; blueprint từ chối headline >30 ký tự, trùng, thiếu URL, >15 headline; **hai test riêng** từ chối bid 501 và 1.000 VND; RSA template hợp lệ offline; 305 test xanh 3/3.
 - [x] **P3 (02/12):** campaign `24579313626` `VL-J4Y-US-SRCH-PROD-V01` staged **PAUSED**, read-back **0 khác biệt** (budget 450k VND/ngày, bid 500 VND, US/English/Search, 50 keyword, 12 negative, 6 RSA), binding 1, rerun `already_bound`; validate-only 75 operation. Bước test account được owner miễn (production-only); timeout/crash drills có test offline.
 - [x] **P4 (02/12):** 7/7 ngày cost coverage complete, VND/America_New_York, 0 micros khi campaign PAUSED; thiếu dòng chỉ là 0 khi coverage complete; traffic scope `ads_clicks=0; link_visits=20`; P&L tách `earned=2550`, `pending=2550`, `settled=0`, `cash=0`; dashboard HTML/JSON; 331 test xanh 3/3.
-- [ ] **P5:** guard pause được và verify; drill stale spend, account midnight, enable+pause đồng thời, kill sau restart, restore để guard disarmed. Trần ngày 1 triệu VND, tranche 7 ngày.
+- [x] **P5 (02/12):** 14 drill test xanh (overspend pause verified, kill switch reload, lost pause chặn enable, stale spend, account midnight, restore disarmed); campaign `24579313626` ENABLED 2026-12-01 → 2026-12-07, budget 450k/ngày, bid 500, approval+envelope active, billing APPROVED; guard armed, spend 0 lúc enable.
 
 **Nghiệm thu:** giải thích được tiền Ads, hoa hồng sau điều chỉnh và các khoản còn thiếu cho một lứa; quyết định giữ/dừng có dữ liệu và người duyệt. Chưa có quyền, ngưỡng lỗ hoặc dữ liệu thì tiếp tục chuẩn bị, chưa bật campaign.
 
