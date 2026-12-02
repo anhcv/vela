@@ -13,7 +13,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-READY_IG_STAGES = ("waitlist_ineligible", "collabs_connected")
+READY_IG_STAGES = ("waitlist_ineligible", "collabs_connected", "guidelines_done")
 TERMINAL_SURVEY_STATES = ("dead", "invalid", "closed", "mismatch")
 CATALOG_COLUMNS = ("id", "name", "application_url", "agency_gid", "product_category",
                    "category_filter", "categories_all", "policy_status", "policy_reason",

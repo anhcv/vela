@@ -204,7 +204,7 @@ def run_identity(identity_id, max_repurchase=MAX_REPURCHASE, dry_run=False, even
     connection = db or connect_db()
     try:
         run = ensure_run(connection, identity_id)
-        if run["stage"] in {"waitlist_ineligible", "collabs_connected"}:
+        if run["stage"] in {"waitlist_ineligible", "collabs_connected", "guidelines_done"}:
             _emit(events, identity_id, "run", "done", run["stage"], quiet=quiet)
             return run["stage"]
         store = load_store()
@@ -240,7 +240,7 @@ def run_identity(identity_id, max_repurchase=MAX_REPURCHASE, dry_run=False, even
                 _connect_with_replacement(connection, identity_id, account, max_repurchase, events, quiet)
             clear_incident(identity_id)
             final = ensure_run(connection, identity_id)["stage"]
-            return final if final in {"waitlist_ineligible", "collabs_connected"} else "waitlist_ineligible"
+            return final if final in {"waitlist_ineligible", "collabs_connected", "guidelines_done"} else "waitlist_ineligible"
         except Blocked as error:
             current = ensure_run(connection, identity_id)
             if current["stage"] == "token_pending":
@@ -292,7 +292,7 @@ def _attempt(db, identity_id, max_repurchase, stop_on_error, dry_run, quiet, eve
 
 def _summary(results, events, started_at, timings, workers, dry_run=False):
     ok = sum(1 for value in results.values()
-             if value in {"waitlist_ineligible", "collabs_connected"})
+             if value in {"waitlist_ineligible", "collabs_connected", "guidelines_done"})
     log_path = None if dry_run else write_log(events, started_at)
     metrics = summarize(events, results, timings, workers=workers, started_at=started_at)
     metrics["focus_waits"] = focus_waits()

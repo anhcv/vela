@@ -52,7 +52,7 @@ def rows():
             "ig_reason": run["reason"] if run else "",
             "purchase_attempts": run["purchase_attempts"] if run else 0,
             "collabs_stage": collabs["stage"] if collabs else "",
-            "connected": bool(run and run["stage"] in {"waitlist_ineligible", "collabs_connected"}),
+            "connected": bool(run and run["stage"] in {"waitlist_ineligible", "collabs_connected", "guidelines_done"}),
         })
     db.close()
     return output, retired
