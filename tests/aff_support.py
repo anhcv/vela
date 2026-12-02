@@ -79,9 +79,11 @@ def ready(tmp_path, now=FIXED_NOW):
     return catalog_path, ads_path, ads, summary
 
 
-def fixture_payload(path=FIXTURE):
+def fixture_payload(path=FIXTURE, source="fixture:four_captures"):
     with open(path, encoding="utf-8-sig") as stream:
-        return json.load(stream)
+        payload = json.load(stream)
+    payload["source"] = source
+    return payload
 
 
 def analytics_page(nodes, has_next=False, end_cursor=None):

@@ -77,7 +77,12 @@ class ImportTests(unittest.TestCase):
     def watermark(self):
         return self.ads.execute(
             "SELECT * FROM report_watermarks WHERE tool='aff_harvest'"
-            " AND report_type='collabs_analytics'").fetchone()
+            " AND report_type='file:fixture:four_captures'").fetchone()
+
+    def test_file_import_cannot_claim_collabs_api(self):
+        with self.assertRaises(harvest.AffError) as caught:
+            self.import_payload(fixture_payload(source="collabs_api"))
+        self.assertEqual(caught.exception.reason, "source_reserved")
 
     def test_four_capture_series_and_replay(self):
         result = self.import_payload(fixture_payload())
@@ -141,6 +146,8 @@ class ImportTests(unittest.TestCase):
 
     def test_cli_import_records_one_run_row(self):
         captured = {}
+        path = write_payload(self.tmp.name, fixture_payload(),
+                             name="fixture-report.json")
 
         def fake_run(tool, scope, code, summary, started):
             captured.update({"tool": tool, "code": code})
@@ -148,7 +155,7 @@ class ImportTests(unittest.TestCase):
 
         with patch.object(aff_harvest.report, "record_run", side_effect=fake_run), \
                 patch.object(sys, "argv", [
-                    "aff_harvest.py", "import", "--file", str(FIXTURE),
+                    "aff_harvest.py", "import", "--file", str(path),
                     "--catalog", str(self.catalog_path), "--db", str(self.ads_path)]), \
                 redirect_stdout(io.StringIO()) as out:
             code = aff_harvest.main()

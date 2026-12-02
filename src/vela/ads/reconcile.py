@@ -55,6 +55,7 @@ def _snapshots(conn, account_id, partnership_id, start_at, end_at):
         " commission_currency, observation_state"
         " FROM aff_snapshots WHERE account_id=? AND partnership_id=?"
         " AND observation_state='complete' AND observed_at<?"
+        " AND source NOT LIKE 'fixture:%'"
         " ORDER BY observed_at DESC, id DESC LIMIT 1",
         (account_id, partnership_id, start_at.isoformat())).fetchone()
     within = [dict(row) for row in conn.execute(
@@ -62,6 +63,7 @@ def _snapshots(conn, account_id, partnership_id, start_at, end_at):
         " commission_currency, observation_state"
         " FROM aff_snapshots WHERE account_id=? AND partnership_id=?"
         " AND observation_state='complete' AND observed_at>=? AND observed_at<=?"
+        " AND source NOT LIKE 'fixture:%'"
         " ORDER BY observed_at, id",
         (account_id, partnership_id, start_at.isoformat(),
          end_at.isoformat())).fetchall()]

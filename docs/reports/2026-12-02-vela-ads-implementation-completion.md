@@ -8,6 +8,14 @@ live pilot state, the deviations, the remaining observations, and the P7 entry
 criteria. It is written from the repository state, the Ads database and live
 Google Ads reads performed in this session.
 
+> **Correction 02/12/2026 10:43 (after independent review).** The affiliate
+> figures in §5.2 (2 orders, 20 visits, 2,550 VND) came from
+> `tests/fixtures/aff/four_captures.json`, not live Collabs data. The four
+> captures were re-sourced as `fixture:four_captures`, the derived periods and
+> performance rows were removed, and the harvest watermark was reset. The live
+> affiliate P&L is **unknown** until a genuine merchant report or a live Collabs
+> harvest. See the [independent review](2026-12-02-vela-ads-implementation-final-review.md).
+
 ---
 
 ## 1. Executive summary
@@ -172,9 +180,13 @@ binding per offer version.
 `report_coverage.state='complete'`; partial/failed windows keep spend and clicks
 **NULL**, never zero.
 
-### 5.2 Traffic scope and P&L
+### 5.2 Traffic scope and P&L (fixture, withdrawn)
 
-Live P&L for `offer-10553191`, 2026-12-02:
+The figures below were produced from `tests/fixtures/aff/four_captures.json` and
+have been **removed from the live P&L**. They are retained here only to show what
+the pipeline computed; they are not evidence of live affiliate performance.
+
+Fixture P&L for `offer-10553191`, 2026-12-02:
 
 ```text
 spend_vnd=0  clicks=0  orders=2  earned=2,550  pending=2,550
@@ -183,10 +195,10 @@ traffic_scope=ads_clicks=0; link_visits=20; ads_share=0.0
 coverage=complete  maturity=pending
 ```
 
-The 20 link visits are organic; the campaign had been PAUSED since creation and
-there were no Ads clicks. Earned/pending/settled/cash are four separate columns.
-The USD-cent to VND conversion uses an explicit **25,500 VND/USD** assumption
-(`fx_rates` is empty) and records `fx_usd_vnd` and `commission_minor`.
+The two orders and 20 visits were fixture captures, not live Collabs events.
+Earned/pending/settled/cash are four separate columns. The USD-cent to VND
+conversion uses an explicit **25,500 VND/USD** assumption (`fx_rates` is empty)
+and records `fx_usd_vnd` and `commission_minor`.
 
 ### 5.3 Dashboard
 

@@ -613,6 +613,12 @@ def import_file(conn: sqlite3.Connection, catalog: sqlite3.Connection, path,
     source = str(_require(payload, "source", "report")).strip()
     if not source:
         raise AffError("contract", "report.source is empty", exit_code=1)
+    if source == "collabs_api":
+        raise AffError(
+            "source_reserved",
+            "A file import cannot claim source collabs_api; use the live harvest"
+            " or set source='fixture:<name>' (fixtures are excluded from P&L).",
+            exit_code=2)
     captures = _require(payload, "captures", "report")
     if not isinstance(captures, list) or not captures:
         raise AffError("contract", "report.captures must be a non-empty list",

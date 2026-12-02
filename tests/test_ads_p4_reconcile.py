@@ -18,15 +18,17 @@ CAMPAIGN = "24579313626"
 DAY = "2026-12-02"
 
 
-def snapshot(conn, capture, observed, orders, visits, commission):
+def snapshot(conn, capture, observed, orders, visits, commission,
+             source="collabs_api"):
     conn.execute(
         "INSERT INTO aff_snapshots(account_id, partnership_id, capture_id,"
         " observed_at, source, source_cutoff, collection_start, collection_end,"
         " orders, link_visits, commission_amount, commission_currency,"
         " observation_state, coverage_note, raw_json, checksum)"
-        " VALUES('creator-0015','10553191',?,?,'collabs_api',NULL,?,?,?,?,?,"
+        " VALUES('creator-0015','10553191',?,?,?,NULL,?,?,?,?,?,"
         " 'USD','complete','','{}',?)",
-        (capture, observed, observed, observed, orders, visits, commission, capture))
+        (capture, observed, source, observed, observed, orders, visits, commission,
+         capture))
 
 
 class ReconcileTests(unittest.TestCase):
@@ -78,6 +80,24 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(stored["pending"], 2_550)
         self.assertEqual(stored["settled"], 0)
         self.assertEqual(stored["cash"], 0)
+
+    def test_fixture_snapshots_are_ignored(self):
+        snapshot(self.conn, "cap-fixture", DAY + "T17:30:00Z", 99, 999, 9_999,
+                 source="fixture:four_captures")
+        result = reconcile.run(self.conn, "10553191", DAY, DAY, commit=True)
+        self.assertEqual(result["earned"], 2_550)
+        self.assertEqual(result["link_visits"], 20)
+        self.assertEqual(result["coverage"], "complete")
+
+    def test_fixture_only_coverage_is_unknown(self):
+        self.conn.execute("DELETE FROM aff_snapshots")
+        self.conn.execute("DELETE FROM offer_periods")
+        snapshot(self.conn, "cap-fixture", DAY + "T17:30:00Z", 99, 999, 9_999,
+                 source="fixture:four_captures")
+        result = reconcile.run(self.conn, "10553191", DAY, DAY, commit=True)
+        self.assertEqual(result["coverage"], "unknown")
+        self.assertEqual(result["earned"], 0)
+        self.assertIn("affiliate_captures_insufficient", result["coverage_reasons"])
 
     def test_incomplete_coverage_leaves_spend_unknown(self):
         self.conn.execute("DELETE FROM report_coverage")

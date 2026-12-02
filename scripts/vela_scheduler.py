@@ -4,7 +4,7 @@
 VelaGuard   every 5 minutes: ads_guard check --commit (pause on a breach)
 VelaDaily   every 30 minutes: vela_daily --due (metrics + daily reconcile)
 
-install  write wrapper .cmd files and create both tasks for the current user
+install  create both tasks with a hidden pythonw entry point (no console flash)
 status   query both tasks and parse their state/last result
 run      start a task now
 delete   remove both tasks
@@ -15,6 +15,7 @@ Exit 0 done, 1 command failure, 2 needs a person.
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,11 +26,24 @@ sys.path.insert(0, str(ROOT / "src"))
 from vela.ads import report, store  # noqa: E402
 
 TOOL = "vela_scheduler"
-TASKS = {"guard": "VelaGuard", "daily": "VelaDaily"}
+TASKS = {"guard": "VelaGuard", "daily": "VelaDaily",
+         "keepalive": "VelaKeepalive"}
 TASK_DIR = ROOT / ".local" / "tasks"
 LOG_DIR = ROOT / ".local" / "logs"
-GUARD_WRAPPER = TASK_DIR / "vela_guard.cmd"
-DAILY_WRAPPER = TASK_DIR / "vela_daily.cmd"
+ENTRY = ROOT / "scripts" / "vela_task.pyw"
+GUARD_MANUAL = TASK_DIR / "vela_guard.cmd"
+DAILY_MANUAL = TASK_DIR / "vela_daily.cmd"
+
+
+def pythonw_path() -> Path:
+    """The console-less interpreter next to the running Python, or on PATH."""
+    candidate = Path(sys.executable).with_name("pythonw.exe")
+    if candidate.is_file():
+        return candidate
+    found = shutil.which("pythonw")
+    if found:
+        return Path(found)
+    raise FileNotFoundError("pythonw.exe was not found next to Python or on PATH")
 
 
 def active_campaign(conn) -> str:
@@ -40,7 +54,8 @@ def active_campaign(conn) -> str:
     return str(rows[0][0])
 
 
-def write_wrappers(campaign_id):
+def write_manual_wrappers(campaign_id):
+    """Keep .cmd wrappers for manual runs and rollback; tasks never use them."""
     TASK_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     guard = ("@echo off\r\ncd /d " + str(ROOT) + "\r\nset PYTHONPATH=src\r\n"
@@ -49,9 +64,9 @@ def write_wrappers(campaign_id):
     daily = ("@echo off\r\ncd /d " + str(ROOT) + "\r\nset PYTHONPATH=src\r\n"
              "set PYTHONUTF8=1\r\npython scripts\\vela_daily.py --due --json"
              " >> .local\\logs\\daily-task.log 2>&1\r\n")
-    GUARD_WRAPPER.write_text(guard, encoding="utf-8")
-    DAILY_WRAPPER.write_text(daily, encoding="utf-8")
-    return {"guard": str(GUARD_WRAPPER), "daily": str(DAILY_WRAPPER)}
+    GUARD_MANUAL.write_text(guard, encoding="utf-8")
+    DAILY_MANUAL.write_text(daily, encoding="utf-8")
+    return {"guard": str(GUARD_MANUAL), "daily": str(DAILY_MANUAL)}
 
 
 def run_command(arguments):
@@ -62,17 +77,21 @@ def run_command(arguments):
             "stderr": (result.stderr or "")[:1000]}
 
 
-def create_task(name, wrapper, minutes):
-    return run_command(["schtasks", "/Create", "/TN", name, "/TR",
-                        '"' + str(wrapper) + '"', "/SC", "MINUTE", "/MO",
-                        str(minutes), "/IT", "/F"])
+def create_task(name, tool, minutes):
+    action = '"' + str(pythonw_path()) + '" "' + str(ENTRY) + '" ' + tool
+    return run_command(["schtasks", "/Create", "/TN", name, "/TR", action,
+                        "/SC", "MINUTE", "/MO", str(minutes), "/IT", "/F"])
 
 
 def install(campaign_id):
-    wrappers = write_wrappers(campaign_id)
-    return {"wrappers": wrappers,
-            "guard": create_task(TASKS["guard"], wrappers["guard"], 5),
-            "daily": create_task(TASKS["daily"], wrappers["daily"], 30)}
+    TASK_DIR.mkdir(parents=True, exist_ok=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    manual = write_manual_wrappers(campaign_id)
+    return {"pythonw": str(pythonw_path()), "entry": str(ENTRY),
+            "manual": manual,
+            "guard": create_task(TASKS["guard"], "guard", 5),
+            "daily": create_task(TASKS["daily"], "daily", 30),
+            "keepalive": create_task(TASKS["keepalive"], "keepalive", 180)}
 
 
 def query_task(name):
