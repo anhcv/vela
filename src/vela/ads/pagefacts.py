@@ -236,11 +236,16 @@ def type_from_keywords(keywords, brand: str = "") -> str:
     generic words like "shop" or "online".
     """
     blocked = STOPWORDS | GENERIC_WORDS
+    compact_brand = re.sub(r"[^a-z0-9]+", "", str(brand or "").casefold())
     counts = {}
     for keyword in keywords or []:
         text = keyword.get("keyword") if isinstance(keyword, dict) else keyword
         for token in re.split(r"[^a-z0-9]+", str(text or "").casefold()):
             if not token or token in blocked or len(token) < 3:
+                continue
+            # A piece of the brand name ("rama" in "artoramashop") is not a
+            # product word; a brand-only keyword set must not invent one.
+            if compact_brand and token in compact_brand:
                 continue
             counts[token] = counts.get(token, 0) + 1
     if not counts:

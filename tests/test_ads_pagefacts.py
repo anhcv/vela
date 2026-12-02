@@ -53,22 +53,23 @@ class PageFactsTest(unittest.TestCase):
         self.assertEqual(facts["facts_source"], "headings")
         self.assertEqual(facts["headings"], ["Art Prints", "Framed", "About us"])
 
-    def test_a_brand_word_can_still_be_the_product_type(self):
+    def test_a_brand_fragment_never_becomes_the_product_type(self):
         facts = pagefacts.read(
             "https://artoramashop.com?dt_id=1", brand="Art-O-Rama Shop",
-            keywords=[{"keyword": "art prints"}, {"keyword": "wall art"},
-                      {"keyword": "abstract art"}, {"keyword": "the great wave art"}],
+            keywords=[{"keyword": "artoramashop.com"}, {"keyword": "artoramashop"},
+                      {"keyword": "art o rama"}, {"keyword": "art o rama t shirts"}],
             fetch=fetch_from({}))
-        self.assertEqual(facts["product_type"], "Art")
+        self.assertEqual(facts["product_type"], "Shirts")
+        self.assertNotEqual(facts["product_type"].casefold(), "rama")
 
     def test_keywords_are_the_last_resort(self):
-        facts = pagefacts.read(self.link, brand="Jeans4you",
-                               keywords=[{"keyword": "womens jeans"},
-                                         {"keyword": "mens jeans"},
-                                         {"keyword": "straight leg jeans"}],
+        facts = pagefacts.read(self.link, brand="Nord Supply",
+                               keywords=[{"keyword": "womens boots"},
+                                         {"keyword": "mens boots"},
+                                         {"keyword": "leather boots"}],
                                fetch=fetch_from({}))
         self.assertEqual(facts["facts_source"], "keywords")
-        self.assertEqual(facts["product_type"], "Jeans")
+        self.assertEqual(facts["product_type"], "Boots")
         self.assertEqual(facts["products"], [])
 
     def test_unreadable_page_never_raises(self):

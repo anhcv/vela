@@ -144,6 +144,10 @@ def banned(value) -> str:
 def _brand_parts(facts, brand) -> tuple:
     name = _text(brand or facts.get("brand") or "Shop", 30)
     short = _text(re.split(r"[.]", name)[0], 24) or name
+    # "Art-O-Rama Shop" reads as "Art-O-Rama" in a headline; trailing generic
+    # words only repeat what the template already says.
+    trimmed = re.sub(r"\s+(shop|store|official|online)$", "", short, flags=re.IGNORECASE)
+    short = trimmed or short
     product = _text(facts.get("product_type") or "Product", 24) or "Product"
     return name, short, product
 
@@ -317,8 +321,8 @@ def assemble_brand(facts: dict, keywords, brand, generated: dict | None = None) 
     name, short, product = _brand_parts(facts, brand)
     values = {"B": short, "T": product, "BRAND": name}
     generated = generated if isinstance(generated, dict) else {}
-    texts = [item.get("text") if isinstance(item, dict) else item
-             for item in keywords or []]
+    texts = [(item.get("text") or item.get("keyword")) if isinstance(item, dict)
+             else item for item in keywords or []]
 
     headlines, written_by_model = [], 0
     for text in texts:
