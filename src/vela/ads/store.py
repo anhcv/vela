@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PATH = ROOT / ".local" / "vela-ads.sqlite3"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
 
@@ -246,6 +246,7 @@ SCHEMA = (
         start_date TEXT,
         end_date TEXT,
         checked_at TEXT NOT NULL,
+        ad_strength TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (customer_id, campaign_id))""",
 
     """CREATE TABLE IF NOT EXISTS actions (
@@ -296,6 +297,15 @@ SCHEMA = (
     "CREATE UNIQUE INDEX IF NOT EXISTS fx_rates_unique"
     " ON fx_rates(base, quote, as_of, source)",
 
+    """CREATE TABLE IF NOT EXISTS copy_cache (
+        brand_key TEXT NOT NULL,
+        page_hash TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (brand_key, page_hash, provider))""",
+
     """CREATE TABLE IF NOT EXISTS runs (
         id INTEGER PRIMARY KEY,
         tool TEXT NOT NULL,
@@ -330,6 +340,8 @@ def connect(path: Path | str = DEFAULT_PATH, init: bool = False) -> sqlite3.Conn
                     _reset_if_empty(db)
                 elif version == 3:
                     _upgrade_v3_to_v4(db)
+                elif version == 4:
+                    _upgrade_v4_to_v5(db)
                 for statement in SCHEMA:
                     db.execute(statement)
                 db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
@@ -349,6 +361,13 @@ def _upgrade_v3_to_v4(db: sqlite3.Connection) -> None:
         raise ValueError("ads database has " + str(rows) + " snapshot row(s);"
                          " back it up and migrate manually")
     db.execute("DROP TABLE aff_snapshots")
+
+
+def _upgrade_v4_to_v5(db: sqlite3.Connection) -> None:
+    """Add the measured Ad Strength column; existing rows keep an empty value."""
+    columns = {row[1] for row in db.execute("PRAGMA table_info(campaign_state)")}
+    if "ad_strength" not in columns:
+        db.execute("ALTER TABLE campaign_state ADD COLUMN ad_strength TEXT NOT NULL DEFAULT ''")
 
 
 def _reset_if_empty(db: sqlite3.Connection) -> None:
@@ -407,6 +426,33 @@ def finish_run(db: sqlite3.Connection, run_id: int, exit_code: int, summary=None
         "UPDATE runs SET exit=?, finished_at=?, summary_json=? WHERE id=?",
         (int(exit_code), _now(), json.dumps(summary or {}, ensure_ascii=False), int(run_id)),
     )
+
+
+def read_copy_cache(db: sqlite3.Connection, brand_key: str, page_hash: str,
+                    provider: str) -> dict | None:
+    row = db.execute(
+        "SELECT * FROM copy_cache WHERE brand_key=? AND page_hash=? AND provider=?",
+        (str(brand_key), str(page_hash), str(provider))).fetchone()
+    if row is None:
+        return None
+    item = dict(row)
+    try:
+        item["payload"] = json.loads(item.get("payload_json") or "{}")
+    except ValueError:
+        return None
+    return item
+
+
+def write_copy_cache(db: sqlite3.Connection, brand_key: str, page_hash: str,
+                     provider: str, model: str, payload, now: str) -> None:
+    db.execute(
+        "INSERT INTO copy_cache(brand_key, page_hash, provider, model, payload_json,"
+        " created_at) VALUES(?,?,?,?,?,?)"
+        " ON CONFLICT(brand_key, page_hash, provider) DO UPDATE SET"
+        " model=excluded.model, payload_json=excluded.payload_json,"
+        " created_at=excluded.created_at",
+        (str(brand_key), str(page_hash), str(provider), str(model),
+         canonical(payload), str(now)))
 
 
 def counts(path: Path | str = DEFAULT_PATH) -> dict:
