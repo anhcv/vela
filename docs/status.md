@@ -2,6 +2,16 @@
 
 Cập nhật 02/12/2026 10:10. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
+## Google Ads · blueprint schema 2 (03/12/2026)
+
+Engine viết lại theo [phương pháp mentor](../2026-12-02-vela-ads-lean-plan.md): 3 bậc theo CPC trang đầu, **một bid mỗi bậc**, 15 headline + 4 description + Path 1/2 + 6 sitelink + 4 callout mỗi nhóm, copy AI có cache và fallback. Báo cáo đầy đủ: [ads lean run](reports/2026-12-03-ads-lean-run.md).
+
+- **Campaign `24579313626` đã PAUSED** (read-back 18:23Z, xác nhận lại 18:28Z); tổng chi **0 VND**. Trước khi dừng: 500 VND bid, tức **139× dưới CPC trang đầu** đo được (69.471 VND) nên chắc chắn 0 impression.
+- **3 offer có link** sau khi `ap_sync --all` + `aff_offers export`: Art-O-Rama (`?dt_id=3808987`, commission rule `value 0` nên không định giá được), Taylor Mafia Surf Store (15%), Jeans4you (10%). Catalog: 476 partnership, 6 JOINED, 3 có link.
+- **Không bậc nào deployable** ở trần 500 VND: jeans4you core_brand 20 lượt/tháng (`volume_too_low`), product/long tail cần 69.471–97.442 VND (`cpc_above_cap`); Taylor Mafia tương tự (89.309–92.921 VND, trần kinh tế 3.000 VND).
+- **Nguyên nhân hệ thống chưa thấy link mới:** sync per-identity cũ (identity 15 sync 30/11, email Art-O-Rama 02/12 22:23) và ads DB chưa export lại (275 offer cũ so với 476 partnership). Ba brand JOINED còn lại (Zero Waste MVMT, Cross & Crown, arrlea) **chưa được merchant cấp link**, không phải lỗi tool.
+- Quyết định cần: [ads lean run §7](reports/2026-12-03-ads-lean-run.md). Đề xuất **C** — chờ offer có commission/đơn đủ lớn; B (đốt 20 triệu) chỉ mua được ~3 đơn.
+
 ## Bàn giao Nox · kiểm chứng kết nối Instagram (02/12/2026)
 
 Đối chiếu SQLite cho ID 1–50 ghi nhận **45** checkpoint Collabs `waiting_social`, **30** checkpoint IG `waitlist_ineligible` và **29** creator trong catalog. Kiểm thử offline tái hiện ba trường hợp đọc nhầm là Connected, cùng trường hợp `--max-repurchase 0` vẫn gọi hàm mua lần đầu qua mock. Nox có thể bắt đầu bằng chặn mua và sửa bước đọc đúng hàng Instagram trên Collabs. Pilot với chủ tài khoản đang chờ; các số trên là checkpoint đã lưu. [Kế hoạch triển khai và nghiệm thu](../handoffs/2026-12-02-instagram-connection-reliability-plan.md)

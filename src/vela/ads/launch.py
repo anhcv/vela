@@ -237,5 +237,11 @@ def pause(client, conn, campaign_id: str, *, customer_id: str, reason: str,
         "INSERT INTO guard_events(at, kind, spend_native, spend_vnd, cap_native,"
         " action, verified, reason) VALUES(?,?,?,?,?,?,?,?)",
         (now_iso(), "pause", 0, 0, DAILY_CAP_VND, action, verified, reason[:300]))
+    if verified:
+        # The live campaign is the source of truth; the stored state must follow
+        # it or every later read reports a campaign that is no longer running.
+        conn.execute(
+            "UPDATE campaign_state SET status='PAUSED', checked_at=? WHERE campaign_id=?",
+            (now_iso(), str(campaign_id)))
     return {"action": action, "verified": bool(verified), "reason": reason,
             "request_id": request_id}

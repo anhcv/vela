@@ -227,12 +227,18 @@ class LaunchTests(unittest.TestCase):
 
     def test_pause_reads_back_and_records_verification(self):
         client = FakeLaunchClient(status="ENABLED")
+        self.conn.execute(
+            "INSERT INTO campaign_state(customer_id, campaign_id, status, checked_at)"
+            " VALUES(?,?,'ENABLED','2026-12-03T00:00:00Z')", (CUSTOMER, CAMPAIGN))
         result = launch.pause(client, self.conn, CAMPAIGN, customer_id=CUSTOMER,
                               reason="drill")
         self.assertTrue(result["verified"])
         self.assertEqual(client.status, "PAUSED")
         event = self.conn.execute("SELECT * FROM guard_events").fetchone()
         self.assertEqual(event["verified"], 1)
+        state = self.conn.execute(
+            "SELECT status FROM campaign_state WHERE campaign_id=?", (CAMPAIGN,)).fetchone()
+        self.assertEqual(state["status"], "PAUSED")
 
 
 if __name__ == "__main__":

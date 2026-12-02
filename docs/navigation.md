@@ -25,6 +25,8 @@ Tra [tên agent Nox và Iris (Vela)](../AGENTS.md#tên-agent) và [hướng dẫ
 | [ads-credentials-setup.md](ads-credentials-setup.md) | Cấp quyền Google Ads API: Cloud project, OAuth client, refresh token, xác minh child account | Đổi project, access level, hoặc cách lấy token |
 | [mentor-system-overview.md](mentor-system-overview.md) | Hệ thống của mentor: kiến trúc, vòng đời account, nhánh Ads, điểm hay/dở | Cần đối chiếu thiết kế với mentor |
 | [2026-12-01-vela-ads-implementation-plan-review.md](2026-12-01-vela-ads-implementation-plan-review.md) | Review độc lập kế hoạch Ads: launch approval, dữ liệu affiliate, trần chi, phục hồi | Có review mới hoặc cần đối chiếu quyết định |
+| [2026-12-02-vela-ads-lean-plan.md](2026-12-02-vela-ads-lean-plan.md) | Kế hoạch tinh chỉnh Ads theo phương pháp mentor: đối chiếu, thiết kế đích, R0–R5 | Chuẩn bị campaign, chỉnh bộ máy Ads |
+| [reports/2026-12-03-ads-lean-run.md](reports/2026-12-03-ads-lean-run.md) | Báo cáo chạy thật schema 2: 3 offer có link, CPC đo được, vì sao không bậc nào deployable | Cần số thật hoặc quyết định trần bid |
 | [collabs-api.md](collabs-api.md) | API creator của Collabs: xác thực CSRF, endpoint, 70 operation name, field tối thiểu, giới hạn | Đổi API, thêm operation hoặc cập nhật inventory |
 | [apply-style.md](apply-style.md) | Bộ luật viết câu trả lời application, cấm cụm AI, rule boilerplate, ví dụ | Đổi giọng văn, model hoặc tiêu chí duyệt đáp án |
 | [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md) | Báo cáo tổng hợp ba luồng (mốc 30/11) | Tra lịch sử |
@@ -48,6 +50,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | Lỗi GPM, Gmail hoặc proxy | [Runbook](operations.md#giai-đoạn-1-trên-windows) | [Handoff API và pilot](../handoffs/2026-11-29-api-setup-and-five-profiles.md), [lịch sử sự cố GPM](../handoffs/2026-11-28-gpm-profile-startup.md) |
 | Chạy trọn chuỗi 3 giai đoạn | [chain_run.py](../scripts/chain_run.py) và [báo cáo 01/12](reports/2026-12-01-system-status.md) | [PLAN](../PLAN.md), [status](status.md), [brand-apply](brand-apply.md) |
 | Làm form brand, ghi link hoặc đối soát Ads | [Runtime apply brand](brand-apply.md) và [API Collabs](collabs-api.md) | [Bộ luật viết](apply-style.md), [checklist](vela-checklist.md), [sơ đồ hệ thống](vela-system-map.md) |
+| Chuẩn bị campaign theo phương pháp mentor | [Kế hoạch lean](2026-12-02-vela-ads-lean-plan.md), [báo cáo chạy thật](reports/2026-12-03-ads-lean-run.md) | [Cấp quyền API](ads-credentials-setup.md), [status](status.md) |
 | Chạy Ads hoặc chuẩn bị pilot Ads | [Kế hoạch Ads cuối cùng](../handoffs/2026-12-01-vela-ads-final-implementation-plan.md) | [Cấp quyền API](ads-credentials-setup.md), [mentor system](mentor-system-overview.md), [review của Ari](2026-12-01-vela-ads-implementation-plan-review.md) |
 | Tra tài liệu mentor hoặc lịch sử pilot | [Phân tích Collabs Agent](collabs-agent-reference.md) | [CLI mentor](../resources/collabs_agent_tool.md), [lưu trữ](archive/) |
 
