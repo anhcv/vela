@@ -123,14 +123,15 @@ def main():
         else:
             result = run_apply(args)
         summary["stages"][stage] = stage_summary(result)
-        summary["stages"][stage]["run"] = {key: result[key] for key in ("cmd", "exit", "seconds")}
-        if result["exit"] not in (0, 2):
+        summary["stages"][stage]["run"] = {key: result.get(key) for key in ("cmd", "exit", "seconds")}
+        status = result.get("exit", 1)
+        if status not in (0, 2):
             exit_code = 1
-        elif result["exit"] == 2:
+        elif status == 2:
             exit_code = 2
-        if result["exit"] not in (0, 2) and not args.continue_on_error:
+        if status not in (0, 2) and not args.continue_on_error:
             break
-        if result["exit"] == 2 and not args.continue_on_error:
+        if status == 2 and not args.continue_on_error:
             break
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=1))
