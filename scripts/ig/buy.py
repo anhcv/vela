@@ -6,13 +6,29 @@ before the network call and the raw order is saved before the token is used.
 """
 
 import os
+from pathlib import Path
 import time
 
 from check_connections import CheckFailed
-from clonefbig_client import MAX_REPURCHASE, PRODUCT_ID, buy_token
+from clonefbig_client import MAX_REPURCHASE, PRODUCT_ID, PurchaseFailed, buy_token
 from runtime_pool import token_purchase_mutex
 
 PRODUCT_PRICES = {16: 2050, 3591: 1850}
+RATE_FILE = Path(".local/locks/token-rate")
+PURCHASE_GAP_SECONDS = 22
+
+
+def _pace_purchase():
+    """Clonefbig returns HTTP 429 when purchases arrive back-to-back."""
+    RATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        last = float(RATE_FILE.read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        last = 0.0
+    wait = PURCHASE_GAP_SECONDS - (time.time() - last)
+    if wait > 0:
+        time.sleep(wait)
+    RATE_FILE.write_text(str(time.time()), encoding="utf-8")
 
 from .state import (
     ensure_run, load_store, save_store, token_fingerprint, token_ref,
@@ -45,7 +61,16 @@ def _buy_locked(db, identity_id, config, limit):
     if attempts >= limit + 1:
         raise CheckFailed("Reached the repurchase limit. Review the token source before continuing.")
     update_run(db, identity_id, stage="token_pending", purchase_attempts=attempts + 1, reason=None)
-    trans_id, items, order_path = buy_token(config.get("CLONEFBIG_API_KEY", ""), product_id=PRODUCT_ID, amount=1)
+    _pace_purchase()
+    try:
+        trans_id, items, order_path = buy_token(
+            config.get("CLONEFBIG_API_KEY", ""), product_id=PRODUCT_ID, amount=1)
+    except PurchaseFailed as error:
+        if getattr(error, "retryable", False):
+            # 429/5xx proves no order was created; release the purchase guard so
+            # the next run can retry instead of freezing this identity forever.
+            update_run(db, identity_id, stage="not_started", reason=None)
+        raise
     token = items[0]
     account = {
         "token": token,
