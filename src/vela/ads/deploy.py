@@ -35,7 +35,7 @@ CAMPAIGN_ID = re.compile(r"^[0-9]{1,20}$")
 CAMPAIGN_QUERY = """
 SELECT campaign.id, campaign.name, campaign.status,
        campaign.advertising_channel_type,
-       campaign_budget.amount_micros, campaign.start_date, campaign.end_date,
+       campaign_budget.amount_micros, campaign.start_date_time, campaign.end_date_time,
        campaign.network_settings.target_google_search,
        campaign.network_settings.target_search_network,
        campaign.network_settings.target_content_network,
@@ -109,6 +109,16 @@ def _validate_name(name):
     return name
 
 
+def _start_datetime(value) -> str:
+    """Campaign start in the v26 account-local date-time form."""
+    return str(value) + " 00:00:00"
+
+
+def _end_datetime(value) -> str:
+    """Campaign end in the v26 account-local date-time form (inclusive day)."""
+    return str(value) + " 23:59:59"
+
+
 def build_operations(payload: dict, customer_id: str) -> list:
     """One ordered list of operations with temporary resource names."""
     customer = clean_customer_id(customer_id)
@@ -145,8 +155,8 @@ def build_operations(payload: dict, customer_id: str) -> list:
                 "targetContentNetwork": False,
                 "targetPartnerSearchNetwork": False,
             },
-            "startDate": campaign["start_date"],
-            "endDate": campaign["end_date"],
+            "startDateTime": _start_datetime(campaign["start_date"]),
+            "endDateTime": _end_datetime(campaign["end_date"]),
             "containsEuPoliticalAdvertising":
                 "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
         }}},
@@ -278,8 +288,8 @@ def read_snapshot(client, customer_id: str, campaign_id: str,
             "status": campaign.get("status", ""),
             "channel": campaign.get("advertisingChannelType", ""),
             "budget_micros": _int(budget.get("amountMicros")),
-            "start_date": campaign.get("startDate", ""),
-            "end_date": campaign.get("endDate", ""),
+            "start_date": campaign.get("startDateTime", ""),
+            "end_date": campaign.get("endDateTime", ""),
             "target_google_search": bool(settings.get("targetGoogleSearch")),
             "target_search_network": bool(settings.get("targetSearchNetwork")),
             "target_content_network": bool(settings.get("targetContentNetwork")),
@@ -371,8 +381,10 @@ def compare_snapshot(snapshot: dict, payload: dict) -> list:
     diff("campaign.status", "PAUSED", actual.get("status"))
     diff("campaign.budget_micros", int(campaign["budget_amount_vnd"]) * MICROS,
          actual.get("budget_micros"))
-    diff("campaign.start_date", campaign["start_date"], actual.get("start_date"))
-    diff("campaign.end_date", campaign["end_date"], actual.get("end_date"))
+    diff("campaign.start_date", _start_datetime(campaign["start_date"]),
+         actual.get("start_date"))
+    diff("campaign.end_date", _end_datetime(campaign["end_date"]),
+         actual.get("end_date"))
     diff("campaign.target_google_search", True, actual.get("target_google_search"))
     diff("campaign.target_search_network", False, actual.get("target_search_network"))
     diff("campaign.target_content_network", False, actual.get("target_content_network"))
@@ -546,7 +558,6 @@ def stage(conn, client, blueprint_row: dict, *, customer_id: str,
     offer_version_id = payload["offer"]["offer_version_id"]
     checksum = payload["checksum"]
     key = intent_key(customer, ENVIRONMENT, EXPERIMENT, checksum)
-    at = now or now_iso()
 
     binding = _active_binding(conn, offer_version_id)
     if binding is not None:
@@ -568,7 +579,7 @@ def stage(conn, client, blueprint_row: dict, *, customer_id: str,
             resource = _resource(customer, "campaigns", campaign_id)
             result = _finalize(conn, client, payload, key, customer, campaign_id,
                                resource, intent["request_id"], 0,
-                               login_customer_id, at)
+                               login_customer_id, now or now_iso())
             result.update({"reconciled": True, "intent_key": key})
             return result
         return {"needs_human": True, "commit": commit, "reason": "intent_unresolved",
@@ -604,7 +615,7 @@ def stage(conn, client, blueprint_row: dict, *, customer_id: str,
             if len(found) == 1:
                 resource = _resource(customer, "campaigns", found[0]["id"])
             else:
-                _mark_intent(conn, key, "unknown", request_id, at)
+                _mark_intent(conn, key, "unknown", request_id, now or now_iso())
                 return {"needs_human": True, "commit": True,
                         "reason": "unknown_outcome", "intent_key": key}
     except api.Transient as exc:
@@ -614,17 +625,19 @@ def stage(conn, client, blueprint_row: dict, *, customer_id: str,
             resource = _resource(customer, "campaigns", found[0]["id"])
             reconciled = True
         else:
-            _mark_intent(conn, key, "unknown", request_id, at)
+            _mark_intent(conn, key, "unknown", request_id, now or now_iso())
             return {"needs_human": True, "commit": True,
                     "reason": "unknown_outcome", "intent_key": key,
                     "request_id": request_id}
     except api.AdsError as exc:
-        _mark_intent(conn, key, "abandoned", getattr(exc, "request_id", ""), at)
+        _mark_intent(conn, key, "abandoned", getattr(exc, "request_id", ""),
+                     now or now_iso())
         raise
 
     campaign_id = campaign_id_from_resource(resource)
     result = _finalize(conn, client, payload, key, customer, campaign_id, resource,
-                       request_id, len(operations), login_customer_id, at)
+                       request_id, len(operations), login_customer_id,
+                       now or now_iso())
     result["reconciled"] = reconciled
     result["intent_key"] = key
     return result

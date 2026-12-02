@@ -32,6 +32,8 @@ class DeployUnitTests(unittest.TestCase):
         campaign = operations[1]["campaignOperation"]["create"]
         self.assertEqual(campaign["status"], "PAUSED")
         self.assertEqual(campaign["name"], "VL-J4Y-US-SRCH-PROD-V01")
+        self.assertEqual(campaign["startDateTime"], "2026-12-03 00:00:00")
+        self.assertEqual(campaign["endDateTime"], "2026-12-09 23:59:59")
         self.assertFalse(campaign["networkSettings"]["targetContentNetwork"])
         self.assertEqual(operations[2]["adGroupOperation"]["create"]["cpcBidMicros"],
                          "500000000")
