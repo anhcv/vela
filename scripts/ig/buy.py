@@ -12,6 +12,8 @@ from check_connections import CheckFailed
 from clonefbig_client import MAX_REPURCHASE, PRODUCT_ID, buy_token
 from runtime_pool import token_purchase_mutex
 
+PRODUCT_PRICES = {16: 2050, 3591: 1850}
+
 from .state import (
     ensure_run, load_store, save_store, token_fingerprint, token_ref,
     update_identity_csv, update_run,
@@ -52,6 +54,7 @@ def _buy_locked(db, identity_id, config, limit):
         "order_file": str(order_path),
         "purchased_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "product_id": PRODUCT_ID,
+        "price_vnd": PRODUCT_PRICES.get(PRODUCT_ID),
     }
     try:
         account["handle"] = parse_token(token).handle
