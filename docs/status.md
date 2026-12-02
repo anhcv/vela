@@ -123,7 +123,7 @@ Chi tiết: [handoff P5](../handoffs/2026-12-02-vela-ads-p5.md).
 | Alert | Outbox `.local/alerts/outbox.jsonl` vì `TELEGRAM_BOT_TOKEN`/`VELA_TELEGRAM_USER_ID` **rỗng**; test dựng đúng request `sendMessage` |
 | Decide | `hold / no_spend` live 2026-12-02; proposal-only, không mutate Ads |
 | Status | Campaign **ENABLED**, `servingStatus=SERVING`; 6 ad **REVIEW_IN_PROGRESS** nên chưa có impression; spend **0 VND**, 9 coverage complete, guard armed |
-| Test | **364/364 xanh**, 3 lần liên tiếp |
+| Test | **366/366 xanh**, 3 lần liên tiếp |
 | Gate | Code + scheduler + restore + idempotency đạt; **Telegram live chưa đạt** vì credential rỗng |
 | Tiếp | **P7 ngoài scope**; điều kiện entry ghi ở handoff P6 |
 
