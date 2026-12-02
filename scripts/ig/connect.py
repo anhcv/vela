@@ -324,6 +324,8 @@ def _text_screen(low):
         return "profile_switch"
     if "add profile photo" in low:
         return "profile_prompt"
+    if low.strip() == "messages":
+        return "messages"
     return None
 
 
@@ -372,6 +374,8 @@ def classify_instagram_screen(url, headings_list, buttons_list, text):
         return "profile_prompt"
     if "oauth" in path and "allow" in controls:
         return "consent"
+    if path.startswith("/direct"):
+        return "messages"
     return _text_screen(low)
 
 
@@ -584,6 +588,19 @@ def advance_instagram(ig, identity_id, categories, on_stage=None, reconnect=None
         elif screen == "profile_prompt":
             capture(ig, identity_id, "ig-profile-prompt")
             click_button(ig, "Next", js=True) or click_button(ig, "Skip", js=True) or click_button(ig, "Done", js=True)
+        elif screen == "messages":
+            # A stray Messages tab can open instead of the conversion dialog.
+            # Close the overlay and return to the home surface once.
+            capture(ig, identity_id, "ig-messages")
+            try:
+                ig.keyboard.press("Escape")
+            except Exception:
+                pass
+            if "/direct/" in ig.url:
+                try:
+                    ig.goto("https://www.instagram.com/", wait_until="domcontentloaded", timeout=30000)
+                except Exception:
+                    pass
         elif screen == "profile_switch":
             capture(ig, identity_id, "ig-profile-switch")
             click_button(ig, "Continue", js=True) or _retry_click(ig, "Continue", js=True)
