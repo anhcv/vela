@@ -1,8 +1,10 @@
-"""Keyword sets: import a CSV, record its provenance, and persist a checksum.
+"""Keyword sets: import a CSV, record its provenance, persist a checksum.
 
-The pilot uses 40-60 exact and phrase keywords and zero broad match. Every stored
-set records where it came from, when it was fetched and what the numbers mean,
-because a keyword claim without a source and metric type is not evidence.
+The input contract is the mentor's: every row carries the search volume and the
+top-of-page CPC that were measured for it. A set without a measured CPC cannot
+say which bid buys a click, so the column is required even when a row's value is
+empty. Sets whose source is a fixture are refused outright: a number invented for
+a test must never reach a live campaign.
 """
 
 from __future__ import annotations
@@ -16,18 +18,29 @@ from datetime import datetime, timezone
 from . import store
 
 MATCH_TYPES = ("EXACT", "PHRASE")
-GROUPS = ("product", "category", "long_tail")
+GROUPS = ("core_brand", "product_terms", "long_tail")
 GROUP_ALIASES = {
-    "product": "product",
-    "category": "category",
+    "core_brand": "core_brand",
+    "core brand": "core_brand",
+    "core": "core_brand",
+    "brand": "core_brand",
+    "product_terms": "product_terms",
+    "product terms": "product_terms",
+    "product": "product_terms",
+    "category": "product_terms",
     "long_tail": "long_tail",
     "long-tail": "long_tail",
     "long tail": "long_tail",
     "longtail": "long_tail",
 }
-MIN_KEYWORDS = 40
-MAX_KEYWORDS = 60
-REQUIRED_COLUMNS = ("keyword", "match_type", "ad_group")
+MIN_PER_GROUP = 3
+MAX_PER_GROUP = 8
+MIN_KEYWORDS = 3
+MAX_KEYWORDS = 24
+REQUIRED_COLUMNS = ("keyword", "match_type", "ad_group", "search_volume",
+                    "top_of_page_cpc")
+CPC_ALIASES = ("top_of_page_cpc", "toppage_cpc", "top_of_page_cpc_vnd",
+               "topofpagecpc")
 
 
 class KeywordError(ValueError):
@@ -37,11 +50,14 @@ class KeywordError(ValueError):
         self.exit_code = int(exit_code)
 
 
-def _integer(value, field, index):
+def _integer(value, field, index, *, allow_none=False):
     if value is None or str(value).strip() == "":
-        return None
+        if allow_none:
+            return None
+        raise KeywordError("search_volume_invalid",
+                           "Row " + str(index) + ": " + field + " is empty.")
     try:
-        number = int(str(value).strip().replace(",", ""))
+        number = int(float(str(value).strip().replace(",", "")))
     except ValueError:
         raise KeywordError("search_volume_invalid",
                            "Row " + str(index) + ": " + field + " is not an integer."
@@ -52,18 +68,40 @@ def _integer(value, field, index):
     return number
 
 
+def _header(name) -> str:
+    return str(name or "").strip().lower().replace(" ", "_").replace("-", "_")
+
+
+def _fieldnames(names) -> dict:
+    """Map the file's headers onto the canonical column names."""
+    mapping = {}
+    for name in names or []:
+        key = _header(name)
+        if key in CPC_ALIASES:
+            mapping[name] = "top_of_page_cpc"
+        else:
+            mapping[name] = key
+    return mapping
+
+
+def _group(value):
+    key = str(value or "").strip().lower()
+    return GROUP_ALIASES.get(key, GROUP_ALIASES.get(key.replace("_", " ")))
+
+
 def parse_csv(text: str) -> list:
     reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames:
         raise KeywordError("csv_header", "The keyword CSV has no header row.")
-    fields = {str(name).strip().lower() for name in reader.fieldnames if name}
+    mapping = _fieldnames(reader.fieldnames)
+    fields = set(mapping.values())
     missing = [name for name in REQUIRED_COLUMNS if name not in fields]
     if missing:
         raise KeywordError("csv_header",
                            "The keyword CSV is missing columns: " + ", ".join(missing))
     items, seen = [], set()
     for index, raw in enumerate(reader, start=2):
-        row = {str(key).strip().lower(): value for key, value in raw.items() if key}
+        row = {mapping[key]: value for key, value in raw.items() if key in mapping}
         keyword = " ".join(str(row.get("keyword") or "").split())
         if not keyword:
             continue
@@ -82,21 +120,31 @@ def parse_csv(text: str) -> list:
         if match_type not in MATCH_TYPES:
             raise KeywordError("match_type_invalid",
                                "Row " + str(index) + ": match_type must be EXACT or PHRASE.")
-        group = GROUP_ALIASES.get(str(row.get("ad_group") or "").strip().lower())
+        group = _group(row.get("ad_group"))
         if group is None:
             raise KeywordError("ad_group_invalid",
-                               "Row " + str(index) + ": ad_group must be product,"
-                               " category or long_tail.")
+                               "Row " + str(index) + ": ad_group must be core_brand,"
+                               " product_terms or long_tail.")
         items.append({
             "keyword": keyword,
             "match_type": match_type,
             "ad_group": group,
-            "search_volume": _integer(row.get("search_volume"), "search_volume", index),
+            "search_volume": _integer(row.get("search_volume"), "search_volume", index,
+                                      allow_none=True),
+            "top_of_page_cpc_vnd": _integer(row.get("top_of_page_cpc"),
+                                            "top_of_page_cpc", index, allow_none=True),
             "competition": str(row.get("competition") or "").strip().upper()[:20],
         })
+    counts = _counts(items, "ad_group")
+    for group, count in counts.items():
+        if not MIN_PER_GROUP <= count <= MAX_PER_GROUP:
+            raise KeywordError("keyword_group_size",
+                               "Ad group " + group + " has " + str(count)
+                               + " keywords; keep " + str(MIN_PER_GROUP) + "-"
+                               + str(MAX_PER_GROUP) + ".")
     if not MIN_KEYWORDS <= len(items) <= MAX_KEYWORDS:
         raise KeywordError("keyword_count_out_of_range",
-                           "The pilot needs " + str(MIN_KEYWORDS) + "-"
+                           "The set needs " + str(MIN_KEYWORDS) + "-"
                            + str(MAX_KEYWORDS) + " keywords; found " + str(len(items)) + ".")
     match_types = {item["match_type"] for item in items}
     if match_types != set(MATCH_TYPES):
@@ -118,6 +166,10 @@ def build_set(offer_id: str, items: list, *, source: str, metric_type: str,
               fetched_at: str, market: str = "US", language: str = "en") -> dict:
     if not source:
         raise KeywordError("source_missing", "A keyword set needs an explicit source.")
+    if str(source).strip().lower().startswith("fixture"):
+        raise KeywordError("keyword_source_is_fixture",
+                           "A fixture keyword set cannot be used for a live campaign.",
+                           exit_code=2)
     if not metric_type:
         raise KeywordError("metric_type_missing",
                            "A keyword set needs an explicit metric type.")
@@ -184,12 +236,18 @@ def score(payload: dict) -> dict:
     count = len(items)
     groups = _counts(items, "ad_group")
     match_types = _counts(items, "match_type")
+    priced = [item for item in items if item.get("top_of_page_cpc_vnd")]
+    cpcs = sorted(item["top_of_page_cpc_vnd"] for item in priced)
     return {
         "count": count,
         "groups": groups,
         "match_types": match_types,
         "exact_share": round(match_types.get("EXACT", 0) / count, 4) if count else 0,
         "long_tail_share": round(groups.get("long_tail", 0) / count, 4) if count else 0,
+        "priced": len(priced),
+        "cpc_vnd": {"min": cpcs[0] if cpcs else None,
+                    "median": cpcs[len(cpcs) // 2] if cpcs else None,
+                    "max": cpcs[-1] if cpcs else None},
         "source": payload.get("source", ""),
         "metric_type": payload.get("metric_type", ""),
         "fetched_at": payload.get("fetched_at", ""),

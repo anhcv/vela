@@ -1,0 +1,168 @@
+"""Turn measured keyword ideas into a keyword CSV.
+
+Keyword Planner is the only honest source of two numbers the bid needs: how many
+times a month the query is searched, and what the top of the page costs. This
+module speaks to `KeywordPlanIdeaService`, maps each idea to one of the three
+tiers and writes the CSV that `keywords.parse_csv` reads back.
+
+Tiers are the mentor's: a query that carries the brand is Core Brand, a query of
+three or more words is Long Tail, everything else is Product Terms.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+
+from . import keywords
+
+GEO_US = "geoTargetConstants/2840"
+LANGUAGE_EN = "languageConstants/1000"
+NETWORK = "GOOGLE_SEARCH"
+MICROS = 1_000_000
+PER_GROUP = 6
+STOPWORDS = {"for", "the", "and", "with", "of", "to", "in", "on", "a", "an"}
+
+
+class PlanError(RuntimeError):
+    def __init__(self, code, message, exit_code=1):
+        super().__init__(message)
+        self.code = code
+        self.exit_code = int(exit_code)
+
+
+def brand_tokens(brand: str) -> set:
+    return {token for token in str(brand or "").casefold().replace(".", " ").split()
+            if len(token) > 2}
+
+
+def tier_of(keyword: str, brand: str) -> str:
+    tokens = [token for token in str(keyword or "").casefold().split() if token]
+    if brand_tokens(brand) & set(tokens):
+        return "core_brand"
+    if len(tokens) >= 3:
+        return "long_tail"
+    return "product_terms"
+
+
+def request_body(seeds, *, geo=GEO_US, language=LANGUAGE_EN) -> dict:
+    words = [str(seed).strip() for seed in seeds if str(seed).strip()]
+    if not words:
+        raise PlanError("no_seeds", "At least one seed keyword is required.")
+    return {
+        "language": language,
+        "geoTargetConstants": [geo],
+        "keywordPlanNetwork": NETWORK,
+        "keywordSeed": {"keywords": words[:20]},
+    }
+
+
+def _money(micros):
+    try:
+        return int(round(int(str(micros)) / float(MICROS)))
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_ideas(payload) -> list:
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list):
+        raise PlanError("plan_response", "The planner response has no results.")
+    items = []
+    for row in results:
+        if not isinstance(row, dict):
+            continue
+        text = " ".join(str(row.get("text") or "").split())
+        metrics = row.get("keywordIdeaMetrics") or {}
+        if not text:
+            continue
+        items.append({
+            "keyword": text,
+            "search_volume": _money_int(metrics.get("avgMonthlySearches")),
+            "top_of_page_cpc_vnd": _money(metrics.get("highTopOfPageBidMicros")),
+            "low_cpc_vnd": _money(metrics.get("lowTopOfPageBidMicros")),
+            "competition": str(metrics.get("competition") or ""),
+        })
+    return items
+
+
+def _money_int(value):
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def ideas(client, customer_id: str, seeds, *, login_customer_id=None,
+          geo=GEO_US, language=LANGUAGE_EN) -> list:
+    body = request_body(seeds, geo=geo, language=language)
+    data = client.request("POST", "customers/" + str(customer_id)
+                          + ":generateKeywordIdeas", body=body,
+                          login_customer_id=login_customer_id)
+    return parse_ideas(data)
+
+
+def select(items, brand: str, *, per_group: int = PER_GROUP) -> dict:
+    """Return {tier: rows} with the highest volume kept per tier."""
+    buckets = {key: [] for key in keywords.GROUPS}
+    seen = set()
+    for item in items:
+        text = item.get("keyword") or ""
+        if not text or text.casefold() in seen:
+            continue
+        seen.add(text.casefold())
+        buckets[tier_of(text, brand)].append(dict(item))
+    selected = {}
+    for key, rows in buckets.items():
+        rows.sort(key=lambda item: (-(item.get("search_volume") or 0),
+                                    item.get("keyword", "")))
+        selected[key] = rows[:per_group]
+    return selected
+
+
+def to_rows(selected: dict) -> list:
+    """Flatten the selection into CSV rows with a valid match type mix."""
+    rows = []
+    for key in keywords.GROUPS:
+        for item in selected.get(key) or []:
+            rows.append({
+                "keyword": item["keyword"],
+                "match_type": "EXACT" if key == "core_brand" else "PHRASE",
+                "ad_group": key,
+                "search_volume": item.get("search_volume") or 0,
+                "top_of_page_cpc": ("" if item.get("top_of_page_cpc_vnd") is None
+                                    else item["top_of_page_cpc_vnd"]),
+            })
+    if rows and not any(row["match_type"] == "EXACT" for row in rows):
+        rows[0]["match_type"] = "EXACT"
+    return rows
+
+
+def write_csv(path, rows) -> int:
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=("keyword", "match_type", "ad_group",
+                                                "search_volume", "top_of_page_cpc"),
+                            lineterminator="\n")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    with open(path, "w", encoding="utf-8-sig", newline="") as stream:
+        stream.write(buffer.getvalue())
+    return len(rows)
+
+
+def seeds_from(facts: dict, brand: str, limit: int = 6) -> list:
+    """Suggest seeds from the page facts when the caller gives none."""
+    words = []
+    product = str(facts.get("product_type") or "").strip()
+    if product:
+        words.append(product.casefold())
+    for item in facts.get("products") or []:
+        title = str(item.get("title") or "").strip()
+        if title:
+            words.append(title.casefold())
+        if len(words) >= limit:
+            break
+    if not words:
+        words.append(str(brand or "shop").casefold())
+    return words[:limit]

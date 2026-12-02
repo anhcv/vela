@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from vela.ads import keywords, offer, report, store  # noqa: E402
+from vela.ads import api, config, keywordplan, keywords, offer, pagefacts, report, store  # noqa: E402
 
 TOOL = "ads_keywords"
 
@@ -30,8 +30,14 @@ def next_action(reason: str) -> str:
         "broad_match_not_allowed": "use EXACT or PHRASE; broad match is out of pilot scope",
         "match_type_invalid": "use EXACT or PHRASE",
         "match_type_missing": "include at least one EXACT and one PHRASE keyword",
-        "keyword_count_out_of_range": "keep 40-60 keywords in the set",
-        "ad_group_invalid": "label each keyword product, category or long_tail",
+        "keyword_count_out_of_range": "keep 3-24 keywords in the set",
+        "keyword_group_size": "keep 3-8 keywords in each ad group",
+        "keyword_source_is_fixture": "run: python scripts/ads_keywords.py research --out <csv> --offer <id>",
+        "toppage_cpc_invalid": "use the measured top-of-page CPC in VND, or leave it empty",
+        "no_seeds": "pass --seeds or give the offer a landing page",
+        "plan_response": "read the Keyword Planner response and retry",
+        "invalid_link": "run: python scripts/aff_offers.py export",
+        "ad_group_invalid": "label each keyword core_brand, product_terms or long_tail",
         "keyword_too_long": "shorten the keyword to 80 characters or fewer",
         "search_volume_invalid": "use an integer search volume or leave it empty",
         "source_missing": "pass --source",
@@ -90,6 +96,51 @@ def command_import(args):
     return payload, 0
 
 
+def build_client(args):
+    settings = config.load(args.env, require=(
+        "GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_REFRESH_TOKEN"))
+    return settings, api.GoogleAdsClient(settings)
+
+
+def command_research(args):
+    item = demand_offer(args.connection, args.offer)
+    if args.seeds:
+        seeds = [part.strip() for part in args.seeds.split(",") if part.strip()]
+    else:
+        facts = pagefacts.read(item["link"], brand=item.get("brand_name", ""))
+        seeds = keywordplan.seeds_from(facts, item.get("brand_name", ""))
+    settings, client = build_client(args)
+    ideas = keywordplan.ideas(client, settings.customer_id, seeds,
+                              login_customer_id=settings.login_customer_id,
+                              geo=args.geo)
+    selected = keywordplan.select(ideas, item.get("brand_name", ""),
+                                  per_group=args.per_group)
+    rows = keywordplan.to_rows(selected)
+    written = keywordplan.write_csv(args.out, rows)
+    groups = {}
+    for row in rows:
+        groups[row["ad_group"]] = groups.get(row["ad_group"], 0) + 1
+    prices = sorted(row["top_of_page_cpc"] for row in rows
+                    if row["top_of_page_cpc"] != "")
+    result = {
+        "offer_id": item["offer_id"], "brand_name": item.get("brand_name", ""),
+        "seeds": seeds, "ideas": len(ideas), "rows": written, "groups": groups,
+        "cpc_vnd": {"min": prices[0] if prices else None,
+                    "max": prices[-1] if prices else None},
+        "out": str(args.out),
+        "next": "python scripts/ads_keywords.py import --offer " + item["offer_id"]
+                + " --file " + str(args.out)
+                + " --source keyword_planner --metric-type search_volume",
+    }
+    payload = report.envelope(TOOL, ok=1, total=1,
+                              scope={"offer": item["offer_id"], "seeds": len(seeds)},
+                              results=[result],
+                              checkpoint={"rows": written, "out": str(args.out)})
+    print("ads_keywords research: " + str(written) + " rows from " + str(len(ideas))
+          + " ideas -> " + str(args.out), file=sys.stderr)
+    return payload, 0
+
+
 def command_show(args):
     stored = keywords.load_set(args.connection, args.set)
     payload = report.envelope(
@@ -118,7 +169,7 @@ def command_score(args):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["import", "plan", "score", "show"])
+    parser.add_argument("command", choices=["import", "plan", "research", "score", "show"])
     parser.add_argument("--offer", help="offer id or partnership id")
     parser.add_argument("--file", help="keyword CSV path")
     parser.add_argument("--source", help="provenance label for the set")
@@ -127,6 +178,11 @@ def main():
     parser.add_argument("--market", default="US")
     parser.add_argument("--language", default="en")
     parser.add_argument("--set", help="keyword set id (or offer id for the latest set)")
+    parser.add_argument("--seeds", help="comma-separated seed keywords")
+    parser.add_argument("--out", help="CSV path for research")
+    parser.add_argument("--per-group", type=int, default=keywordplan.PER_GROUP)
+    parser.add_argument("--geo", default=keywordplan.GEO_US)
+    parser.add_argument("--env", help="path to an env file with the Ads credentials")
     parser.add_argument("--db", help="Ads database path (default: repository .local)")
     parser.add_argument("--json", action="store_true",
                         help="accepted for consistency; one JSON object is always printed")
@@ -137,6 +193,8 @@ def main():
         parser.error("import needs --source and --metric-type")
     if args.command in ("score", "show") and not args.set:
         parser.error(args.command + " needs --set")
+    if args.command == "research" and not (args.offer and args.out):
+        parser.error("research needs --offer and --out")
 
     started = report.timestamp()
     scope = args.offer or args.set or args.command
@@ -147,10 +205,12 @@ def main():
                                    init=True)
         args.connection = connection
         handlers = {"import": command_import, "plan": command_import,
+                    "research": command_research,
                     "score": command_score, "show": command_show}
         payload, code = handlers[args.command](args)
-    except (keywords.KeywordError, offer.OfferError) as exc:
-        reason = getattr(exc, "code", "keywords")
+    except (keywords.KeywordError, keywordplan.PlanError, offer.OfferError,
+            pagefacts.PageFactsError, api.AdsError) as exc:
+        reason = getattr(exc, "code", None) or getattr(exc, "reason", "keywords")
         path = report.write_incident(TOOL, scope,
                                      {"reason": reason, "message": str(exc)[:400]},
                                      step=args.command, next_action=next_action(reason))

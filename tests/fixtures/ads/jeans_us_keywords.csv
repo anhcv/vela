@@ -1,51 +1,19 @@
-keyword,match_type,ad_group,search_volume,competition
-mens jeans,EXACT,product,27100,HIGH
-womens jeans,EXACT,product,33100,HIGH
-skinny jeans,EXACT,product,40500,HIGH
-straight leg jeans,EXACT,product,12100,MEDIUM
-wide leg jeans,EXACT,product,18100,MEDIUM
-bootcut jeans,EXACT,product,8100,MEDIUM
-slim fit jeans,EXACT,product,9900,MEDIUM
-relaxed fit jeans,EXACT,product,6600,MEDIUM
-high waisted jeans,EXACT,product,22200,HIGH
-distressed jeans,EXACT,product,5400,MEDIUM
-black jeans,EXACT,product,14800,HIGH
-blue jeans,EXACT,product,11000,MEDIUM
-white jeans,EXACT,product,7400,MEDIUM
-denim jacket,EXACT,product,16500,HIGH
-denim shorts,EXACT,product,5300,MEDIUM
-jeans for men,EXACT,product,8800,MEDIUM
-jeans for women,EXACT,product,9600,MEDIUM
-plus size jeans,EXACT,product,4400,MEDIUM
-tall jeans,EXACT,product,1900,LOW
-petite jeans,EXACT,product,2400,LOW
-buy jeans online,PHRASE,category,3600,MEDIUM
-premium denim jeans,PHRASE,category,1300,LOW
-designer jeans sale,PHRASE,category,1600,LOW
-affordable denim,PHRASE,category,720,LOW
-quality denim jeans,PHRASE,category,590,LOW
-denim clothing,PHRASE,category,2100,LOW
-denim collection,PHRASE,category,480,LOW
-new denim arrivals,PHRASE,category,320,LOW
-jeans online store,PHRASE,category,880,LOW
-best jeans brand,PHRASE,category,1900,LOW
-denim for women,PHRASE,category,1400,LOW
-denim for men,PHRASE,category,1700,LOW
-everyday denim,PHRASE,category,260,LOW
-stretch denim jeans,PHRASE,category,1100,LOW
-rigid denim jeans,PHRASE,category,390,LOW
-mens slim fit jeans online,PHRASE,long_tail,480,LOW
-womens high waisted jeans,PHRASE,long_tail,660,LOW
-wide leg jeans for women,PHRASE,long_tail,590,LOW
-straight leg jeans for men,PHRASE,long_tail,410,LOW
-distressed denim jacket mens,PHRASE,long_tail,210,LOW
-black skinny jeans womens,PHRASE,long_tail,320,LOW
-plus size bootcut jeans,PHRASE,long_tail,190,LOW
-relaxed fit jeans for men,PHRASE,long_tail,260,LOW
-high rise jeans for women,PHRASE,long_tail,540,LOW
-vintage wash denim jeans,PHRASE,long_tail,170,LOW
-denim shorts for summer,PHRASE,long_tail,140,LOW
-petite straight leg jeans,PHRASE,long_tail,120,LOW
-tall wide leg jeans,PHRASE,long_tail,110,LOW
-mens denim jacket slim fit,PHRASE,long_tail,150,LOW
-womens cropped denim jacket,PHRASE,long_tail,130,LOW
+keyword,match_type,ad_group,search_volume,top_of_page_cpc
+jeans4you,EXACT,core_brand,10,
+jeans 4 you,EXACT,core_brand,0,
+jeans4you jeans,EXACT,core_brand,0,
+jeans4you shop,EXACT,core_brand,0,
+jeans4you online,EXACT,core_brand,0,
+jeans4you official,EXACT,core_brand,0,
+mom jeans,PHRASE,product_terms,49500,18805
+skinny jeans,PHRASE,product_terms,40500,15243
+wide leg jeans,PHRASE,product_terms,33100,13389
+straight leg jeans,PHRASE,product_terms,30100,12463
+black jeans,PHRASE,product_terms,27100,14120
+high waisted jeans,PHRASE,product_terms,22200,16077
+wide leg jeans for women,PHRASE,long_tail,8100,9870
+high waisted straight jeans,PHRASE,long_tail,2400,8641
+straight leg jeans for women,PHRASE,long_tail,3600,10233
+mom jeans for women,PHRASE,long_tail,5400,9188
+black skinny jeans for women,PHRASE,long_tail,1900,8462
+wide leg jeans petite,PHRASE,long_tail,1300,9021

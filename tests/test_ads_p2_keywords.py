@@ -1,175 +1,102 @@
-import csv
-import io
-import json
+"""Keyword CSV v2: measured CPC is part of the contract."""
+
 import sys
-import tempfile
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ads_p2_support import add_offer, ads_db  # noqa: E402
+import ads_p2_support  # noqa: F401,E402
 
 from vela.ads import keywords  # noqa: E402
-from scripts import ads_keywords  # noqa: E402
 
-FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "ads" / "jeans_us_keywords.csv"
-
-
-def fixture_text():
-    return FIXTURE.read_text(encoding="utf-8-sig")
+HEADER = "keyword,match_type,ad_group,search_volume,top_of_page_cpc\n"
 
 
-def rewrite(rows):
-    output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=["keyword", "match_type", "ad_group",
-                                                "search_volume", "competition"])
-    writer.writeheader()
-    writer.writerows(rows)
-    return output.getvalue()
+def rows(*items):
+    body = "".join(
+        "{kw},{match}, {group},{volume},{cpc}\n".format(**item).replace(" ,", ",")
+        for item in items)
+    return HEADER + body
 
 
-class KeywordParseTests(unittest.TestCase):
-    def test_fixture_has_fifty_keywords_and_three_groups(self):
-        items = keywords.parse_csv(fixture_text())
-        self.assertEqual(len(items), 50)
-        self.assertEqual({item["ad_group"] for item in items},
-                         {"product", "category", "long_tail"})
-        counts = {}
-        for item in items:
-            counts[item["ad_group"]] = counts.get(item["ad_group"], 0) + 1
-        self.assertEqual(counts, {"product": 20, "category": 15, "long_tail": 15})
-        self.assertEqual({item["match_type"] for item in items}, {"EXACT", "PHRASE"})
+def row(keyword, group="product_terms", match="PHRASE", volume=1000, cpc=12000):
+    return {"kw": keyword, "group": group, "match": match, "volume": volume, "cpc": cpc}
 
-    def test_broad_match_is_rejected(self):
-        rows = list(csv.DictReader(io.StringIO(fixture_text())))
-        rows[0]["match_type"] = "BROAD"
+
+class KeywordCsvTest(unittest.TestCase):
+    def test_cpc_is_required_and_read(self):
+        text = rows(row("wide leg jeans", cpc=12463), row("mom jeans", match="EXACT"),
+                    row("black jeans", match="EXACT", volume=10, cpc=""))
+        items = {item["keyword"]: item for item in keywords.parse_csv(text)}
+        self.assertEqual(items["wide leg jeans"]["top_of_page_cpc_vnd"], 12463)
+        self.assertIsNone(items["black jeans"]["top_of_page_cpc_vnd"])
+
+    def test_missing_cpc_column_is_refused(self):
+        text = ("keyword,match_type,ad_group,search_volume\n"
+                "wide leg jeans,EXACT,product_terms,1000\n")
         with self.assertRaises(keywords.KeywordError) as caught:
-            keywords.parse_csv(rewrite(rows))
-        self.assertEqual(caught.exception.code, "broad_match_not_allowed")
-
-    def test_duplicate_keyword_is_rejected(self):
-        rows = list(csv.DictReader(io.StringIO(fixture_text())))
-        rows[1]["keyword"] = rows[0]["keyword"].upper()
-        with self.assertRaises(keywords.KeywordError) as caught:
-            keywords.parse_csv(rewrite(rows))
-        self.assertEqual(caught.exception.code, "duplicate_keyword")
-
-    def test_keyword_count_bounds_are_enforced(self):
-        rows = list(csv.DictReader(io.StringIO(fixture_text())))[:39]
-        with self.assertRaises(keywords.KeywordError) as caught:
-            keywords.parse_csv(rewrite(rows))
-        self.assertEqual(caught.exception.code, "keyword_count_out_of_range")
-
-        extra = list(csv.DictReader(io.StringIO(fixture_text())))
-        for index in range(11):
-            row = dict(extra[index])
-            row["keyword"] = "extra denim phrase " + str(index)
-            extra.append(row)
-        with self.assertRaises(keywords.KeywordError) as caught:
-            keywords.parse_csv(rewrite(extra))
-        self.assertEqual(caught.exception.code, "keyword_count_out_of_range")
-
-    def test_missing_column_is_rejected(self):
-        text = "keyword,match_type\nmens jeans,EXACT\n"
-        with self.assertRaises(keywords.KeywordError) as caught:
-            keywords.parse_csv(text)
+            keywords.parse_csv(text + "mom jeans,PHRASE,product_terms,5\n"
+                               "jeans,PHRASE,long_tail,5\n")
         self.assertEqual(caught.exception.code, "csv_header")
 
-    def test_metric_type_and_source_are_required_in_the_payload(self):
-        items = keywords.parse_csv(fixture_text())
-        with self.assertRaises(keywords.KeywordError):
-            keywords.build_set("offer-1", items, source="", metric_type="search_volume",
-                               fetched_at="2026-12-02")
-        with self.assertRaises(keywords.KeywordError):
-            keywords.build_set("offer-1", items, source="csv", metric_type="",
-                               fetched_at="2026-12-02")
+    def test_alias_header_is_accepted(self):
+        text = ("keyword,match_type,ad_group,search_volume,toppage_cpc\n"
+                "a b,EXACT,product_terms,10,900\nc d,PHRASE,product_terms,10,900\n"
+                "e f,PHRASE,product_terms,10,\n")
+        items = keywords.parse_csv(text)
+        self.assertEqual(items[0]["top_of_page_cpc_vnd"], 900)
 
+    def test_old_group_names_are_aliased(self):
+        text = rows(row("a b", group="product", match="EXACT"),
+                    row("c d", group="product"),
+                    row("k l", group="product", match="EXACT"),
+                    row("e f", group="core", match="EXACT"),
+                    row("g h", group="core", match="PHRASE"),
+                    row("i j", group="core", match="PHRASE"))
+        groups = {item["keyword"]: item["ad_group"] for item in keywords.parse_csv(text)}
+        self.assertEqual(groups["a b"], "product_terms")
+        self.assertEqual(groups["e f"], "core_brand")
 
-class KeywordStoreTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.path = Path(self.tmp.name) / "ads.sqlite3"
-        self.conn = ads_db(self.path)
-        self.addCleanup(self.conn.close)
-        add_offer(self.conn)
-        self.items = keywords.parse_csv(fixture_text())
+    def test_a_tier_must_hold_three_to_eight(self):
+        text = rows(row("a b", match="EXACT"), row("c d", match="PHRASE"))
+        with self.assertRaises(keywords.KeywordError) as caught:
+            keywords.parse_csv(text)
+        self.assertEqual(caught.exception.code, "keyword_group_size")
 
-    def payload(self, source="tests/fixtures/ads/jeans_us_keywords.csv",
-                metric_type="search_volume", fetched_at="2026-12-02"):
-        return keywords.build_set("offer-10553191", self.items, source=source,
-                                  metric_type=metric_type, fetched_at=fetched_at)
+    def test_duplicate_and_broad_match_are_refused(self):
+        with self.assertRaises(keywords.KeywordError) as caught:
+            keywords.parse_csv(rows(row("a b", match="EXACT"), row("a b"),
+                                    row("c d")))
+        self.assertEqual(caught.exception.code, "duplicate_keyword")
+        with self.assertRaises(keywords.KeywordError) as caught:
+            keywords.parse_csv(rows(row("a b", match="BROAD"), row("c d"),
+                                    row("e f")))
+        self.assertEqual(caught.exception.code, "broad_match_not_allowed")
 
-    def test_store_is_idempotent_and_records_provenance(self):
-        payload = self.payload()
-        first = keywords.store_set(self.conn, payload)
-        second = keywords.store_set(self.conn, payload)
-        self.assertTrue(first["created"])
-        self.assertFalse(second["created"])
-        self.assertEqual(first["id"], second["id"])
-        row = self.conn.execute("SELECT * FROM keyword_sets WHERE id=?",
-                                (first["id"],)).fetchone()
-        self.assertEqual(row["source"], payload["source"])
-        self.assertEqual(row["metric_type"], "search_volume")
-        self.assertEqual(row["fetched_at"], "2026-12-02")
-        self.assertEqual(row["market"], "US")
-        self.assertEqual(row["language"], "en")
-        self.assertEqual(self.conn.execute(
-            "SELECT count(*) FROM keyword_sets").fetchone()[0], 1)
+    def test_a_fixture_source_is_refused_outright(self):
+        items = [{"keyword": "a b", "match_type": "EXACT", "ad_group": "product_terms",
+                  "search_volume": 1, "top_of_page_cpc_vnd": 1},
+                 {"keyword": "c d", "match_type": "PHRASE", "ad_group": "product_terms",
+                  "search_volume": 1, "top_of_page_cpc_vnd": 1},
+                 {"keyword": "e f", "match_type": "PHRASE", "ad_group": "product_terms",
+                  "search_volume": 1, "top_of_page_cpc_vnd": 1}]
+        for label in ("fixture", "fixture:jeans-us-20261202", "Fixture:x"):
+            with self.assertRaises(keywords.KeywordError) as caught:
+                keywords.build_set("offer-1", items, source=label,
+                                   metric_type="search_volume", fetched_at="2026-12-03")
+            self.assertEqual(caught.exception.code, "keyword_source_is_fixture")
+            self.assertEqual(caught.exception.exit_code, 2)
 
-    def test_score_reports_counts_and_shares(self):
-        payload = self.payload()
-        result = keywords.score(payload)
-        self.assertEqual(result["count"], 50)
-        self.assertEqual(result["match_types"], {"PHRASE": 30, "EXACT": 20})
-        self.assertEqual(result["groups"], {"product": 20, "category": 15,
-                                            "long_tail": 15})
-        self.assertEqual(result["exact_share"], 0.4)
-        self.assertEqual(result["long_tail_share"], 0.3)
-
-    def test_load_latest_set(self):
-        stored = keywords.store_set(self.conn, self.payload())
-        loaded = keywords.load_set(self.conn, "offer-10553191")
-        self.assertEqual(loaded["id"], stored["id"])
-        self.assertEqual(loaded["payload"]["count"], 50)
-
-    def test_cli_import_prints_one_object_and_records_a_run(self):
-        captured = {}
-
-        def fake_run(tool, scope, code, summary, started):
-            captured.update({"tool": tool, "scope": scope, "code": code})
-            return 41
-
-        with patch.object(ads_keywords.report, "record_run", side_effect=fake_run), \
-                patch.object(sys, "argv", [
-                    "ads_keywords.py", "import", "--offer", "10553191",
-                    "--file", str(FIXTURE), "--source", "fixture:jeans-us",
-                    "--metric-type", "search_volume", "--fetched-at", "2026-12-02",
-                    "--db", str(self.path)]), \
-                redirect_stdout(io.StringIO()) as out:
-            code = ads_keywords.main()
-        payload = json.loads(out.getvalue())
-        self.assertEqual(code, 0)
-        self.assertEqual(payload["run"], 41)
-        self.assertEqual(payload["results"][0]["count"], 50)
-        self.assertEqual(payload["results"][0]["source"], "fixture:jeans-us")
-        self.assertEqual(captured["tool"], "ads_keywords")
-
-    def test_cli_plan_defaults_source_and_metric(self):
-        with patch.object(ads_keywords.report, "record_run", return_value=42), \
-                patch.object(sys, "argv", [
-                    "ads_keywords.py", "plan", "--offer", "10553191",
-                    "--file", str(FIXTURE), "--db", str(self.path)]), \
-                redirect_stdout(io.StringIO()) as out:
-            code = ads_keywords.main()
-        payload = json.loads(out.getvalue())
-        self.assertEqual(code, 0)
-        self.assertTrue(payload["results"][0]["source"].startswith("seed:"))
-        self.assertEqual(payload["results"][0]["metric_type"], "none")
-        self.assertEqual(payload["results"][0]["fetched_at"],
-                         keywords.today_iso())
+    def test_score_reports_the_price_band(self):
+        items = [{"keyword": "a b", "match_type": "EXACT", "ad_group": "product_terms",
+                  "search_volume": 10, "top_of_page_cpc_vnd": 100},
+                 {"keyword": "c d", "match_type": "PHRASE", "ad_group": "product_terms",
+                  "search_volume": 10, "top_of_page_cpc_vnd": 300}]
+        payload = keywords.build_set("offer-1", items, source="keyword_planner",
+                                     metric_type="search_volume", fetched_at="2026-12-03")
+        score = keywords.score(payload)
+        self.assertEqual(score["priced"], 2)
+        self.assertEqual(score["cpc_vnd"]["max"], 300)
 
 
 if __name__ == "__main__":

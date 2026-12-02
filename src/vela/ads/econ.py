@@ -14,6 +14,8 @@ from .offer import OfferError
 PILOT_MAX_CPC_VND = 500
 HARD_CEILING_CPC_VND = 1000
 DEFAULT_CVRS = (0.002, 0.0028, 0.004, 0.006)
+DEFAULT_CVR_FLOOR = 0.01
+MAX_LOSS_FRACTION = 0.8
 
 
 class BidRejected(ValueError):
@@ -35,6 +37,27 @@ def check_pilot_bid(bid) -> int:
         raise BidRejected("bid_above_pilot_max",
                           "Bid " + str(bid) + " VND is above the 500 VND pilot maximum.")
     return int(bid)
+
+
+def tier_ceiling_vnd(commission_per_order_vnd, *, cvr_floor=DEFAULT_CVR_FLOOR,
+                     max_loss_fraction=MAX_LOSS_FRACTION) -> int:
+    """The highest CPC a tier may pay and still stay inside the loss fraction.
+
+    The plan pays a bid first and learns the conversion rate later, so the
+    ceiling is set from the commission per order and the most pessimistic
+    conversion rate the operator is willing to underwrite.
+    """
+    try:
+        commission = float(commission_per_order_vnd)
+        floor = float(cvr_floor)
+        loss = float(max_loss_fraction)
+    except (TypeError, ValueError):
+        raise OfferError("cvr_invalid", "Commission, CVR floor and loss must be numbers."
+                         ) from None
+    if commission <= 0 or not 0 < floor <= 1 or not 0 < loss <= 1:
+        raise OfferError("cvr_invalid",
+                         "Commission must be positive; CVR floor and loss in (0, 1].")
+    return int(round(commission * floor * loss))
 
 
 def evaluate(offer: dict, aov_vnd, cvrs=None,
@@ -95,6 +118,8 @@ def evaluate(offer: dict, aov_vnd, cvrs=None,
         "hard_ceiling_cpc_vnd": HARD_CEILING_CPC_VND,
         "break_even_cvr_at_pilot_cpc": round(break_even_cvr, 6),
         "break_even_cvr_percent": round(break_even_cvr * 100, 4),
+        "max_deployable_cpc_vnd": tier_ceiling_vnd(commission_per_order),
+        "cvr_floor": DEFAULT_CVR_FLOOR,
         "scenarios": scenarios,
         "read": ("At the 500 VND pilot bid the risk is delivery, not margin: "
                  "ordinary US CPCs are far above the break-even CPC."),
