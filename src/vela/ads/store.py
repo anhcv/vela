@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PATH = ROOT / ".local" / "vela-ads.sqlite3"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
 
@@ -73,6 +73,7 @@ SCHEMA = (
         daily_cap_native INTEGER NOT NULL,
         currency TEXT NOT NULL,
         bid_cap_native INTEGER NOT NULL,
+        bid_cap_brand INTEGER NOT NULL DEFAULT 0,
         total_cap_vnd INTEGER NOT NULL,
         start_date TEXT NOT NULL,
         end_date TEXT NOT NULL,
@@ -342,6 +343,8 @@ def connect(path: Path | str = DEFAULT_PATH, init: bool = False) -> sqlite3.Conn
                     _upgrade_v3_to_v4(db)
                 elif version == 4:
                     _upgrade_v4_to_v5(db)
+                elif version == 5:
+                    _upgrade_v5_to_v6(db)
                 for statement in SCHEMA:
                     db.execute(statement)
                 db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
@@ -368,6 +371,14 @@ def _upgrade_v4_to_v5(db: sqlite3.Connection) -> None:
     columns = {row[1] for row in db.execute("PRAGMA table_info(campaign_state)")}
     if "ad_strength" not in columns:
         db.execute("ALTER TABLE campaign_state ADD COLUMN ad_strength TEXT NOT NULL DEFAULT ''")
+
+
+def _upgrade_v5_to_v6(db: sqlite3.Connection) -> None:
+    """Add the brand bid cap; existing approvals keep the generic cap only."""
+    columns = {row[1] for row in db.execute("PRAGMA table_info(launch_approvals)")}
+    if "bid_cap_brand" not in columns:
+        db.execute("ALTER TABLE launch_approvals ADD COLUMN bid_cap_brand INTEGER"
+                   " NOT NULL DEFAULT 0")
 
 
 def _reset_if_empty(db: sqlite3.Connection) -> None:

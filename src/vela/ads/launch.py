@@ -21,6 +21,7 @@ BUDGET_VND = 450_000
 PAUSE_AT_VND = 800_000
 TOTAL_CAP_VND = 20_000_000
 BID_CAP_VND = 500
+BID_CAP_BRAND_VND = 3_000
 TRANCHE_DAYS = 7
 MICROS = 1_000_000
 
@@ -54,7 +55,8 @@ def _date(value):
 def prepare(conn, offer_value: str, start: str, end: str, *, customer_id: str,
             approved_by: str = "owner", terms_ref: str = "plan-v2",
             daily_cap_vnd: int = DAILY_CAP_VND, bid_cap_vnd: int = BID_CAP_VND,
-            total_cap_vnd: int = TOTAL_CAP_VND) -> dict:
+            total_cap_vnd: int = TOTAL_CAP_VND,
+            bid_cap_brand_vnd: int = BID_CAP_BRAND_VND) -> dict:
     item = offer.load_offer(conn, offer_value, require_link=True)
     customer = str(customer_id).strip()
     if not customer.isdigit() or len(customer) != 10:
@@ -69,6 +71,9 @@ def prepare(conn, offer_value: str, start: str, end: str, *, customer_id: str,
         raise LaunchError("bid_cap_invalid", "Bid cap must be 500 VND or less.")
     if total_cap_vnd > TOTAL_CAP_VND or total_cap_vnd <= 0:
         raise LaunchError("total_cap_invalid", "Total cap must be 20,000,000 VND or less.")
+    if bid_cap_brand_vnd > BID_CAP_BRAND_VND or bid_cap_brand_vnd <= 0:
+        raise LaunchError("bid_cap_invalid",
+                          "The brand bid cap must be 3,000 VND or less.")
     approval_id = "appr-" + item["version_id"] + "-" + start
     envelope_id = "env-" + start + "-" + end
     current = conn.execute(
@@ -81,17 +86,18 @@ def prepare(conn, offer_value: str, start: str, end: str, *, customer_id: str,
     conn.execute(
         "INSERT INTO launch_approvals(id, offer_version_id, customer_id, environment,"
         " market, language, destination_url, daily_cap_native, currency,"
-        " bid_cap_native, total_cap_vnd, start_date, end_date, approved_by,"
-        " approved_at, expires_at, terms_ref, state)"
-        " VALUES(?,?,?,'production','US','en',?,?, 'VND',?,?,?,?,?,?,?,?,'active')"
+        " bid_cap_native, bid_cap_brand, total_cap_vnd, start_date, end_date,"
+        " approved_by, approved_at, expires_at, terms_ref, state)"
+        " VALUES(?,?,?,'production','US','en',?,?, 'VND',?,?,?,?,?,?,?,?,?,'active')"
         " ON CONFLICT(id) DO UPDATE SET state='active',"
         " approved_at=excluded.approved_at, expires_at=excluded.expires_at,"
         " daily_cap_native=excluded.daily_cap_native,"
         " bid_cap_native=excluded.bid_cap_native,"
+        " bid_cap_brand=excluded.bid_cap_brand,"
         " total_cap_vnd=excluded.total_cap_vnd, destination_url=excluded.destination_url",
         (approval_id, item["version_id"], customer, item["link"], daily_cap_vnd,
-         bid_cap_vnd, total_cap_vnd, start, end, approved_by, now_iso(),
-         (end_date + timedelta(days=1)).isoformat(), terms_ref))
+         bid_cap_vnd, bid_cap_brand_vnd, total_cap_vnd, start, end, approved_by,
+         now_iso(), (end_date + timedelta(days=1)).isoformat(), terms_ref))
     conn.execute(
         "INSERT INTO envelopes(id, currency, daily_cap_native, fx_rate, fx_as_of,"
         " total_cap_vnd, tolerated_loss_vnd, effective_from, effective_to, approved_by)"
@@ -105,6 +111,7 @@ def prepare(conn, offer_value: str, start: str, end: str, *, customer_id: str,
             "offer_id": item["offer_id"], "offer_version_id": item["version_id"],
             "customer_id": customer, "start_date": start, "end_date": end,
             "daily_cap_vnd": daily_cap_vnd, "bid_cap_vnd": bid_cap_vnd,
+            "bid_cap_brand_vnd": bid_cap_brand_vnd,
             "total_cap_vnd": total_cap_vnd}
 
 
@@ -113,6 +120,33 @@ def active_envelope(conn):
         "SELECT * FROM envelopes WHERE effective_to IS NULL OR effective_to>=?"
         " ORDER BY effective_from DESC LIMIT 1", (account_today().isoformat(),)).fetchone()
     return dict(row) if row else None
+
+
+BUDGET_QUERY = ("SELECT campaign.id, campaign_budget.amount_micros FROM campaign"
+                " WHERE campaign.id = %s")
+GROUP_BID_QUERY = ("SELECT ad_group.id, ad_group.cpc_bid_micros FROM ad_group"
+                   " WHERE campaign.id = %s")
+
+
+def live_numbers(client, customer_id: str, campaign_id: str,
+                 login_customer_id=None) -> tuple:
+    """Read the live budget and the highest ad-group bid; never assume them."""
+    budget, bid = 0, 0
+    for row in client.search(customer_id, BUDGET_QUERY % int(campaign_id),
+                             login_customer_id=login_customer_id):
+        value = (row.get("campaignBudget") or {}).get("amountMicros")
+        try:
+            budget = int(str(value))
+        except (TypeError, ValueError):
+            budget = 0
+    for row in client.search(customer_id, GROUP_BID_QUERY % int(campaign_id),
+                             login_customer_id=login_customer_id):
+        value = (row.get("adGroup") or {}).get("cpcBidMicros")
+        try:
+            bid = max(bid, int(str(value)))
+        except (TypeError, ValueError):
+            continue
+    return budget, bid
 
 
 def campaign_status(client, customer_id: str, campaign_id: str, login_customer_id=None):
@@ -198,9 +232,12 @@ def enable(client, conn, campaign_id: str, approval_id: str, envelope_id: str, *
         " bid_micros, start_date, end_date, checked_at)"
         " VALUES(?,?, 'ENABLED', ?, ?, ?, ?, ?)"
         " ON CONFLICT(customer_id, campaign_id) DO UPDATE SET status='ENABLED',"
+        " budget_micros=excluded.budget_micros, bid_micros=excluded.bid_micros,"
         " start_date=excluded.start_date, end_date=excluded.end_date,"
         " checked_at=excluded.checked_at",
-        (customer_id, str(campaign_id), BUDGET_VND * MICROS, BID_CAP_VND * MICROS,
+        (customer_id, str(campaign_id), *live_numbers(client, customer_id,
+                                                      str(campaign_id),
+                                                      login_customer_id),
          fields["startDateTime"], fields["endDateTime"], now_iso()))
     return {"skipped": False, "campaign_id": str(campaign_id), "status": "ENABLED",
             "start_date": fields["startDateTime"], "end_date": fields["endDateTime"],

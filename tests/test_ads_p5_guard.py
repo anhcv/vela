@@ -41,6 +41,11 @@ class FakeLaunchClient:
                      "metrics": {"costMicros": str(self.spend_micros)}}]
         if "campaign.status" in query:
             return [{"campaign": {"id": CAMPAIGN, "status": self.status}}]
+        if "campaign_budget.amount_micros" in query:
+            return [{"campaign": {"id": CAMPAIGN},
+                     "campaignBudget": {"amountMicros": "50000000000"}}]
+        if "ad_group.cpc_bid_micros" in query:
+            return [{"adGroup": {"id": "1", "cpcBidMicros": "2500000000"}}]
         return []
 
     def mutate(self, customer_id, operations, *, login_customer_id=None,
@@ -178,12 +183,14 @@ class LaunchTests(unittest.TestCase):
         envelope = self.conn.execute("SELECT * FROM envelopes").fetchone()
         self.assertEqual(approval["daily_cap_native"], 1_000_000)
         self.assertEqual(approval["bid_cap_native"], 500)
+        self.assertEqual(approval["bid_cap_brand"], 3_000)
         self.assertEqual(approval["total_cap_vnd"], 20_000_000)
         self.assertEqual(envelope["total_cap_vnd"], 20_000_000)
 
     def test_prepare_rejects_caps_outside_the_envelope(self):
         for kwargs in ({"daily_cap_vnd": 1_000_001}, {"bid_cap_vnd": 501},
-                       {"total_cap_vnd": 20_000_001}):
+                       {"total_cap_vnd": 20_000_001},
+                       {"bid_cap_brand_vnd": 3_001}):
             with self.assertRaises(launch.LaunchError):
                 launch.prepare(self.conn, "10553191", self.today.isoformat(),
                                self.end.isoformat(), customer_id=CUSTOMER, **kwargs)
@@ -212,6 +219,11 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(client.status, "ENABLED")
         self.assertEqual(sum(1 for call in client.calls
                              if call["kind"] == "mutate"), 2)
+        state = self.conn.execute(
+            "SELECT budget_micros, bid_micros FROM campaign_state"
+            " WHERE campaign_id=?", (CAMPAIGN,)).fetchone()
+        self.assertEqual(state["budget_micros"], 50_000_000_000)
+        self.assertEqual(state["bid_micros"], 2_500_000_000)
 
     def test_stale_approval_blocks_enable(self):
         yesterday = (self.today - timedelta(days=1)).isoformat()

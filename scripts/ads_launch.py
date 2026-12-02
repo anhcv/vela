@@ -68,6 +68,8 @@ def main():
     parser.add_argument("--approved-by", default="owner")
     parser.add_argument("--daily-cap", type=int, default=launch.DAILY_CAP_VND)
     parser.add_argument("--bid-cap", type=int, default=launch.BID_CAP_VND)
+    parser.add_argument("--bid-cap-brand", type=int, default=launch.BID_CAP_BRAND_VND,
+                        help="brand bid cap in VND (approved: 3,000)")
     parser.add_argument("--total-cap", type=int, default=launch.TOTAL_CAP_VND)
     parser.add_argument("--campaign", help="campaign id")
     parser.add_argument("--approval", help="approval id for enable")
@@ -107,7 +109,8 @@ def main():
                 connection, args.offer, args.start, args.end,
                 customer_id=config.clean_customer_id(customer),
                 approved_by=args.approved_by, daily_cap_vnd=args.daily_cap,
-                bid_cap_vnd=args.bid_cap, total_cap_vnd=args.total_cap)
+                bid_cap_vnd=args.bid_cap, total_cap_vnd=args.total_cap,
+                bid_cap_brand_vnd=args.bid_cap_brand)
             payload = report.envelope(TOOL, ok=1, total=1,
                                       scope={"offer": args.offer},
                                       results=[result],
