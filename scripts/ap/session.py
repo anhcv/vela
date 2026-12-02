@@ -269,6 +269,17 @@ def _reset_browser(profile_id):
 
 
 def _browser_cookies(profile_id, alias="", force_login=False):
+    """Hold the profile lease so a concurrent release cannot close the browser."""
+    from runtime_pool import ProfileLease
+
+    lease = ProfileLease(profile_id).acquire(timeout=180)
+    try:
+        return _browser_cookies_inner(profile_id, alias=alias, force_login=force_login)
+    finally:
+        lease.release()
+
+
+def _browser_cookies_inner(profile_id, alias="", force_login=False):
     config_values = load_config()
     try:
         with gpm_browser(config_values, profile_id) as browser:
