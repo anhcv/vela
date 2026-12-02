@@ -80,6 +80,22 @@ Chi tiết: [handoff P2](../handoffs/2026-12-02-vela-ads-p2.md).
 
 Chi tiết: [handoff P3](../handoffs/2026-12-02-vela-ads-p3-pipeline.md).
 
+## Google Ads P4 (xong 02/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Mã | `src/vela/ads/metrics.py`, `reconcile.py`, `pnl.py` · 4 CLI `ads_metrics`, `ads_reconcile`, `vela_pnl`, `vela_dashboard`; 12 test mới |
+| Cost 7 ngày | **7/7 ngày coverage complete**, currency **VND**, timezone `America/New_York`, **0 micros / 0 click**; request id `o6-fBcDH1ELfqGm4ZklnvQ` |
+| Coverage | Thiếu dòng chỉ là **0** khi mọi ngày `complete`; partial/failed để `unknown`, spend/clicks NULL; có test cho complete/partial/auth/dry-run |
+| Traffic scope | P&L live 2026-12-02: `ads_clicks=0; link_visits=20; ads_share=0.0` — 20 visit là organic, campaign PAUSED từ lúc tạo |
+| P&L | `earned=2.550`, `pending=2.550`, `settled=0`, `cash=0`, `spend=0`, `net=2.550` VND; bốn cột tách riêng; FX 25.500 VND/USD ghi rõ |
+| Dashboard | `reports/ads-dashboard.html` + `.json`, có cột Earned/Pending/Settled/Cash |
+| Test | **331/331 xanh**, 3 lần liên tiếp (319 + 12) |
+| Gate | **Đạt**, với ghi chú spend thật = 0 vì campaign chưa enable |
+| Tiếp | **P5**: guard + launch + tranche 7 ngày; billing vẫn là phụ thuộc riêng |
+
+Chi tiết: [handoff P4](../handoffs/2026-12-02-vela-ads-p4.md).
+
 
 ## Kế hoạch triển khai (01/12/2026)
 
