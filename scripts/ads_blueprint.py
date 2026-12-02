@@ -116,7 +116,7 @@ def prepare(args, item, keyword_set):
 
 def command_draft(args):
     item = offer.load_offer(args.connection, args.offer, require_link=True,
-                            require_open=True)
+                            require_open=True, require_commission=False)
     keyword_set = keywords.load_set(args.connection, args.keyword_set or args.offer)
     facts, copy_by_group, meta = prepare(args, item, keyword_set)
     shared = copy_by_group.pop("shared")

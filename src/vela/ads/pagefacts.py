@@ -156,9 +156,18 @@ def brand_tokens(brand: str) -> set:
     return {token for token in re.split(r"[^a-z0-9]+", str(brand or "").casefold()) if token}
 
 
+GENERIC_WORDS = {"shop", "store", "online", "official", "site", "brand", "inc",
+                 "llc", "com", "www"}
+
+
 def type_from_keywords(keywords, brand: str = "") -> str:
-    """Most frequent meaningful token, brand words removed (mentor fallback)."""
-    blocked = brand_tokens(brand) | STOPWORDS
+    """Most frequent meaningful token (the mentor's keyword fallback).
+
+    Brand words are not excluded here: a brand may legitimately carry the
+    product word ("Art-O-Rama" sells art), and frequency separates it from
+    generic words like "shop" or "online".
+    """
+    blocked = STOPWORDS | GENERIC_WORDS
     counts = {}
     for keyword in keywords or []:
         text = keyword.get("keyword") if isinstance(keyword, dict) else keyword

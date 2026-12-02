@@ -218,7 +218,7 @@ def load_set(conn: sqlite3.Connection, value: str):
     else:
         row = conn.execute(
             "SELECT * FROM keyword_sets WHERE offer_id=?"
-            " ORDER BY fetched_at DESC, id DESC LIMIT 1", (str(value),)).fetchone()
+            " ORDER BY fetched_at DESC, rowid DESC LIMIT 1", (str(value),)).fetchone()
     if row is None:
         raise KeywordError("keyword_set_not_found",
                            "No keyword set matches " + str(value), exit_code=2)

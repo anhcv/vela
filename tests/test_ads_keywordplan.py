@@ -44,6 +44,19 @@ class TierTest(unittest.TestCase):
         self.assertEqual(keywordplan.tier_of("wide leg jeans for women", "Jeans4you.shop"),
                          "long_tail")
 
+    def test_a_category_word_inside_the_brand_does_not_make_it_branded(self):
+        brand = "Taylor Mafia Surf Store"
+        self.assertEqual(keywordplan.tier_of("surf shop", brand), "product_terms")
+        self.assertEqual(keywordplan.tier_of("taylor mafia surf", brand), "core_brand")
+        self.assertEqual(keywordplan.tier_of("mafia", brand), "product_terms")
+        self.assertEqual(keywordplan.tier_of("taylor mafia jeans", brand), "core_brand")
+
+    def test_a_generic_word_does_not_make_a_query_branded(self):
+        self.assertEqual(keywordplan.tier_of("jeans shop near me", "Jeans4you.shop"),
+                         "long_tail")
+        self.assertEqual(keywordplan.tier_of("jeans for women", "Jeans4you.shop"),
+                         "product_terms")
+
     def test_two_words_is_product_terms(self):
         self.assertEqual(keywordplan.tier_of("mom jeans", "Jeans4you.shop"),
                          "product_terms")
@@ -88,18 +101,30 @@ class RequestTest(unittest.TestCase):
 
 class SelectTest(unittest.TestCase):
     def test_selection_keeps_the_highest_volume_per_tier(self):
-        items = [{"keyword": "a b", "search_volume": 10},
-                 {"keyword": "c d", "search_volume": 30},
-                 {"keyword": "e f", "search_volume": 20}]
-        selected = keywordplan.select(items, "brand", per_group=2)
+        items = [{"keyword": "mom jeans", "search_volume": 10},
+                 {"keyword": "black jeans", "search_volume": 30},
+                 {"keyword": "slim jeans", "search_volume": 20},
+                 {"keyword": "wide jeans", "search_volume": 5}]
+        selected = keywordplan.select(items, "brand", per_group=3)
         self.assertEqual([item["keyword"] for item in selected["product_terms"]],
-                         ["c d", "e f"])
+                         ["black jeans", "slim jeans", "mom jeans"])
+
+    def test_a_thin_tier_is_dropped_entirely(self):
+        items = [{"keyword": "mom jeans", "search_volume": 10},
+                 {"keyword": "black jeans", "search_volume": 30},
+                 {"keyword": "slim jeans", "search_volume": 20},
+                 {"keyword": "taylor mafia surf store", "search_volume": 5}]
+        selected = keywordplan.select(items, "Taylor Mafia Surf Store")
+        self.assertEqual(selected["core_brand"], [])
+        self.assertEqual(len(selected["product_terms"]), 3)
 
     def test_duplicates_are_dropped_once(self):
-        items = [{"keyword": "a b", "search_volume": 10},
-                 {"keyword": "A B", "search_volume": 10}]
+        items = [{"keyword": "mom jeans", "search_volume": 10},
+                 {"keyword": "MOM JEANS", "search_volume": 10},
+                 {"keyword": "slim jeans", "search_volume": 10},
+                 {"keyword": "wide jeans", "search_volume": 10}]
         selected = keywordplan.select(items, "brand")
-        self.assertEqual(len(selected["product_terms"]), 1)
+        self.assertEqual(len(selected["product_terms"]), 3)
 
     def test_rows_always_hold_an_exact_keyword(self):
         selected = {"core_brand": [], "product_terms": [
@@ -115,7 +140,7 @@ class CsvTest(unittest.TestCase):
                  "ad_group": "product_terms", "search_volume": 49500,
                  "top_of_page_cpc": 12463}]
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "kw.csv"
+            path = Path(folder) / "nested" / "kw.csv"
             self.assertEqual(keywordplan.write_csv(path, rows), 1)
             raw = path.read_bytes()
             self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))

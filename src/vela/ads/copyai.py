@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from . import store
+from . import config, store
 
 PROVIDERS = ("deepseek", "offline")
 DEFAULT_PROVIDER = "deepseek"
@@ -59,7 +59,9 @@ class CopyError(RuntimeError):
 
 
 def settings_from_env(environ=None) -> dict:
-    environ = os.environ if environ is None else environ
+    """Process environment first, then the repository .env file."""
+    if environ is None:
+        environ = {**config.read_env(), **os.environ}
     provider = str(environ.get("VELA_COPY_PROVIDER") or DEFAULT_PROVIDER).strip().lower()
     if provider not in PROVIDERS:
         provider = DEFAULT_PROVIDER

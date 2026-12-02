@@ -43,7 +43,7 @@ def commission_rate(rules) -> float:
 
 
 def load_offer(conn: sqlite3.Connection, value: str, require_link: bool = False,
-               require_open: bool = False) -> dict:
+               require_open: bool = False, require_commission: bool = True) -> dict:
     row = conn.execute(
         "SELECT o.id AS offer_id, o.partnership_id, o.creator_id, o.brand_id,"
         " o.brand_name, o.store_id, o.status,"
@@ -64,7 +64,8 @@ def load_offer(conn: sqlite3.Connection, value: str, require_link: bool = False,
         raise OfferError("commission_invalid", "Stored commission rules are not JSON.",
                          exit_code=1) from None
     item["commission_rules"] = rules if isinstance(rules, list) else []
-    item["commission_rate"] = commission_rate(item["commission_rules"])
+    item["commission_rate"] = (commission_rate(item["commission_rules"])
+                               if require_commission else None)
     if require_link and not str(item.get("link") or "").strip():
         raise OfferError("offer_no_link",
                          "Offer " + item["offer_id"] + " has no affiliate link.",

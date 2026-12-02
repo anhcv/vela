@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
+from pathlib import Path
 
 from . import keywords
 
@@ -22,6 +23,8 @@ NETWORK = "GOOGLE_SEARCH"
 MICROS = 1_000_000
 PER_GROUP = 6
 STOPWORDS = {"for", "the", "and", "with", "of", "to", "in", "on", "a", "an"}
+GENERIC_BRAND_WORDS = {"shop", "store", "online", "official", "co", "inc", "llc", "com",
+                       "www", "site", "brand"}
 
 
 class PlanError(RuntimeError):
@@ -32,13 +35,31 @@ class PlanError(RuntimeError):
 
 
 def brand_tokens(brand: str) -> set:
+    """Words that identify the brand, never a generic word like "shop"."""
     return {token for token in str(brand or "").casefold().replace(".", " ").split()
-            if len(token) > 2}
+            if len(token) > 2 and token not in GENERIC_BRAND_WORDS}
+
+
+def is_brand_query(tokens, brand: str) -> bool:
+    """A query is branded when it names the brand, not just a shared word.
+
+    A one-word brand is matched by that word. A multi-word brand needs two of
+    its words, because one of them is often a category ("surf", "shop") that
+    turns every generic query into a false brand query.
+    """
+    words = brand_tokens(brand)
+    hits = words & set(tokens)
+    if not hits:
+        return False
+    if len(words) == 1:
+        return True
+    return len(hits) >= 2
 
 
 def tier_of(keyword: str, brand: str) -> str:
-    tokens = [token for token in str(keyword or "").casefold().split() if token]
-    if brand_tokens(brand) & set(tokens):
+    tokens = [token for token in str(keyword or "").casefold().split()
+              if token and token not in STOPWORDS]
+    if is_brand_query(tokens, brand):
         return "core_brand"
     if len(tokens) >= 3:
         return "long_tail"
@@ -116,7 +137,10 @@ def select(items, brand: str, *, per_group: int = PER_GROUP) -> dict:
     for key, rows in buckets.items():
         rows.sort(key=lambda item: (-(item.get("search_volume") or 0),
                                     item.get("keyword", "")))
-        selected[key] = rows[:per_group]
+        chosen = rows[:per_group]
+        # A tier thinner than the minimum is not a tier: drop it here so the
+        # importer never stores a set the blueprint would have to refuse.
+        selected[key] = chosen if len(chosen) >= keywords.MIN_PER_GROUP else []
     return selected
 
 
@@ -146,7 +170,9 @@ def write_csv(path, rows) -> int:
     writer.writeheader()
     for row in rows:
         writer.writerow(row)
-    with open(path, "w", encoding="utf-8-sig", newline="") as stream:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "w", encoding="utf-8-sig", newline="") as stream:
         stream.write(buffer.getvalue())
     return len(rows)
 

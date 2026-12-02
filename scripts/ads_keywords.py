@@ -51,8 +51,9 @@ def next_action(reason: str) -> str:
     }.get(reason, "read .local/incidents/ads/ and fix the input")
 
 
-def demand_offer(connection, value):
-    return offer.load_offer(connection, value, require_open=True)
+def demand_offer(connection, value, require_commission=True):
+    return offer.load_offer(connection, value, require_open=True,
+                            require_commission=require_commission)
 
 
 def read_csv(path):
@@ -64,7 +65,7 @@ def read_csv(path):
 
 
 def store_from_file(args):
-    item = demand_offer(args.connection, args.offer)
+    item = demand_offer(args.connection, args.offer, require_commission=False)
     items = keywords.parse_csv(read_csv(args.file))
     source = args.source or ("seed:" + Path(args.file).name)
     metric_type = args.metric_type or "none"
@@ -103,7 +104,7 @@ def build_client(args):
 
 
 def command_research(args):
-    item = demand_offer(args.connection, args.offer)
+    item = demand_offer(args.connection, args.offer, require_commission=False)
     if args.seeds:
         seeds = [part.strip() for part in args.seeds.split(",") if part.strip()]
     else:

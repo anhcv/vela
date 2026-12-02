@@ -87,6 +87,27 @@ class KeywordCsvTest(unittest.TestCase):
             self.assertEqual(caught.exception.code, "keyword_source_is_fixture")
             self.assertEqual(caught.exception.exit_code, 2)
 
+    def test_the_latest_import_wins_regardless_of_id_order(self):
+        import tempfile
+        from pathlib import Path
+        from ads_p2_support import add_offer, ads_db, keyword_set
+        from vela.ads import offer
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        conn = ads_db(Path(folder.name) / "ads.sqlite3")
+        self.addCleanup(conn.close)
+        add_offer(conn)
+        item = offer.load_offer(conn, "10553191")
+        first = keyword_set(conn, item, source="test:old")
+        second = keyword_set(conn, item,
+                             [{"keyword": "zz top", "match_type": "EXACT",
+                               "ad_group": "core_brand", "search_volume": 5,
+                               "top_of_page_cpc_vnd": 10}], source="test:new")
+        loaded = keywords.load_set(conn, item["offer_id"])
+        self.assertEqual(loaded["id"], second["id"])
+        self.assertNotEqual(first["id"], second["id"])
+
     def test_score_reports_the_price_band(self):
         items = [{"keyword": "a b", "match_type": "EXACT", "ad_group": "product_terms",
                   "search_volume": 10, "top_of_page_cpc_vnd": 100},

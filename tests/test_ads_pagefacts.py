@@ -53,6 +53,14 @@ class PageFactsTest(unittest.TestCase):
         self.assertEqual(facts["facts_source"], "headings")
         self.assertEqual(facts["headings"], ["Art Prints", "Framed", "About us"])
 
+    def test_a_brand_word_can_still_be_the_product_type(self):
+        facts = pagefacts.read(
+            "https://artoramashop.com?dt_id=1", brand="Art-O-Rama Shop",
+            keywords=[{"keyword": "art prints"}, {"keyword": "wall art"},
+                      {"keyword": "abstract art"}, {"keyword": "the great wave art"}],
+            fetch=fetch_from({}))
+        self.assertEqual(facts["product_type"], "Art")
+
     def test_keywords_are_the_last_resort(self):
         facts = pagefacts.read(self.link, brand="Jeans4you",
                                keywords=[{"keyword": "womens jeans"},
