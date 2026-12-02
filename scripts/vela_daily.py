@@ -1,0 +1,129 @@
+#!/usr/bin/env python
+"""VelaDaily: collect today's cost and run the daily reconcile once.
+
+--due   run the 30-minute task: collect today's coverage and, once per account
+        day, reconcile the offer performance.
+
+No Google Ads mutation. One JSON object is always printed to stdout.
+Exit 0 done, 1 invalid input, 2 a person must act.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from vela.ads import api, config, metrics, reconcile, report, store  # noqa: E402
+
+TOOL = "vela_daily"
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--due", action="store_true")
+    parser.add_argument("--customer", help="customer id")
+    parser.add_argument("--campaign", help="campaign id (default: active binding)")
+    parser.add_argument("--db", help="Ads database path (default: repository .local)")
+    parser.add_argument("--env", help="path to .env")
+    parser.add_argument("--json", action="store_true",
+                        help="accepted for consistency; one JSON object is always printed")
+    args = parser.parse_args()
+
+    started = report.timestamp()
+    code = 1
+    connection = None
+    try:
+        settings = config.load(args.env, require=(
+            "GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET",
+            "GOOGLE_ADS_REFRESH_TOKEN"))
+        customer = config.clean_customer_id(args.customer or settings.customer_id)
+        client = api.GoogleAdsClient(settings)
+        connection = store.connect(Path(args.db) if args.db else store.DEFAULT_PATH,
+                                   init=True)
+        binding = None
+        if args.campaign:
+            campaign_id = args.campaign
+            offer_row = connection.execute(
+                "SELECT offer_id FROM offer_versions WHERE id IN"
+                " (SELECT offer_version_id FROM campaign_bindings"
+                "  WHERE campaign_id=? AND effective_to IS NULL)", (campaign_id,)
+            ).fetchone()
+            offer_id = offer_row["offer_id"] if offer_row else ""
+        else:
+            rows = connection.execute(
+                "SELECT * FROM campaign_bindings WHERE effective_to IS NULL").fetchall()
+            if len(rows) != 1:
+                raise reconcile.ReconcileError("not_bound",
+                                               "Need exactly one active campaign binding.",
+                                               exit_code=2)
+            binding = dict(rows[0])
+            campaign_id = binding["campaign_id"]
+            offer_row = connection.execute(
+                "SELECT offer_id FROM offer_versions WHERE id=?",
+                (binding["offer_version_id"],)).fetchone()
+            offer_id = offer_row["offer_id"] if offer_row else ""
+        today = metrics.account_today().isoformat()
+        collected = metrics.collect(client, connection, customer, campaign_id,
+                                    today, today,
+                                    login_customer_id=settings.login_customer_id,
+                                    commit=True)
+        reconciled = None
+        watermark = connection.execute(
+            "SELECT * FROM report_watermarks WHERE tool='vela_daily'"
+            " AND scope='pilot' AND report_type='daily'").fetchone()
+        if offer_id and (watermark is None
+                         or watermark["last_complete_date"] != today):
+            reconciled = reconcile.run(connection, offer_id, today, today, commit=True)
+            connection.execute(
+                "INSERT INTO report_watermarks(tool, scope, report_type,"
+                " last_complete_date, last_attempt_at, state)"
+                " VALUES('vela_daily','pilot','daily',?,?, 'complete')"
+                " ON CONFLICT(tool, scope, report_type) DO UPDATE SET"
+                " last_complete_date=excluded.last_complete_date,"
+                " last_attempt_at=excluded.last_attempt_at, state='complete'",
+                (today, report.timestamp()))
+        payload = report.envelope(
+            TOOL, ok=1, total=1, scope={"customer": customer, "campaign": campaign_id},
+            results=[{"collected": collected, "reconciled": reconciled}],
+            checkpoint={"date": today, "watermark": today})
+        code = 0
+        print("vela_daily: " + today + " cost " + str(collected["spend_micros"])
+              + " micros, reconciled=" + str(bool(reconciled)), file=sys.stderr)
+    except (config.ConfigError, api.AdsError, reconcile.ReconcileError) as exc:
+        reason = getattr(exc, "reason", getattr(exc, "code", "config"))
+        path = report.write_incident(TOOL, "daily",
+                                     {"reason": reason, "message": str(exc)[:400]},
+                                     step="due", next_action="read the incident and retry")
+        payload = report.envelope(
+            TOOL, incident={"reason": reason, "message": str(exc)[:400],
+                            "next_action": "read the incident and retry",
+                            "evidence_ref": path, "attempts": 1})
+        code = 2 if reason in ("auth_expired", "permission_denied", "quota",
+                               "not_bound") else 1
+    except Exception as exc:  # noqa: BLE001
+        path = report.write_incident(
+            TOOL, "daily", {"reason": "unexpected", "message": type(exc).__name__},
+            step="due", next_action="read the incident and retry")
+        payload = report.envelope(
+            TOOL, incident={"reason": "unexpected", "message": type(exc).__name__,
+                            "next_action": "read the incident and retry",
+                            "evidence_ref": path, "attempts": 1})
+        code = 1
+    finally:
+        if connection is not None:
+            connection.close()
+
+    payload["run"] = report.record_run(TOOL, "daily", code,
+                                      {"ok": payload.get("ok")}, started)
+    if payload["run"] is None:
+        print("warning: run row was not recorded", file=sys.stderr)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
