@@ -2,6 +2,8 @@
 
 Bắt đầu ở [AGENTS.md](../AGENTS.md), xem [trạng thái](status.md), rồi mở đúng file cho việc đang làm. Anh có thể sửa trực tiếp các file gốc bên dưới.
 
+Tra [tên agent Nox và Iris (Vela)](../AGENTS.md#tên-agent) và [hướng dẫn Telegram](operations.md#telegram-và-chế-độ-chạy-liên-tục).
+
 ## File nào giữ nội dung gì?
 
 | File gốc | Nội dung | Sửa khi |
@@ -27,10 +29,12 @@ Bắt đầu ở [AGENTS.md](../AGENTS.md), xem [trạng thái](status.md), rồ
 | [apply-style.md](apply-style.md) | Bộ luật viết câu trả lời application, cấm cụm AI, rule boilerplate, ví dụ | Đổi giọng văn, model hoặc tiêu chí duyệt đáp án |
 | [reports/2026-11-30-system-report.md](reports/2026-11-30-system-report.md) | Báo cáo tổng hợp ba luồng (mốc 30/11) | Tra lịch sử |
 | [reports/2026-12-01-system-status.md](reports/2026-12-01-system-status.md) | Trạng thái 01/12: 38/40 SP, 29/40 IG, 290 app, blocker token/proxy, kế hoạch A/B/C | Có mốc tổng kết mới |
+| [reports/2026-12-03-50-profile-review.md](reports/2026-12-03-50-profile-review.md) | Tổng kết 50/50 IG, 500 application, 4 approved/1 link, chi phí token, sơ đồ và tối ưu | Review hiện tại |
 | [handoffs/2026-11-30-pause-resume.md](../handoffs/2026-11-30-pause-resume.md) | Trạng thái tạm dừng, lỗi đã gặp, lệnh và checklist khi Anh nói “làm tiếp” | Mỗi lần tạm dừng/bàn giao |
 | [handoffs/2026-11-30-190-applications.md](../handoffs/2026-11-30-190-applications.md) | Kết quả chạy hết quota: 190 application, 2 approved, 1 link, lỗi và việc tiếp theo | Sau lượt chạy 19 account |
 | [handoffs/2026-11-30-runtime-50day.md](../handoffs/2026-11-30-runtime-50day.md) | Đo N=1/N=2, watchdog, worker pool, proxy queue, lỗi runtime | Tra kết quả tối ưu runtime |
 | [handoffs/2026-12-01-deployment-plan.md](../handoffs/2026-12-01-deployment-plan.md) | Trạng thái 01/12 và kế hoạch đóng 0001–0040 | Bàn giao phiên hiện tại |
+| [handoffs/2026-12-02-instagram-token-session-investigation.md](../handoffs/2026-12-02-instagram-token-session-investigation.md) | Điều tra token 3591/session IG bị logout, 10 token đã mua, mọi thử nghiệm và hướng điều tra tiếp | Session khác tiếp tục IG |
 
 Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó ảnh hưởng cách mở phiên thì cập nhật phần chỉ dẫn ngắn trong `AGENTS.md`. Khi chạy ra kết quả, cập nhật `status.md` và tick checklist nếu đã đủ bằng chứng.
 
@@ -74,6 +78,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | [collabs_onboarding.py](../scripts/collabs_onboarding.py) | Logic đọc dữ liệu và thao tác từng màn hình Collabs, được script signup gọi |
 | [clonefbig_client.py](../scripts/clonefbig_client.py) | Mua token Instagram qua clonefbig và lưu đơn local, không in bí mật |
 | [instagram_connect.py](../scripts/instagram_connect.py) | Mua token, nhập cookie, chuyển Instagram professional và nối vào Collabs |
+| [ig_inventory.py](../scripts/ig_inventory.py) | Kiểm kê token đã mua (connected/chưa gán/retired), không in token; dùng trước khi mua hoặc chuyển token |
 | [corrected_identity_list.py](../scripts/corrected_identity_list.py) | Đọc CSV identity đã xác thực và kiểm tra ID, email và các trường Collabs |
 | [troubleshoot_signup.py](../scripts/troubleshoot_signup.py) | Kiểm tra chẩn đoán dành cho luồng signup |
 | [rehearse_profile_pilot.py](../scripts/rehearse_profile_pilot.py) | Diễn tập cấp identity và checkpoint bằng dữ liệu giả |
@@ -83,10 +88,11 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | [ap_survey.py](../scripts/ap_survey.py) | Đọc câu hỏi form, mô tả brand và lưu survey cache |
 | [ap_draft.py](../scripts/ap_draft.py) | Soạn/cache câu trả lời theo rule + model |
 | [ap_apply.py](../scripts/ap_apply.py), [ap_sync.py](../scripts/ap_sync.py) | Nộp một application và đồng bộ duyệt/link vào bảng `partnerships` |
+| [ap_profile.py](../scripts/ap_profile.py) | Chuẩn hoá profile một lần qua `CreatorProfileMutation` (display name, about, DOB, gender, location, visibility) trước khi nộp application |
 | [ap_recycle.py](../scripts/ap_recycle.py) | Mở lại brand declined sau cooldown để account khác nộp vòng sau |
 | [ap_run.py](../scripts/ap_run.py), [ap_status.py](../scripts/ap_status.py) | Chạy cả dải (song song theo account) và đọc trạng thái không mở browser |
 | [ap_dashboard.py](../scripts/ap_dashboard.py) | Sinh dashboard HTML/JSON từ SQLite; `--serve` cho bản live tự làm mới |
-| [chain_run.py](../scripts/chain_run.py) | Chuỗi 3 giai đoạn: sp_run → ig_run → sync-creators → mint session → ap_run |
+| [chain_run.py](../scripts/chain_run.py) | Chuỗi 3 giai đoạn: sp_run → ig_run → sync-creators → mint session → ap_profile → ap_run |
 | [profile_queue.py](../scripts/profile_queue.py), [sp_release.py](../scripts/sp_release.py) | Hàng đợi profile theo hạn mức proxy; trả browser ID đã xong |
 | [sp_restart.py](../scripts/sp_restart.py) | Restart onboarding Shopify an toàn, không tạo profile/identity mới |
 | [runtime_guard.py](../scripts/runtime_guard.py), [runtime_pool.py](../scripts/runtime_pool.py) | Watchdog/phục hồi; lease, focus mutex, DB WAL |

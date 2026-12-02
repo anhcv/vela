@@ -71,7 +71,7 @@ Cột “Vela” ghi trạng thái dùng trong repo: **live** = đã chạy th�
 | Operation | Loại | Dùng cho | Vela |
 |---|---|---|---|
 | `UserDataQuery` | query | Email, creator id, `submittedApplications`/`submittedApplicationsLimit`, `discoveryWaitlistStatus` | **live** |
-| `CreatorProfileQuery` / `CreatorProfileMutation` | query/mutation | Tên, ngày sinh, giới tính, location, categories; cập nhật hồ sơ | **live** / inventory |
+| `CreatorProfileQuery` / `CreatorProfileMutation` | query/mutation | Tên, ngày sinh, giới tính, location, `about`, `profileVisibility`; cập nhật hồ sơ | **live** / **live** (`ap_profile`) |
 | `SocialAccountsQuery`, `DisconnectMutation` | query/mutation | Tài khoản IG đã nối | inventory |
 | `HomePage`, `HomePageVariables` | query | Trang chủ | inventory |
 | `Onboarding{Birthday,Location,ContentCategories,ProductCategories,Values}Query/Mutation`, `CreatorProfileCompleteOnboardingMutation` | query/mutation | Hoàn tất onboarding hồ sơ | inventory (onboarding hiện do `sp_*`) |
@@ -82,6 +82,37 @@ Cột “Vela” ghi trạng thái dùng trong repo: **live** = đã chạy th�
 | `BrandQuery`, `ProductDetailsQuery`, `ProductsQuery`, `SaveProductMutation`, `UnsaveProductMutation`, `ProductListAffiliateProductCreateMutation`, `SaveBrandMutation`, `UnsaveBrandMutation`, `PendingGroupPayoutsQuery`, `PendingGroupTotalQuery`, `PendingPayoutsPartnershipCommissionsQuery`, `PendingPayoutsPartnershipTotalQuery`, `GenerateQrCodeMutation` | query/mutation | Brand/product/payout chi tiết | inventory |
 
 Tổng: **70 operation name** phát hiện từ bundle + network; 54 document GraphQL đầy đủ trích được từ 66 chunk. Vela gọi thật 6 operation cho apply/sync; P1 đã nối `PartnershipsAnalyticsQuery` và `Payouts` vào `aff_harvest`, chưa chạy live cho `0015`.
+
+### 3.1 Profile update (01/12/2026)
+
+`CreatorProfileMutation` nhận `ProfileUpdateInput` với đúng payload UI gửi:
+
+```graphql
+mutation CreatorProfileMutation($input: ProfileUpdateInput!) {
+  profileUpdate(input: $input) {
+    creatorProfile {
+      phoneNumber displayName contactEmail birthday gender
+      location { city state country }
+      address { address1 address2 city postalCode zoneCode countryCode }
+    }
+    userErrors { code field message }
+  }
+}
+```
+
+```json
+{"input": {"creatorProfile": {
+  "displayName": "handle", "about": "...", "profileVisibility": true,
+  "contactEmail": "alias@example.com", "gender": "PREFER_NOT_TO_SAY",
+  "birthday": "1989-07-16", "location": {"country": "US"}
+}}}
+```
+
+- **Không cần application đầu tiên.** Đã kiểm live trên identity `0031` (0 application, chưa nối IG): `CreatorProfileQuery` trả profile và `profileUpdate` trả `userErrors: []`. Menu trái của web chỉ hiện sau application đầu tiên nhưng đó là gating giao diện; API không bị chặn.
+- **Cập nhật từng phần an toàn.** Gửi subset `creatorProfile` không xoá `contentCategories`/`productCategories` hay các field không gửi. `about` trước null, sau update có giá trị; các field khác giữ nguyên.
+- **Không có trong response mutation:** `profileVisibility`, `about` (response chỉ trả các field trên). `ap_profile` đọc lại bằng `CreatorProfileQuery` để xác nhận.
+- **Giá trị gender đã xác nhận:** `PREFER_NOT_TO_SAY` được chấp nhận; UI hiển thị "Prefer not to say".
+- **Giới hạn UI:** trang Settings chỉ mở được khi menu đầy đủ; vì vậy không dùng Playwright cho bước này. Nếu `CreatorProfileMutation` đổi tên field, lỗi GraphQL ghi vào incident `profile_failed`, sửa một lần trong `scripts/ap/profile.py`.
 
 ## 4. Tiết kiệm proxy và trường dữ liệu
 
@@ -103,4 +134,4 @@ Không lấy ảnh sản phẩm, branding, discount rules chi tiết hoặc gift
 - **Creator signup đang đóng.** Help center ghi Collabs không nhận creator mới; tài khoản đã có vẫn đăng nhập và brand vẫn nhận application. `discoveryWaitlistStatus: REJECTED` không chặn apply qua link brand; nó chặn Discover/marketplace. Điều này khớp với 5 brand đã survey thành công.
 - **Không có API công khai.** Điều khoản cấm truy cập bằng robot và vượt giới hạn kỹ thuật. Pipeline này chỉ chạy trên tài khoản của mình, tuần tự, có nghỉ, tôn trọng hạn mức; không dùng để bán dịch vụ hay vượt waitlist.
 - **Đổi giao diện/API.** Nếu operation hoặc field đổi, `ap_api.py` trả lỗi GraphQL và incident `api_changed`. Cập nhật `scripts/ap/api.py` sau khi capture lại network.
-- **Gender enum chưa xác minh.** `ProfileUpdateInput.gender` dùng enum (Woman/Man/Non-binary/Other/Prefer not to say) nhưng tên giá trị chưa quan sát. Pipeline chỉ gửi `gender` khi brand yêu cầu; nếu server từ chối, incident sẽ ghi `userErrors` để sửa một lần.
+- **Gender enum:** `ProfileUpdateInput.gender` dùng enum; `PREFER_NOT_TO_SAY` đã xác nhận live qua `ap_profile` (identity `0002`, `0029`, `0031`). Pipeline chỉ gửi gender khi profile còn trống; nếu server đổi enum, incident `profile_failed` ghi `userErrors`.

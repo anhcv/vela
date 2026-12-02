@@ -5,6 +5,7 @@ can never buy for two identities at the same moment. The checkpoint is written
 before the network call and the raw order is saved before the token is used.
 """
 
+import os
 import time
 
 from check_connections import CheckFailed
@@ -28,6 +29,8 @@ def buy_identity(db, identity_id, config, limit=MAX_REPURCHASE):
 
 
 def _buy_locked(db, identity_id, config, limit):
+    if os.environ.get("VELA_IG_PURCHASE_HOLD", "0") == "1":
+        raise CheckFailed("Instagram purchases are on hold for the current experiment.")
     run = ensure_run(db, identity_id)
     store = load_store()
     key = str(identity_id)

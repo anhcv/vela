@@ -70,12 +70,25 @@ python scripts/sp_run.py --identities 27-30 --workers 2 --json
 
 ### Hàng đợi profile theo hạn mức proxy
 
-Proxy/GPM chỉ cho khoảng **8–10 hard session đồng thời** và có lúc chạm quota ngày; RAM đỉnh khi 20+ browser mở đo được ~19,8 GB. Vì vậy:
+Proxy/GPM từng bị coi là chỉ cho **8–10 hard session đồng thời**. Kiểm lại 02/12: **Evomi không giới hạn session/concurrency** (FAQ), và lỗi thật là **GPM `ProxyCheckFailed`** — bước kiểm proxy trước khi mở profile của GPM trả false-negative khi start dồn dập. Gọi `/profiles/start/{id}?skip_proxy_check=true` thì **20/20 profile mở thành công**; trình duyệt vẫn đi qua proxy, proxy chết sẽ lộ ra ở bước tải trang. Vì vậy:
 
-- `scripts/profile_queue.py` giữ ledger `.local/profile-slots.json`; trước mỗi lần start, `start_profile` gọi `ensure_capacity` (mặc định 8 active) và `sp_release.release_one` một ID đã xong nếu đầy.
+- `shopify_signup.start_profile` mặc định thêm `skip_proxy_check=true` (`VELA_SKIP_PROXY_CHECK=0` để tắt). Không còn chờ/retry `ProxyCheckFailed`; kiểm tra mạng thật ở page load hoặc `sp_ipcheck`.
+- `scripts/profile_queue.py` giữ ledger `.local/profile-slots.json`; `ensure_capacity` mặc định 8, đặt `VELA_MAX_PROFILES=20` sau khi xác nhận máy đủ RAM.
 - Mọi lần start đi qua `profile_start.lock`; không start song song nhiều profile mới.
 - Không reset profile, không tạo profile mới chỉ để retry. ID kẹt người dùng `needs_human`.
 - Trước khi apply song song, mint session Collabs **tuần tự** bằng `ap_session.py`; `ap_run` sau đó chỉ đi HTTP.
+
+**Nâng lên 20:** đặt `VELA_MAX_PROFILES=20` và tăng `--workers` (hiện cap 3 ở `sp_run`/`ig_run`, 6 ở `ap_run`); test 2–3 profile trước. RAM 31,7 GB, 12 vCPU; 20 Chrome ~19,8 GB nên còn ~12 GB cho OS/Python — theo dõi RAM, tránh mở 20 browser cùng lúc với Ads/Chrome thường. Không cần nâng gói Evomi; chỉ cần kiểm GPM plan nếu GPM báo giới hạn browser (khác `ProxyCheckFailed`).
+
+### Mở profile xem tay
+
+Nút **Mở** trong GPM luôn chạy proxy check trước khi start. Với Evomi hard session bước này trả `ProxyCheckFailed` giả (đo 03/12: proxy trả HTTP 200 nhưng GPM vẫn fail), nên cửa sổ có thể hiện rồi tắt, hoặc không hiện. Mở bằng helper thay vì nút UI:
+
+```powershell
+python scripts/gpm_open.py --identity 49
+```
+
+Helper start bằng `skip_proxy_check=true`, bỏ profile khỏi ledger slot (để `release_one` không tự đóng) và không stop/reset profile. `release_one` chỉ stop profile do runtime tự start và có trong `.local/profile-slots.json`; browser mở tay không có lease/ledger nên được bỏ qua. Nếu vẫn không thấy cửa sổ, chờ 15–30 giây cho Chrome cũ thoát hẳn rồi thử lại; log `Stuck at: Starting` là watchdog của GPM, không phải profile hỏng.
 
 ### Chuỗi 3 giai đoạn
 
@@ -84,7 +97,15 @@ python scripts/chain_run.py --identities 21-30 --stages onboard,instagram --work
 python scripts/chain_run.py --identities 21-30 --stages apply --commit --workers 2 --json
 ```
 
-`chain_run` gọi lần lượt `sp_run` → `ig_run` → `vela sync-creators` → mint session tuần tự → `ap_run`. Không gọi model. Nếu Clonefbig hết số dư, bước IG trả `purchase_failed` (HTTP 402) và chain dừng ở exit 2; không mua lặp.
+`chain_run` gọi lần lượt `sp_run` → `ig_run` → `vela sync-creators` → mint session tuần tự → `ap_profile` → `ap_run`. Không gọi model. Bước `ap_profile` chạy **một lần** cho mỗi identity ngay sau khi mint session và trước application đầu tiên; profile API không phụ thuộc menu web. Nếu Clonefbig hết số dư, bước IG trả `purchase_failed` (HTTP 402) và chain dừng ở exit 2; không mua lặp.
+
+Khi cần chạy riêng bước profile (ví dụ backfill 0001–0030 đã nộp đủ quota):
+
+```powershell
+python scripts/ap_profile.py --identities 1-30 --json            # plan, không ghi
+python scripts/ap_profile.py --identities 1-30 --commit --json   # ghi một lần
+python scripts/ap_profile.py --identity 29 --force --commit --json
+```
 
 ### Xử lý passkey, xác minh email và form treo
 
@@ -214,7 +235,7 @@ python scripts/ap_keepalive.py --due --interval-hours 6 --workers 2 --json    # 
 python scripts/ap_run.py --all --commit --workers 3 --max-applications 500 --json
 ```
 
-`init` tạo hoặc nâng schema trong giao dịch (hiện **schema 7**; bản 30/11 ghi schema 6, đã nâng khi bổ sung policy/catalog). Default DB là `.local/vela.sqlite3`. Nhập lại cùng catalog không nhân bản brand. `--full` bổ sung GID, store id, category và policy; `policy-scan` mặc định ghi, thêm `--dry-run` để chỉ xem. `ap_run.py` không có `--commit` thì chỉ plan. Mỗi tài khoản bị chặn ở 10 application/tuần; một brand chỉ được một account nộp (`brands.applied_creator`) và account khác bỏ qua. `ap_keepalive` chỉ ping account đã có cookie; account chưa có phiên sẽ được `ap_session`/`ap_run` mở browser lần đầu. Đọc [brand-apply.md](brand-apply.md) trước khi tăng `--max-apply`/`--workers`.
+`init` tạo hoặc nâng schema trong giao dịch (hiện **schema 8**, thêm `creator_profiles`; bản 30/11 ghi schema 6, đã nâng khi bổ sung policy/catalog). Default DB là `.local/vela.sqlite3`. Nhập lại cùng catalog không nhân bản brand. `--full` bổ sung GID, store id, category và policy; `policy-scan` mặc định ghi, thêm `--dry-run` để chỉ xem. `ap_run.py` không có `--commit` thì chỉ plan. Mỗi tài khoản bị chặn ở 10 application/tuần; một brand chỉ được một account nộp (`brands.applied_creator`) và account khác bỏ qua. `ap_profile.py` chuẩn hoá profile một lần trước khi nộp; trạng thái ở `creator_profiles`, evidence ở `.local/evidence/ap/<id>/*-profile.json`. `ap_keepalive` chỉ ping account đã có cookie; account chưa có phiên sẽ được `ap_session`/`ap_run` mở browser lần đầu. Đọc [brand-apply.md](brand-apply.md) trước khi tăng `--max-apply`/`--workers`.
 
 Luồng thủ công cũ vẫn dùng được để diễn tập hoặc khi cần ghi tay:
 
@@ -305,6 +326,8 @@ python scripts/ads_review.py --ads .local/ads.csv --commissions .local/commissio
 `partnership_id` trống là chưa ánh xạ. Nhiều ứng viên có thể phân cách bằng `|`. Chi phí đó vẫn nằm trong tổng danh mục. Quyền `paid_search` của file phân tích là `allowed`, `denied` hoặc `unknown`. CLI DB dùng `forbidden` cho trường hợp bị cấm. Kết quả JSON nêu số đơn, reversal, tiền về và đề xuất xem xét. Báo cáo CSV và báo cáo DB là hai cách nhìn có thể cùng chứa một nguồn tiền. Không cộng kết quả của hai báo cáo. Phí vận hành, thuế, chia lợi ích và chuyển đổi tiền tệ chưa được công cụ tự hạch toán.
 
 ## Telegram và chế độ chạy liên tục
+
+**Iris (Vela)** là tên agent vận hành qua Telegram, dùng Hermes làm framework. Xem [tên agent](../AGENTS.md#tên-agent).
 
 Bản local có lệnh `/status`, `/report`, `/pause`, `/resume`. Thử không cần token ngay trên máy:
 

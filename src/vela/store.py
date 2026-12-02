@@ -35,7 +35,7 @@ TRANSITIONS = {
 }
 MEDIA = ("unknown", "allowed", "forbidden")
 KINDS = ("commission", "refund", "ad_cost", "payout")
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 # v3 keeps the operational apply pipeline in the same business database so the
 # dashboard can join catalog, creator, application and link without a bridge.
@@ -170,6 +170,24 @@ MIGRATION_V7 = (
     "ALTER TABLE creators ADD COLUMN facts_json TEXT NOT NULL DEFAULT '{}'",
 )
 
+# v8 records the one-time Collabs profile enrichment (CreatorProfileMutation) so
+# the apply runner can run it once per account and a backfill stays auditable.
+MIGRATION_V8 = (
+    """CREATE TABLE creator_profiles (
+        identity_id INTEGER PRIMARY KEY,
+        state TEXT NOT NULL DEFAULT 'none',
+        display_name TEXT NOT NULL DEFAULT '',
+        about TEXT NOT NULL DEFAULT '',
+        changed_fields TEXT NOT NULL DEFAULT '[]',
+        payload_json TEXT NOT NULL DEFAULT '',
+        user_errors TEXT NOT NULL DEFAULT '',
+        evidence_ref TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        checked_at TEXT,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))""",
+    "CREATE INDEX creator_profiles_state ON creator_profiles(state)",
+)
+
 
 def connect(path, init=False):
     path = Path(path)
@@ -217,6 +235,10 @@ def connect(path, init=False):
                     for statement in MIGRATION_V7:
                         db.execute(statement)
                     db.execute("PRAGMA user_version=7")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 7:
+                    for statement in MIGRATION_V8:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version=8")
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Run init to upgrade a Vela database, or check for a newer client.")
     except Exception:

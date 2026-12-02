@@ -48,6 +48,13 @@ class FileMutex:
         self._held = False
 
     def _stale(self):
+        # Age wins over PID liveness: a process can be alive but wedged inside a
+        # start call, and its lock would otherwise block every later identity.
+        try:
+            if time.time() - self.path.stat().st_mtime > self.stale_after:
+                return True
+        except OSError:
+            return False
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -169,7 +176,7 @@ def profile_start_mutex():
     The proxy plan rejects a burst of new hard sessions with ProxyCheckFailed,
     so starts are serialized and the caller may release a finished profile.
     """
-    return FileMutex(PROFILE_START_LOCK, stale_after=900)
+    return FileMutex(PROFILE_START_LOCK, stale_after=300)
 
 
 def connect(path=None, timeout=5.0):

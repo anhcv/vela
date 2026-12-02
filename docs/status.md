@@ -1,6 +1,71 @@
 # Vela · Trạng thái hiện tại
 
-Cập nhật 01/12/2026 11:30. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
+Cập nhật 02/12/2026 10:10. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
+
+## Bàn giao Nox · kiểm chứng kết nối Instagram (02/12/2026)
+
+Đối chiếu SQLite cho ID 1–50 ghi nhận **45** checkpoint Collabs `waiting_social`, **30** checkpoint IG `waitlist_ineligible` và **29** creator trong catalog. Kiểm thử offline tái hiện ba trường hợp đọc nhầm là Connected, cùng trường hợp `--max-repurchase 0` vẫn gọi hàm mua lần đầu qua mock. Nox có thể bắt đầu bằng chặn mua và sửa bước đọc đúng hàng Instagram trên Collabs. Pilot với chủ tài khoản đang chờ; các số trên là checkpoint đã lưu. [Kế hoạch triển khai và nghiệm thu](../handoffs/2026-12-02-instagram-connection-reliability-plan.md)
+
+## Profile một lần (02/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| API | `CreatorProfileMutation` **live**; chạy được **trước application đầu tiên** (kiểm trên `0031`: 0 app, chưa IG, `userErrors=[]`). Menu trái của web chỉ hiện sau application đầu tiên nhưng đó là gating giao diện, không phải API |
+| Tool | `scripts/ap/profile.py` (logic) + `scripts/ap_profile.py` (CLI): plan/commit, `--force`, checkpoint `creator_profiles`, evidence `.local/evidence/ap/<id>/*-profile.json`, incident `reason=profile_failed/profile_unverified` |
+| Dữ liệu | Schema **8** thêm bảng `creator_profiles` (`state`, `changed_fields`, payload, attempts); `ap_status` hiển thị cột profile |
+| Chuỗi | `chain_run` apply: `sync-creators` → mint session → `ap_profile` một lần → `ap_run` (10 application). Profile chạy ngay sau IG, trước application đầu tiên |
+| Session | `ap/session.py` tự chọn account Shopify đã nhớ + bỏ passkey khi cookie Collabs chết; đã mint live cho `0002`, `0029`, `0031` |
+| Live | `0002` profile đã đầy đủ từ trước; `0029` thêm `about` (display name `yasintohg460`, DOB 1999-11-17); `0031` thêm gender + about trước mọi application |
+| Test | **379/379 xanh** (366 + 13 test profile) |
+
+## Trial 405 / Create account (02/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| `0041` | 405 ở lần click đầu; `retry-trial` tự động lần 1 mở được account form; tài khoản tạo xong, checkpoint `submitted` |
+| `0042` | 405 lần đầu; sau khi thêm pacing thì form mở; nút **Create account** xám vì mật khẩu được đặt bằng `fill()`; gõ mật khẩu có delay làm nút bật, submit tới `.../subscribe/checkout`; `sp_account --reconcile` nhận `trial_opened` → `submitted`; Collabs đạt `waiting_social` |
+| `0043` | Chạy lại với pacing: tài khoản tạo xong, Collabs đạt `waiting_social` sau **213s**; không incident |
+| Đang chạy | **50/50 IG connected** và **50/50 creator đủ 10/10 application/tuần** (500 application: 4 approved, 495 submitted, 1 declined; **1 affiliate link**). `0039`/`0047` hoàn tất đêm 03/12; `0034`/`0045`/`0046` hoàn tất bằng automation + reconcile. **81 brand** đã đánh dấu `left_collabs`/`closed`. Tổng kết đầy đủ: [review 50 profile](reports/2026-12-03-50-profile-review.md). |
+| IG automation 02/12 | Exact-row verifier (`read_instagram_row`, live 44 Settings = connected_match); preserve stage khi connect fail; bỏ `about:blank`/reload; clear cookie IG bằng `context.clear_cookies(domain=...)` (nhanh, không CDP treo); category fallback; `VELA_IG_PURCHASE_HOLD=1`; `ig_reset_profile.py` đóng tab IG + xoá cookie + retire token |
+| Session IG | IP hard session **ổn định** qua restart (`sp_ipcheck` 2 lần cùng /24), nên logout không do đổi IP. Session mất khi reload/restart hoặc bấm switch professional lỗi; token cookie bị gắn thiết bị, và account nguồn nằm trong Meta account có 10+ profile. Đăng nhập lại bằng password+2FA đã có code nhưng form Instagram không submit trong automation — cần test tay |
+| IG 02/12 | `0031`, `0033` đã mua token (chưa import xong vì GPM từ chối proxy tạm thời); `0032` thử 4 token đều `token_invalid` → dừng, **không mua thêm**; `0044` chưa mua |
+| Nguyên nhân | (1) submit form trước khi entry page hydrate → `admin.shopify.com/signup` trả 405; (2) password đặt bằng `fill()` không phát input event → nút submit (gắn hCaptcha invisible) giữ disabled |
+| Sửa | `settle_entry_page` (pause + network-idle có giới hạn), gõ email có delay, hover/pause trước click, entry page mới, nghỉ 25–40s trước retry; `shopify_account_form` gõ password thay vì `fill`; `reconcile-account` nhận cả `trial_opened` khi tab đã ở checkout |
+| Captcha | Không dùng solver. hCaptcha v2 là invisible, tự qua khi form hợp lệ; 405 không phải captcha. Trang chỉ có "Method Not Allowed" là lỗi server, solver không giúp |
+| Rủi ro | 405 vẫn có thể lặp; giữ retry tối đa 2, chạy signup tuần tự (workers 1), nghỉ giữa ID. Không tăng số lần retry khi chưa có bằng chứng |
+
+## Vì sao onboarding chậm (02/12/2026)
+
+| Khoản | Số đo / nguyên nhân | Cải thiện |
+|---|---|---|
+| 405 + retry | Mỗi lần 405 tốn 25–40s nghỉ + 10–20s settle; 49 mất 212s tới `trial_click_pending`, thêm 82,8s `retry-trial` | Poll trạng thái thay vì chờ cố định; chỉ retry 1 lần; auto-reconcile nếu tab đã ở checkout |
+| Account form | 49 mất thêm 309,7s từ `trial_opened` tới `email_verify_pending`; 50 mất 493,7s trong một `advance-signup` | Gõ password ngay (đã sửa); bỏ wait 15s+20s khi nút đã bật; nhận checkout sớm |
+| Email | `sp_run --seconds 90` giữ 90s chờ thư cho mỗi ID dù thư đến sớm | Giảm còn 45s cho lô lớn; verify riêng sau |
+| Collabs auth | 45 kẹt màn `auth` với 4 tab (checkout, chrome-error, accounts/select, new-tab); 2 recovery rồi `needs_human` | Dọn tab lỗi/new-tab trước khi vào Collabs; dùng tab accounts/select để chọn account |
+| Lock GPM | Batch giữ `profile-start.lock` 13 phút (PID còn sống) → 49 lỗi lock, 50 đứng | Đã thêm age guard: lock cũ quá `stale_after` bị thu hồi dù PID còn sống |
+| IG connect | Tự động mất 200–300s so với **~30–60s làm tay** (0044): có thêm lần load Instagram health-check, chờ 2,5s sau mỗi màn, category loop 6 lần, recovery | Bỏ health-check trước Collabs; pause 0,9–1,8s giữa click; poll 0,5s; category chọn option đầu tiên nếu không khớp; dừng khi “something went wrong” thay vì bấm lại |
+| GPM proxy | `ProxyCheckFailed` khi start dồn dập; Evomi FAQ nói **không giới hạn session/concurrency**; mở tay còn bị batch tự đóng | `skip_proxy_check=true` cho runner (20/20 mở); `gpm_open.py` cho mở tay; `release_one` chỉ stop profile trong ledger (03/12) |
+| IG token | 8 token mua 02/12 đều chết: import xong Instagram xoá `sessionid`, trả login/“Continue as” (31, 32×4, 33×3) | Đã mua thêm 3 token cho 0036–0038 để test nguồn; 0039 bị HTTP 429 “working too fast”, chờ mua tiếp |
+
+## Token IG: nguồn, sản phẩm và quan hệ tài khoản (02/12/2026)
+
+> Điều tra đầy đủ, bằng chứng và hướng thử tiếp: [handoff token/session](../handoffs/2026-12-02-instagram-token-session-investigation.md).
+
+| Hạng mục | Bằng chứng |
+|---|---|
+| Product 16 (2FA) | Token import được nhưng Instagram xoá `sessionid`: 0036–0038, 0031–0033 đều `token_invalid` |
+| Product 3591 (no 2FA) | Đã mua **18 token**; **connected:** `0020`, `0031`, `0044` (tay), `0048`, `0050`, `0032`, `0038`, `0042`, `0049`, `0039` (automation). Các token 3591 còn lại đã retire khi reset. |
+| Product 16 (2FA) | Dùng cho `0034`, `0035`, `0036`, `0040`, `0041`, `0043`, `0045`, `0046`, `0047` và replacement `0039`; tất cả đã connected hoặc đã retire sau khi Collabs giữ handle cũ. |
+| Giới hạn mua | Clonefbig trả HTTP 429 “working too fast” khi mua 3 token liên tiếp; cần nghỉ 20–60s/đơn |
+| Tài khoản nguồn | Nhiều token dùng chung password: 5 nhóm, lớn nhất **10 account**; Meta dialog hiện “crab.8570427 and 10 more” — account thuộc cùng một Meta/farm, không phải profile GPM dính nhau |
+| Cách ly profile | Mỗi GPM profile có cookie riêng; `import_cookies` xoá cookie Instagram trước khi nạp token. Rủi ro nằm ở **nguồn token**, không phải rò cookie giữa profile |
+| Khuyến nghị | **Dừng mua thêm sau 10 token 3591** để review; chỉ mua tiếp khi xác định được cách giữ session (password/2FA, extension import, hoặc nguồn khác) |
+
+### Token chưa gán / retired
+
+- `scripts/ig_inventory.py`: **28** connected (0001 làm tay không có token store), **3** chưa gán ban đầu (`0031`, `0032`, `0033`), **12** retired.
+- Cả 3 token chưa gán đều đã thử và **không dùng được**; 12 retired đều `token_invalid`/`account_suspended`. Hiện **không có token sạch nào để tái sử dụng**.
+- Quy tắc tương lai: chỉ chuyển token chưa connected, handle chưa xuất hiện ở account khác, target chưa có token; reset checkpoint nguồn + target và cập nhật CSV. Không chuyển token retired do invalid/suspended.
 
 ## Runtime 50/ngày (01/12/2026)
 
@@ -87,14 +152,17 @@ Chi tiết: [handoff P3](../handoffs/2026-12-02-vela-ads-p3-pipeline.md).
 | Mã | `src/vela/ads/metrics.py`, `reconcile.py`, `pnl.py` · 4 CLI `ads_metrics`, `ads_reconcile`, `vela_pnl`, `vela_dashboard`; 12 test mới |
 | Cost 7 ngày | **7/7 ngày coverage complete**, currency **VND**, timezone `America/New_York`, **0 micros / 0 click**; request id `o6-fBcDH1ELfqGm4ZklnvQ` |
 | Coverage | Thiếu dòng chỉ là **0** khi mọi ngày `complete`; partial/failed để `unknown`, spend/clicks NULL; có test cho complete/partial/auth/dry-run |
-| Traffic scope | P&L live 2026-12-02: `ads_clicks=0; link_visits=20; ads_share=0.0` — 20 visit là organic, campaign PAUSED từ lúc tạo |
-| P&L | `earned=2.550`, `pending=2.550`, `settled=0`, `cash=0`, `spend=0`, `net=2.550` VND; bốn cột tách riêng; FX 25.500 VND/USD ghi rõ |
+| Traffic scope | **Fixture, đã cô lập:** `ads_clicks=0; link_visits=20`; không dùng làm live |
+| P&L | **Genuine 02/12:** `spend=0`, `orders=0`, `link_visits=0`, `earned=0`, `pending=0`, `settled=0`, `cash=0`, coverage **complete**; fixture 2.550 đã rút lại |
+| Sửa sai 02/12 | Backup `vela-ads-20261202T034246Z.sqlite3`; 4 capture fixture đổi source `fixture:four_captures`; xóa 2 period + 2 performance cũ; reset watermark; `reconcile` lọc `fixture:%`; import file từ chối `collabs_api`; sửa paginator coi `hasNextPage=false` là terminal |
+| Live API | **Đã lấy được:** 2 capture complete `04:14:49Z` / `04:15:01Z`; API `UserData` 10/10; keepalive ping `ok`; `VelaKeepalive` task 3 giờ/lần |
 | Dashboard | `reports/ads-dashboard.html` + `.json`, có cột Earned/Pending/Settled/Cash |
 | Test | **331/331 xanh**, 3 lần liên tiếp (319 + 12) |
-| Gate | **Đạt**, với ghi chú spend thật = 0 vì campaign chưa enable |
+| Gate | Cost collection đạt; **genuine affiliate 0/0** với 2 capture complete; fixture đã rút lại |
 | Tiếp | **P5**: guard + launch + tranche 7 ngày; billing vẫn là phụ thuộc riêng |
 
-Chi tiết: [handoff P4](../handoffs/2026-12-02-vela-ads-p4.md).
+Chi tiết: [handoff P4](../handoffs/2026-12-02-vela-ads-p4.md) ·
+[sửa fixture + silent task](../handoffs/2026-12-02-vela-ads-w0-w1.md).
 
 ## Google Ads P5 (xong 02/12/2026)
 
@@ -118,7 +186,7 @@ Chi tiết: [handoff P5](../handoffs/2026-12-02-vela-ads-p5.md).
 |---|---|
 | Mã | `src/vela/ads/actions.py`, `decide.py` · 7 CLI `ads_decide`, `ads_actions`, `vela_scheduler`, `vela_alert`, `vela_backup`, `vela_status`, `vela_daily`; 21 test mới |
 | Idempotency | A→B sau B→A có **3 key khác nhau**; key tường minh thì idempotent; mỗi apply re-check expiry, envelope, approval, guard, live state; **pause/bid/negative đều verify bằng read-back** |
-| Scheduler | `VelaGuard` mỗi 5' — auto 8:52 → 9:17, tất cả result 0, runs 82, next 9:22 · `VelaDaily` mỗi 30' — **auto 9:17:01 result 0**, runs 83, next 9:47; dashboard được dựng trong lượt daily |
+| Scheduler | **Từ 10:14 dùng `pythonw.exe` + `vela_task.pyw`** (không còn cửa sổ): `VelaGuard` 5' · `VelaDaily` 30' · `VelaKeepalive` 3h. Guard/daily `/Run` result 0, runs 100/101; keepalive Ready, next 13:51; log `.local/logs/keepalive-task.log` |
 | Backup | `vela-ads-20261202T014937Z.sqlite3` 372.736 B, schema 4, integrity **ok**; restore `.local/restore-test.sqlite3` **live=false**, verify ok |
 | Alert | **Telegram live:** test gửi thật `message_id=3`; flush gửi **3** incident tồn, **0 remaining**; outbox chỉ còn là fallback khi lỗi |
 | Decide | `hold / no_spend` live 2026-12-02; proposal-only, không mutate Ads |
@@ -129,6 +197,8 @@ Chi tiết: [handoff P5](../handoffs/2026-12-02-vela-ads-p5.md).
 
 Chi tiết: [handoff P6](../handoffs/2026-12-02-vela-ads-p6.md) ·
 [báo cáo hoàn tất P2–P6](reports/2026-12-02-vela-ads-implementation-completion.md).
+
+**Review độc lập 02/12:** Chấp nhận P2 và bằng chứng triển khai P3. Hai đơn, 20 visit và 2.550 VND trong P4 khớp fixture P1; kết quả affiliate thật vẫn chưa xác minh. P5–P6 còn hở kiểm tra binding/cấu hình khi enable, phục hồi pause, cảnh báo tự động và cộng dồn chi phí. Pilot chỉ nên chạy có giám sát với cấu hình live đã kiểm. Chờ sửa trước khi enable lại, gia hạn hoặc mở rộng. [Báo cáo review](reports/2026-12-02-vela-ads-implementation-final-review.md).
 
 
 ## Kế hoạch triển khai (01/12/2026)

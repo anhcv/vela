@@ -13,7 +13,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-READY_IG_STAGES = ("waitlist_ineligible",)
+READY_IG_STAGES = ("waitlist_ineligible", "collabs_connected")
 TERMINAL_SURVEY_STATES = ("dead", "invalid", "closed", "mismatch")
 CATALOG_COLUMNS = ("id", "name", "application_url", "agency_gid", "product_category",
                    "category_filter", "categories_all", "policy_status", "policy_reason",
@@ -221,6 +221,63 @@ def creators(db, only_ready=False):
         item["quota_checked_at"] = quota["checked_at"] if quota else None
         result.append(item)
     return result
+
+
+PROFILE_STATES = ("none", "ready", "skipped", "failed")
+
+
+def profile_record(db, identity_id):
+    """Return the one-time Collabs profile state for an identity."""
+    row = db.execute("SELECT * FROM creator_profiles WHERE identity_id=?",
+                     (identity_id,)).fetchone()
+    if row is None:
+        return {"identity_id": identity_id, "state": "none", "display_name": "",
+                "about": "", "changed_fields": [], "payload": {}, "user_errors": "",
+                "evidence_ref": "", "attempts": 0, "checked_at": None, "updated_at": None}
+    item = dict(row)
+    try:
+        item["changed_fields"] = json.loads(item.pop("changed_fields") or "[]")
+    except (TypeError, ValueError):
+        item["changed_fields"] = []
+    try:
+        item["payload"] = json.loads(item.pop("payload_json") or "{}")
+    except (TypeError, ValueError):
+        item["payload"] = {}
+    return item
+
+
+def profile_ready(db, identity_id):
+    row = db.execute("SELECT state FROM creator_profiles WHERE identity_id=?",
+                     (identity_id,)).fetchone()
+    return bool(row and row["state"] == "ready")
+
+
+def save_profile(db, identity_id, state, *, display_name="", about="", changed_fields=None,
+                 payload=None, user_errors="", evidence_ref=""):
+    """Upsert the profile checkpoint; never raises for an unknown identity."""
+    if state not in PROFILE_STATES:
+        raise ValueError(f"Unknown profile state {state!r}.")
+    db.execute("""INSERT INTO creator_profiles
+                  (identity_id,state,display_name,about,changed_fields,payload_json,
+                   user_errors,evidence_ref,attempts,checked_at,updated_at)
+                  VALUES(?,?,?,?,?,?,?,?,1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                         strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                  ON CONFLICT(identity_id) DO UPDATE SET
+                    state=excluded.state, display_name=excluded.display_name,
+                    about=excluded.about, changed_fields=excluded.changed_fields,
+                    payload_json=excluded.payload_json, user_errors=excluded.user_errors,
+                    evidence_ref=excluded.evidence_ref,
+                    attempts=creator_profiles.attempts+1,
+                    checked_at=excluded.checked_at, updated_at=excluded.updated_at""",
+               (identity_id, state, str(display_name)[:120], str(about)[:400],
+                json.dumps(list(changed_fields or []), ensure_ascii=False),
+                json.dumps(payload or {}, ensure_ascii=False), str(user_errors)[:500],
+                str(evidence_ref)))
+    db.execute("""INSERT INTO apply_attempts(identity_id,brand_id,action,outcome,reason,detail)
+                  VALUES(?,NULL,'profile',?,?,?)""",
+               (identity_id, state, str(user_errors)[:120], ",".join(changed_fields or [])))
+    return profile_record(db, identity_id)
+
 
 
 def record_attempt(db, identity_id, brand_id, action, outcome, reason="", detail="", ms=0):
@@ -457,6 +514,13 @@ def mark_brand_approved(db, brand_id, creator):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
     db.execute("UPDATE brands SET approved_creator=coalesce(approved_creator,?),"
                " approved_at=coalesce(approved_at,?) WHERE id=?", (creator, now, brand_id))
+
+
+def mark_brand_closed(db, brand_id, reason):
+    """A brand that left Collabs must not be selected for another application."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    db.execute("""UPDATE brands SET survey_state='closed', survey_reason=?,
+                  survey_at=coalesce(survey_at,?) WHERE id=?""", (reason, now, brand_id))
 
 
 def set_policy(db, brand_id, status, reason):

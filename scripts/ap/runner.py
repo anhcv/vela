@@ -34,7 +34,8 @@ def _pause(low=0.6, high=1.2):
 
 
 def client_for(identity_row, force=False):
-    return session.client_for(identity_row["id"], identity_row["profile_id"], force=force)
+    return session.client_for(identity_row["id"], identity_row["profile_id"], force=force,
+                              alias=identity_row.get("alias", ""))
 
 
 def _brand_id_for_partnership(db, node):
@@ -79,7 +80,7 @@ def sync_account(db, client, identity_row, creator, commit=True, log=None):
                          "API submittedApplications")
     nodes = client.partnerships()
     counts = {"partnerships": len(nodes), "matched": 0, "unmatched": 0,
-              "approved": 0, "declined": 0, "links": 0}
+              "approved": 0, "declined": 0, "links": 0, "inactive": 0}
     for node in nodes:
         status = str(node.get("status") or "").upper()
         state = STATE_MAP.get(status)
@@ -89,6 +90,9 @@ def sync_account(db, client, identity_row, creator, commit=True, log=None):
             counts["unmatched"] += 1
             continue
         counts["matched"] += 1
+        if str(node.get("partnershipState") or "").upper() == "INACTIVE":
+            applystore.mark_brand_closed(db, brand_id, "left_collabs")
+            counts["inactive"] += 1
         applystore.save_partnership(db, creator["id"], brand_id, node)
         current = db.execute("SELECT state, link FROM applications WHERE creator_id=? AND brand_id=?",
                              (creator["id"], brand_id)).fetchone()

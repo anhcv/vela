@@ -99,6 +99,7 @@ Cập nhật **01/12/2026**. Đây là checklist nghiệm thu, không phải bá
 - [x] Dashboard sinh từ SQLite: 8 thẻ, 15 tài khoản, danh sách brand theo từng chỉ số, bảng cohort tuần; `--serve` cho bản live.
 - [x] Chạy `ap_draft` với DeepSeek thật: 3 câu free text cho Ambered Ember, 0 `needs_human`, không có dash/cụm AI/số bịa.
 - [x] **Pilot submit:** `ap_apply --commit` cho `0002` × Ambered Ember thành công, partnership `10552292`; `ap_sync` xác nhận PENDING và quota 1/10. Ảnh `/collabs/pending` đã lưu.
+- [x] **Profile một lần (02/12):** `CreatorProfileMutation` chạy live trước application đầu tiên (`0031`, 0 app, `userErrors=[]`); `ap_profile` cập nhật `0002`, `0029`, `0031`; schema 8 có `creator_profiles`; 13 test mới.
 - [ ] Chạy `ap_run --commit` cho một dải và đo thời gian/chi phí mỗi application.
 - [ ] Xác nhận quy tắc reset của giới hạn 10 application/tuần (lịch hay rolling) bằng hai tuần quan sát.
 
@@ -108,7 +109,7 @@ Cập nhật **01/12/2026**. Đây là checklist nghiệm thu, không phải bá
 - [x] **P1 (02/12):** một nguồn báo cáo affiliate có scope/ngày/currency được chứng minh và replay được; 275 offer / 3 JOINED / 1 link `retained` / 2 chờ link / 19 application thiếu partnership / 4 DRAFT; chuỗi 4 capture 100 → 120 → 110, replay capture 120 hai lần = 1 dòng, partial 900 không tiến watermark; `aff_link check` 0 request tracking; 266 test xanh 5/5.
 - [x] **P2 (02/12):** 3+ kịch bản CVR với break-even CPC (357/500/714/1.071 VND); keyword set ghi source/ngày/metric_type; blueprint từ chối headline >30 ký tự, trùng, thiếu URL, >15 headline; **hai test riêng** từ chối bid 501 và 1.000 VND; RSA template hợp lệ offline; 305 test xanh 3/3.
 - [x] **P3 (02/12):** campaign `24579313626` `VL-J4Y-US-SRCH-PROD-V01` staged **PAUSED**, read-back **0 khác biệt** (budget 450k VND/ngày, bid 500 VND, US/English/Search, 50 keyword, 12 negative, 6 RSA), binding 1, rerun `already_bound`; validate-only 75 operation. Bước test account được owner miễn (production-only); timeout/crash drills có test offline.
-- [x] **P4 (02/12):** 7/7 ngày cost coverage complete, VND/America_New_York, 0 micros khi campaign PAUSED; thiếu dòng chỉ là 0 khi coverage complete; traffic scope `ads_clicks=0; link_visits=20`; P&L tách `earned=2550`, `pending=2550`, `settled=0`, `cash=0`; dashboard HTML/JSON; 331 test xanh 3/3.
+- [x] **P4 (02/12):** 7/7 ngày cost coverage complete, VND/America_New_York, 0 micros khi campaign PAUSED; thiếu dòng chỉ là 0 khi coverage complete; **fixture 2550 đã cô lập**; genuine 2 capture complete cho `0 orders/0 visits/0 VND`, coverage complete; dashboard HTML/JSON; 331 test xanh 3/3.
 - [x] **P5 (02/12):** 14 drill test xanh (overspend pause verified, kill switch reload, lost pause chặn enable, stale spend, account midnight, restore disarmed); campaign `24579313626` ENABLED 2026-12-01 → 2026-12-07, budget 450k/ngày, bid 500, approval+envelope active, billing APPROVED; guard armed, spend 0 lúc enable.
 - [x] **P6 (02/12):** A→B sau B→A không bị hash cũ chặn; action re-check state/envelope/expiry/guard; pause/bid/negative verify bằng read-back; `VelaGuard` 5' và `VelaDaily` 30' đã cài, **cả hai auto chạy 9:17 result 0**; backup/restore bản copy integrity ok; **Telegram live đã gửi** (test `message_id=3`, flush 3 incident, 0 remaining); `vela_status`/`ads_decide` live.
 

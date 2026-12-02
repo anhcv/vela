@@ -9,6 +9,7 @@ messages leave the module.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import time
@@ -20,7 +21,9 @@ from check_connections import CheckFailed, NoRedirect
 
 
 BUY_URL = "https://clonefbig.com/api/buy_product"
-PRODUCT_ID = 16
+# Product 16 has 2FA; 3591 is the no-2FA variant. Override per run with
+# CLONEFBIG_PRODUCT_ID when testing a batch.
+PRODUCT_ID = int(os.environ.get("CLONEFBIG_PRODUCT_ID", "16"))
 ORDERS_DIR = Path(".local/clonefbig/orders")
 MAX_REPURCHASE = 3
 

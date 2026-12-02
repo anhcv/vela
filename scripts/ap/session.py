@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import sqlite3
 import tempfile
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from urllib.request import ProxyHandler, build_opener
@@ -26,6 +29,7 @@ from check_connections import CheckFailed, NoRedirect, gpm_base_url, load_config
 from shopify_signup import gpm_browser, gpm_request  # noqa: E402
 
 CACHE_MAX_AGE = 12 * 3600
+LOGIN_WAIT_SECONDS = 90
 _CACHE_LOCK = threading.Lock()
 
 
@@ -140,11 +144,11 @@ def remember(identity_id, client):
         return record
 
 
-def client_for(identity_id, profile_id, force=False):
+def client_for(identity_id, profile_id, force=False, alias=""):
     """Build a Collabs HTTP client, refreshing the browser session when needed."""
     from .api import AuthError, CollabsClient
 
-    cookies, user_agent, proxy = cookies_for(identity_id, profile_id, force=force)
+    cookies, user_agent, proxy = cookies_for(identity_id, profile_id, force=force, alias=alias)
     client = CollabsClient(cookies, proxy=proxy, user_agent=user_agent)
     if force:
         client.user_data()
@@ -155,57 +159,202 @@ def client_for(identity_id, profile_id, force=False):
         remember(identity_id, client)
         return client
     except AuthError:
-        cookies, user_agent, proxy = cookies_for(identity_id, profile_id, force=True)
+        cookies, user_agent, proxy = cookies_for(identity_id, profile_id, force=True, alias=alias)
         client = CollabsClient(cookies, proxy=proxy, user_agent=user_agent)
         client.user_data()
         remember(identity_id, client)
         return client
 
 
-def _browser_cookies(profile_id):
-    config_values = load_config()
-    start_profile(config_values, profile_id)
-    with gpm_browser(config_values, profile_id) as browser:
-        context = browser.contexts[0]
-        pages = [page for page in context.pages
-                 if (urlsplit(page.url).hostname or "").endswith("collabs.shopify.com")]
-        page = pages[0] if pages else context.new_page()
-        if not pages:
-            page.goto(config.COLLABS_HOME, wait_until="domcontentloaded", timeout=60000)
-            page.wait_for_timeout(2500)
+def _alias_for(identity_id):
+    """Read the verified alias from the identity DB without importing its state."""
+    try:
+        with closing(sqlite3.connect(config.IDENTITY_DB)) as db:
+            row = db.execute("SELECT alias FROM identity WHERE id=?", (identity_id,)).fetchone()
+        return str(row[0] or "") if row else ""
+    except (sqlite3.Error, OSError):
+        return ""
+
+
+def _session_alive(context):
+    now = time.time()
+    for cookie in context.cookies():
+        if cookie.get("name") != "signed_user_id":
+            continue
+        if "shopify.com" not in (cookie.get("domain") or ""):
+            continue
+        expires = cookie.get("expires")
+        if not expires or float(expires) > now + 60:
+            return True
+    return False
+
+
+def _click_alias(page, alias):
+    """Click the exact verified account on Shopify's account chooser."""
+    if not alias:
+        return False
+    links = page.locator("a", has_text=alias)
+    visible = [item for item in links.all() if item.is_visible()]
+    if len(visible) != 1:
+        return False
+    visible[0].evaluate("el => el.click()")
+    return True
+
+
+def _password_login(page, alias, password):
+    """Fallback for a profile that no longer remembers the Shopify account."""
+    if not password:
+        return False
+    email = page.locator('input[type="email"]:visible')
+    if email.count() == 1 and email.first.is_visible():
         try:
-            user_agent = page.evaluate("() => navigator.userAgent")
+            if not email.first.input_value(timeout=2000):
+                email.first.fill(alias, timeout=5000)
+                button = page.get_by_role("button", name=re.compile(r"^(continue|next)$", re.I))
+                if button.count():
+                    button.first.click(timeout=5000)
+                return True
         except Exception:
-            user_agent = ""
-        cookies = [cookie for cookie in context.cookies()
-                   if "shopify.com" in (cookie.get("domain") or "")]
-        if not any(cookie["name"] == "signed_user_id" for cookie in cookies):
-            raise ApError("auth_expired",
-                          "The Collabs session is missing. Open the profile and log in again.")
-        return {"cookies": cookies, "user_agent": user_agent,
-                "profile_id": profile_id, "saved_at": time.time()}
+            return False
+    field = page.locator('input[type="password"]:visible')
+    if field.count() == 1 and field.first.is_visible():
+        try:
+            field.first.fill(password, timeout=5000)
+            button = page.get_by_role(
+                "button", name=re.compile(r"^(log[ -]?in|sign[ -]?in|continue)$", re.I))
+            if button.count():
+                button.first.click(timeout=5000)
+            return True
+        except Exception:
+            return False
+    return False
 
 
-def refresh(identity_id, profile_id):
+def _establish_session(page, context, alias, timeout=LOGIN_WAIT_SECONDS):
+    """Finish Shopify SSO: chosen account, skipped passkey, or a password form."""
+    from shopify_signup import dismiss_passkey
+
+    deadline = time.monotonic() + timeout
+    password = str(load_config().get("SHOPIFY_SHOP_PW") or "")
+    attempts = 0
+    while time.monotonic() < deadline:
+        if _session_alive(context) and "collabs.shopify.com" in (urlsplit(page.url).hostname or ""):
+            return True
+        host = (urlsplit(page.url).hostname or "").lower()
+        path = urlsplit(page.url).path.rstrip("/")
+        if host == "accounts.shopify.com":
+            if path == "/select" and _click_alias(page, alias):
+                page.wait_for_timeout(1800)
+                continue
+            if path == "/enroll-passkeys":
+                dismiss_passkey(page)
+                page.wait_for_timeout(1200)
+                continue
+            if attempts < 2 and _password_login(page, alias, password):
+                attempts += 1
+                page.wait_for_timeout(1800)
+                continue
+        page.wait_for_timeout(1000)
+    return _session_alive(context)
+
+
+def _reset_browser(profile_id):
+    """Stop a stale GPM browser before a refresh; no profile data is removed."""
+    try:
+        from sp_release import stop_profile
+        stop_profile(gpm_base_url(load_config()), profile_id)
+    except Exception:  # noqa: BLE001 - an already-stopped profile is fine
+        pass
+    time.sleep(3)
+
+
+def _browser_cookies(profile_id, alias="", force_login=False):
+    config_values = load_config()
+    try:
+        with gpm_browser(config_values, profile_id) as browser:
+            context = browser.contexts[0]
+            page = context.pages[0] if context.pages else context.new_page()
+            if force_login:
+                context.clear_cookies(name="signed_user_id")
+                page.goto("https://accounts.shopify.com",
+                          wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(2000)
+                link = page.locator(
+                    'a:has-text("Shopify Collabs"), button:has-text("Shopify Collabs")')
+                if link.count():
+                    link.first.click()
+                    page.wait_for_timeout(5000)
+            pages = [item for item in context.pages
+                     if (urlsplit(item.url).hostname or "").endswith("collabs.shopify.com")]
+            page = pages[0] if pages else page
+            if not pages:
+                page.goto(config.COLLABS_HOME, wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(2000)
+            if not _session_alive(context):
+                _establish_session(page, context, alias)
+            if not _session_alive(context):
+                # A remembered account chooser can land on a blank Collabs shell;
+                # reload once and let the OAuth redirect finish.
+                try:
+                    page.goto(config.COLLABS_HOME, wait_until="domcontentloaded", timeout=60000)
+                except Exception:
+                    pass
+                _establish_session(page, context, alias, timeout=45)
+            if not _session_alive(context):
+                raise ApError("auth_expired",
+                              "The Collabs session is missing after account selection; "
+                              "check the Shopify login in this profile.")
+            try:
+                user_agent = page.evaluate("() => navigator.userAgent")
+            except Exception:
+                user_agent = ""
+            cookies = [cookie for cookie in context.cookies()
+                       if "shopify.com" in (cookie.get("domain") or "")]
+            if not any(cookie["name"] == "signed_user_id" for cookie in cookies):
+                raise ApError("auth_expired",
+                              "The Collabs session cookie is missing after login.")
+            return {"cookies": cookies, "user_agent": user_agent,
+                    "profile_id": profile_id, "saved_at": time.time()}
+    except ApError:
+        raise
+    except Exception as error:  # noqa: BLE001 - one browser failure must be retryable
+        raise ApError("browser_closed",
+                      "The GPM browser closed during session refresh: "
+                      + type(error).__name__) from None
+
+
+def refresh(identity_id, profile_id, alias="", attempts=2, force_login=False):
     if not profile_id:
         raise ApError("unexpected", "The identity has no GPM profile.")
-    record = _browser_cookies(profile_id)
+    _reset_browser(profile_id)
+    last = None
+    for attempt in range(attempts):
+        try:
+            record = _browser_cookies(profile_id, alias or _alias_for(identity_id),
+                                      force_login=force_login)
+            break
+        except ApError as error:
+            last = error
+            if error.reason != "browser_closed" or attempt == attempts - 1:
+                raise
+            _reset_browser(profile_id)
+            time.sleep(2)
+    else:
+        raise last
     cache = _load_cache()
     cache[str(identity_id)] = record
     _save_cache(cache)
     return record
 
 
-def cookies_for(identity_id, profile_id, force=False):
+def cookies_for(identity_id, profile_id, force=False, alias=""):
     record = None if force else cached(identity_id)
     if record is None:
-        record = refresh(identity_id, profile_id)
+        record = refresh(identity_id, profile_id, alias=alias)
     proxy, _ = profile_proxy(profile_id)
     return record["cookies"], record.get("user_agent", ""), proxy
 
 
 def browser_profile(identity_id, profile_id):
     """Open the assigned profile for a human without changing any page state."""
-    config_values = load_config()
-    start_profile(config_values, profile_id)
-    return gpm_browser(config_values, profile_id)
+    return gpm_browser(load_config(), profile_id)

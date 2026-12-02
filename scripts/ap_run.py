@@ -291,7 +291,9 @@ def main():
     summary["ok"] = sum(1 for item in summary["accounts"].values() if item["state"] == "ok")
     summary["total"] = len(summary["accounts"])
     summary["blocked"] = [int(key) for key, item in summary["accounts"].items()
-                          if item["state"] != "ok"]
+                          if str(item["state"]).startswith("blocked")]
+    summary["skipped"] = [int(key) for key, item in summary["accounts"].items()
+                          if str(item["state"]) in {"quota_exhausted", "not_due"}]
     summary["submitted"] = sum(len(item.get("submitted") or [])
                                for item in summary["accounts"].values())
     if args.json:
@@ -303,7 +305,7 @@ def main():
                   f"needs_human={len(item.get('needs_human') or [])} "
                   f"errors={len(item.get('errors') or [])}")
         print(json.dumps({key: summary[key] for key in
-                          ("ok", "total", "submitted", "blocked", "log")},
+                          ("ok", "total", "submitted", "blocked", "skipped", "log")},
                          ensure_ascii=False))
     return 2 if summary["blocked"] else 0
 

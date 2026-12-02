@@ -38,7 +38,8 @@ def ping_one(row, args):
     identity = state.identity(identity_id)
     try:
         if record is None:
-            record = session.refresh(identity_id, identity["profile_id"])
+            record = session.refresh(identity_id, identity["profile_id"],
+                                     force_login=True)
         proxy, _ = session.profile_proxy(identity["profile_id"])
         client = api.CollabsClient(record["cookies"], proxy=proxy,
                                    user_agent=record.get("user_agent", ""))
@@ -47,7 +48,8 @@ def ping_one(row, args):
         except AuthError:
             if not args.refresh:
                 raise
-            record = session.refresh(identity_id, identity["profile_id"])
+            record = session.refresh(identity_id, identity["profile_id"],
+                                     force_login=True)
             proxy, _ = session.profile_proxy(identity["profile_id"])
             client = api.CollabsClient(record["cookies"], proxy=proxy,
                                        user_agent=record.get("user_agent", ""))
@@ -65,6 +67,10 @@ def ping_one(row, args):
         return result
     except ApError as error:
         result.update({"state": "error", "detail": str(error)[:200], "reason": error.reason})
+        return result
+    except Exception as error:  # noqa: BLE001 - one account must not crash the sweep
+        result.update({"state": "error", "detail": type(error).__name__,
+                       "reason": "unexpected"})
         return result
 
 
@@ -132,7 +138,7 @@ def main():
               file=sys.stderr if args.json else sys.stdout, flush=True)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 2 if summary["auth_expired"] else 0
+    return 2 if summary["errors"] else 0
 
 
 if __name__ == "__main__":

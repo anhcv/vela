@@ -81,6 +81,14 @@ CREATE TABLE instagram_run (
    - `status=error`: ghi lý do đã lọc, giữ nguyên số dư, dừng identity.
 4. Token không bao giờ vào chat, log, ảnh chụp hay tài liệu. Chỉ `sha256` và handle vào DB.
 
+### Bước A2 · Kho token, token chưa gán và tái sử dụng
+
+- Kho `.local/instagram-tokens.json` có `accounts` (token đang gán cho identity) và `retired` (token bị thay/thu hồi). `scripts/ig_inventory.py [--json]` in **không có giá trị token**: identity, handle, ngày mua, stage IG, stage Collabs, connected.
+- **Token chưa gán** = identity có token trong `accounts` nhưng `instagram_run.stage` chưa tới `ig_logged_in`/`waitlist_ineligible`. Token này vẫn thuộc identity đó; có thể chạy lại `ig_run --max-repurchase 0` để dùng, hoặc chuyển sang identity khác nếu chắc token còn sống.
+- **Chỉ chuyển token khi**: token chưa từng connected, handle chưa xuất hiện ở identity khác, target chưa có token, và đã kiểm tra token bằng một lần import thử. Chuyển bằng tay có kiểm soát: sửa `accounts` trong kho (đổi key), reset `instagram_run` của nguồn (`not_started`, xoá handle/token_ref/sha), đặt target `token_purchased` + handle + token_ref + sha, cập nhật CSV hai dòng. Không chuyển token đã `retired` vì lý do `token_invalid`/`account_suspended`.
+- **Kết quả kiểm 02/12:** 31/33/32 giữ 8 token mua mới nhưng cả 8 đều không dùng được — token có `sessionid`/`ds_user_id` nhưng sau khi import, Instagram xoá `sessionid` và trả về login/“Continue as”. Đây là **nguồn token hỏng**, không phải lỗi profile. Không mua thêm từ cùng nguồn cho tới khi có lô token test sống.
+- Không bao giờ tái dùng token của identity đã `waitlist_ineligible` cho account khác: Instagram handle đã gắn với Collab account và có thể bị coi là chiếm tài khoản.
+
 ### Bước B · Đăng nhập Instagram bằng cookie
 
 1. Mở profile qua GPM (`/profiles/start/<id>`), gắn CDP. Giữ nguyên các tab đang có.

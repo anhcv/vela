@@ -79,7 +79,8 @@ def main():
             quota = account["quota"]
             print(f"{int(identity_id):04d} partnerships={account['partnerships']} "
                   f"matched={account['matched']} approved={account['approved']} "
-                  f"links={account['links']} quota={quota['remaining']}/{quota['limit']}")
+                  f"inactive={account.get('inactive', 0)} links={account['links']} "
+                  f"quota={quota['remaining']}/{quota['limit']}")
     return 2 if summary["blocked"] else 0
 
 

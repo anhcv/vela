@@ -39,6 +39,7 @@ Với **29 account đã sync (01/12/2026)**, trần tuần là **290 application
 | 3 | Kiểm phiên | `ap_session.py`, `ap_api.py` | profile GPM | cookie cache, quota API, profile | Không |
 | 4 | Khảo sát form | `ap_survey.py` | brand pool | `brands.survey_json`, câu hỏi thật, `survey_state` | Không |
 | 5 | Soạn đáp án | `ap_draft.py` | survey + persona | `apply_answers` (brand, persona) | **Có**, chỉ free text |
+| 5b | Chuẩn hoá profile một lần | `ap_profile.py` | creator + IG handle + CSV facts | `creator_profiles.state=ready`, evidence profile | Không |
 | 6 | Nộp | `ap_apply.py --commit` | survey + answers + brand claim | `applications.state=submitted`, `brands.applied_creator`, partnership id, evidence | Không |
 | 7 | Đồng bộ kết quả | `ap_sync.py` | API partnerships | `partnerships` (status, link, code, terms), `affiliateLink` | Không |
 | 8 | Chạy cả lô | `ap_run.py --commit` | account due | survey → draft → apply → sync, song song theo account | Không (AI trong bước 5) |
@@ -47,7 +48,25 @@ Với **29 account đã sync (01/12/2026)**, trần tuần là **290 application
 
 Mỗi tool có CLI riêng, exit code riêng, chạy lại chỉ tiếp tục từ checkpoint. Không có bước nào phụ thuộc agent còn nhớ ngữ cảnh.
 
-## 3. Dữ liệu (schema 7)
+### Thứ tự chuẩn: profile trước, application sau
+
+Sau khi Instagram connected, `chain_run.py` chạy `sync-creators` → mint session → `ap_profile.py` → `ap_run.py`. Profile được chuẩn hoá **trước** application đầu tiên vì `CreatorProfileMutation` không phụ thuộc vào việc đã nộp brand nào; menu trái của web chỉ hiện sau application đầu tiên nhưng đó là giới hạn giao diện, không phải API. Chỉ khi profile đã `ready` (hoặc đã bỏ qua hợp lệ) thì runner mới nộp 10 application/tuần.
+
+`ap_profile.py` chỉ điền trường còn trống, không ghi đè giá trị người dùng đã đặt:
+
+| Trường | Nguồn |
+|---|---|
+| `displayName` | Instagram handle của identity |
+| `about` | 1–2 câu theo content category (Beauty/Fashion/Food/Technology/Home), không nêu số liệu audience |
+| `contactEmail` | alias email đã xác thực |
+| `birthday` | `date_of_birth` trong `final_identity_list.csv` |
+| `gender` | `PREFER_NOT_TO_SAY` |
+| `location.country` | country code từ CSV (US) |
+| `profileVisibility` | `true` |
+
+Kết quả được đọc lại bằng `CreatorProfileQuery`; nếu trường đã gửi không xuất hiện, state là `failed` và incident có `reason=profile_unverified`. Mỗi identity có một dòng `creator_profiles`; chạy lại khi `ready` là no-op. Dùng `--force` chỉ khi cần kiểm tra lại sau khi đổi dữ liệu nguồn.
+
+## 3. Dữ liệu (schema 8)
 
 `vela.sqlite3` giữ toàn bộ nhánh apply để dashboard join một chỗ. `vela-identities.sqlite3` vẫn giữ identity, GPM profile và checkpoint IG/onboarding.
 
@@ -63,6 +82,7 @@ Mỗi tool có CLI riêng, exit code riêng, chạy lại chỉ tiếp tục t�
 | `partnerships` | `id`, creator, brand, status/state, applied_on, **affiliate_code**, **affiliate_link**, commission/discount rules, currency, holding period, raw JSON |
 | `brand_recycles` | dấu vết mỗi lần mở lại brand: brand, creator cũ, lý do, cohort, thời điểm |
 | `apply_quota` | snapshot `limit`/`used` từ API |
+| `creator_profiles` | checkpoint profile một lần: `state` (`none`/`ready`/`failed`), `display_name`, `about`, `changed_fields`, payload API, `user_errors`, evidence, `attempts` |
 | `session_keepalive` | `last_ok_at`, `last_checked_at`, `next_due_at`, `last_error`, `refreshes` |
 | `apply_attempts` | log từng hành động survey/draft/apply/sync với outcome, reason, ms |
 
@@ -181,6 +201,10 @@ python scripts/ap_survey.py --identity 2 --limit 10 --json
 # Soạn đáp án (không nộp)
 python scripts/ap_draft.py --identity 2 --brand "Ambered Ember" --json
 
+# Profile một lần: plan trước, rồi commit. Chạy được trước application đầu tiên.
+python scripts/ap_profile.py --identities 31-50 --json
+python scripts/ap_profile.py --identities 31-50 --commit --json
+
 # Xem kế hoạch nộp, không gửi
 python scripts/ap_apply.py --identity 2 --brand "Sing That Sh*t" --json
 
@@ -206,7 +230,9 @@ python scripts/ap_dashboard.py --open
 python scripts/ap_dashboard.py --serve --port 8788
 ```
 
-Exit code: `0` thành công; `2` có incident/identity dừng (đọc `.local/incidents/ap/<id>.json`); `1` lỗi cấu hình/chương trình. API lỗi theo brand được ghi vào `apply_attempts` và summary, không làm dừng cả tài khoản.
+`chain_run.py` tự chạy `sync-creators` → mint session → `ap_profile` → `ap_run`; không cần gọi tay hai lệnh profile/apply khi chạy cả chuỗi. `ap_profile` trả `0` khi mọi identity `ready`/`already`/`skipped`, `2` khi có identity bị chặn (`profile_failed`, `profile_unverified`, `auth_expired`, `gpm_unavailable`), `1` lỗi cấu hình.
+
+Exit code `ap_run`: `0` thành công; `2` có incident/identity dừng (đọc `.local/incidents/ap/<id>.json`); `1` lỗi cấu hình/chương trình. API lỗi theo brand được ghi vào `apply_attempts` và summary, không làm dừng cả tài khoản.
 
 Tham số an toàn của `ap_run`: `--workers` (mặc định 3, tối đa 6), `--min-gap` (mặc định 20 giây, jitter 0.5–1.5×), `--max-applications` (trần toàn cục), `--max-apply` (trần mỗi account, mặc định 10), `--due-hours` (bỏ qua account vừa chạy), `--stop-on-error`.
 

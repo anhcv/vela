@@ -204,9 +204,9 @@ def run_identity(identity_id, max_repurchase=MAX_REPURCHASE, dry_run=False, even
     connection = db or connect_db()
     try:
         run = ensure_run(connection, identity_id)
-        if run["stage"] == "waitlist_ineligible":
-            _emit(events, identity_id, "run", "done", "waitlist_ineligible", quiet=quiet)
-            return "waitlist_ineligible"
+        if run["stage"] in {"waitlist_ineligible", "collabs_connected"}:
+            _emit(events, identity_id, "run", "done", run["stage"], quiet=quiet)
+            return run["stage"]
         store = load_store()
         account = store["accounts"].get(str(identity_id))
         if dry_run:
@@ -239,12 +239,19 @@ def run_identity(identity_id, max_repurchase=MAX_REPURCHASE, dry_run=False, even
                 step = "connect"
                 _connect_with_replacement(connection, identity_id, account, max_repurchase, events, quiet)
             clear_incident(identity_id)
-            return "waitlist_ineligible"
+            final = ensure_run(connection, identity_id)["stage"]
+            return final if final in {"waitlist_ineligible", "collabs_connected"} else "waitlist_ineligible"
         except Blocked as error:
             current = ensure_run(connection, identity_id)
             if current["stage"] == "token_pending":
                 # Never lose the purchase guard: a second run must reconcile the
                 # order instead of buying another token.
+                update_run(connection, identity_id, reason=error.reason)
+            elif stage_rank(current["stage"]) >= stage_rank("ig_logged_in"):
+                # A connect failure must resume at connect. Resetting to
+                # `blocked` ranks zero and makes the next run re-import the
+                # token, which is itself one of the ways Instagram drops the
+                # session.
                 update_run(connection, identity_id, reason=error.reason)
             else:
                 update_run(connection, identity_id, stage="blocked", reason=error.reason)
@@ -284,7 +291,8 @@ def _attempt(db, identity_id, max_repurchase, stop_on_error, dry_run, quiet, eve
 
 
 def _summary(results, events, started_at, timings, workers, dry_run=False):
-    ok = sum(1 for value in results.values() if value == "waitlist_ineligible")
+    ok = sum(1 for value in results.values()
+             if value in {"waitlist_ineligible", "collabs_connected"})
     log_path = None if dry_run else write_log(events, started_at)
     metrics = summarize(events, results, timings, workers=workers, started_at=started_at)
     metrics["focus_waits"] = focus_waits()

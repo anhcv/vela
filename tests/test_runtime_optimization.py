@@ -363,6 +363,29 @@ class PoolTests(unittest.TestCase):
             lease.release()
             self.assertFalse(path.exists())
 
+    def test_wedged_live_process_loses_an_old_lock(self):
+        # A process can be alive but stuck inside a GPM start; the age guard
+        # must release the lock instead of blocking every later identity.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "profile-start.lock"
+            path.write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+            old = time.time() - 20 * 60
+            os.utime(path, (old, old))
+            lock = runtime_pool.FileMutex(path, stale_after=15 * 60)
+            lock.acquire(timeout=1)
+            lock.release()
+            self.assertFalse(path.exists())
+
+    def test_profile_cap_can_be_raised_by_environment(self):
+        import profile_queue
+        with patch.dict(os.environ, {"VELA_MAX_PROFILES": "20"}):
+            self.assertEqual(profile_queue.configured_max_active(), 20)
+        with patch.dict(os.environ, {"VELA_MAX_PROFILES": "not-a-number"}):
+            self.assertEqual(profile_queue.configured_max_active(),
+                             profile_queue.DEFAULT_MAX_ACTIVE)
+        with patch.dict(os.environ, {"VELA_MAX_PROFILES": "999"}):
+            self.assertEqual(profile_queue.configured_max_active(), 50)
+
     def test_database_uses_wal_and_five_second_timeout(self):
         with tempfile.TemporaryDirectory() as folder:
             db = runtime_pool.connect(Path(folder) / "identity.sqlite3")
@@ -668,6 +691,58 @@ class ProfileReleaseTests(unittest.TestCase):
         self.assertFalse(sp_release.release_ready("email_verify_pending", "waiting_social", "ig_logged_in"))
         self.assertFalse(sp_release.release_ready("verified", "onboarding_country", "waitlist_ineligible"))
         self.assertFalse(sp_release.release_ready("verified", "waiting_social", "not_started"))
+
+    class _Lease:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def acquire(self, timeout=0):
+            return self
+
+        def release(self):
+            pass
+
+    @staticmethod
+    def _db():
+        return type("Db", (), {"execute": lambda self, *args, **kwargs: []})()
+
+    def test_a_profile_opened_by_hand_is_not_released(self):
+        import sp_release
+        rows = [{"identity_id": 49, "profile_id": "p49", "ready": True}]
+        with (
+            patch.object(sp_release, "candidate_rows", return_value=rows),
+            patch.object(sp_release, "stop_profile") as stop,
+            patch.object(sp_release, "ProfileLease", self._Lease),
+        ):
+            self.assertEqual(sp_release.release_one(self._db(), started=set()), [])
+        stop.assert_not_called()
+
+    def test_a_runtime_started_profile_is_released(self):
+        import sp_release
+        rows = [{"identity_id": 49, "profile_id": "p49", "ready": True}]
+        with (
+            patch.object(sp_release, "candidate_rows", return_value=rows),
+            patch.object(sp_release, "stop_profile", return_value=True) as stop,
+            patch.object(sp_release, "ProfileLease", self._Lease),
+            patch.object(sp_release, "load_config", return_value={}),
+            patch.object(sp_release, "gpm_base_url", return_value="http://127.0.0.1:1/api/v1"),
+        ):
+            self.assertEqual(sp_release.release_one(self._db(), started={"p49"}), [49])
+        stop.assert_called_once()
+
+    def test_an_already_stopped_profile_leaves_the_slot_ledger(self):
+        import sp_release
+        rows = [{"identity_id": 49, "profile_id": "p49", "ready": True}]
+        with (
+            patch.object(sp_release, "candidate_rows", return_value=rows),
+            patch.object(sp_release, "stop_profile", return_value=False),
+            patch.object(sp_release, "ProfileLease", self._Lease),
+            patch.object(sp_release, "load_config", return_value={}),
+            patch.object(sp_release, "gpm_base_url", return_value="http://127.0.0.1:1/api/v1"),
+            patch("profile_queue.note_stop") as note_stop,
+        ):
+            self.assertEqual(sp_release.release_one(self._db(), started={"p49"}), [])
+        note_stop.assert_called_once_with("p49")
 
 
 class LiveFixTests(unittest.TestCase):

@@ -10,7 +10,9 @@ from html import unescape
 from importlib.util import find_spec
 import json
 import logging
+import os
 from pathlib import Path
+import random
 import re
 import sqlite3
 import sys
@@ -107,7 +109,14 @@ def fill_alias(page, alias, allow_url=signup_url, timeout_ms=15000, previous_ali
     if current and current not in {alias, previous_alias}:
         raise CheckFailed("The form already contains another address. Review it before continuing.")
     if current != alias:
-        field.fill(alias, timeout=timeout_ms)
+        human_pause(page, 0.4, 0.9)
+        field.click(timeout=timeout_ms)
+        field.fill("", timeout=timeout_ms)
+        # Typing with a small human delay avoids submitting while the entry
+        # form's handlers are still being attached; instant fill was followed
+        # by a bare 405 page in recent runs.
+        field.type(alias, delay=random.randint(35, 85), timeout=timeout_ms)
+        human_pause(page, 0.5, 1.1)
     if not allow_url(page.url) or field.input_value(timeout=timeout_ms) != alias:
         raise CheckFailed("The browser did not retain the assigned alias.")
     return field
@@ -138,6 +147,7 @@ def get_signup_page(browser):
     pages = [page for context in browser.contexts for page in context.pages]
     tabs = [page for page in pages if signup_url(page.url)]
     if len(tabs) == 1:
+        settle_entry_page(tabs[0])
         return tabs[0]
     if len(tabs) > 1:
         raise CheckFailed("Several Shopify signup tabs are open. Leave one entry tab for this attempt.")
@@ -149,6 +159,7 @@ def get_signup_page(browser):
         raise CheckFailed("Cannot uniquely identify the Shopify browser context.")
     page = browser.contexts[0].new_page()
     page.goto(SIGNUP, wait_until="domcontentloaded", timeout=25000)
+    settle_entry_page(page)
     return page
 
 
@@ -165,11 +176,22 @@ def start_profile(config, profile_id, attempts=3):
     base = gpm_base_url(config)
     opener = build_opener(ProxyHandler({}), NoRedirect())
     mutex = profile_start_mutex()
-    mutex.acquire(timeout=600)
+    try:
+        mutex.acquire(timeout=120)
+    except Exception:
+        raise CheckFailed("Another worker is starting a GPM profile; retry this identity shortly.") from None
     try:
         for attempt in range(attempts):
             try:
-                data = gpm_request(opener, f"{base}/profiles/start/{profile_id}")
+                # GPM's pre-open proxy check is a false negative on burst starts:
+                # it reports ProxyCheckFailed while Evomi itself allows the
+                # session (Evomi: no session/concurrency limits). The browser
+                # still loads through the proxy, so a dead proxy surfaces as a
+                # page/tunnel error and is handled there.
+                start_url = f"{base}/profiles/start/{profile_id}"
+                if os.environ.get("VELA_SKIP_PROXY_CHECK", "1") != "0":
+                    start_url += "?skip_proxy_check=true"
+                data = gpm_request(opener, start_url)
                 try:
                     note_start(profile_id)
                 except Exception:
@@ -236,7 +258,7 @@ def fill_in_gpm(config, profile_id, alias, previous_alias=None):
         from playwright.sync_api import Error, TimeoutError
 
         try:
-            page = get_signup_page(browser)
+            page = trial_entry_page(browser, fresh=True)
             fill_alias(page, alias, previous_alias=previous_alias)
             return decline_marketing(page)
         except TimeoutError:
@@ -351,6 +373,31 @@ def _has_email_field(page):
     return _count(page.locator('input[type="email"]:visible'))
 
 
+def human_pause(page, low=0.8, high=2.0):
+    """A short randomized pause so the next action reads a hydrated page."""
+    try:
+        page.wait_for_timeout(int(random.uniform(low, high) * 1000))
+    except Exception:
+        pass
+
+
+def settle_entry_page(page):
+    """Let Shopify's entry form attach its handlers before typing or clicking.
+
+    Clicking straight after ``domcontentloaded`` has produced a bare
+    ``admin.shopify.com/signup`` "Method Not Allowed" page: the raw form was
+    submitted before the page's own submit handler was ready. A short settle and
+    network-idle wait (bounded, because analytics calls can stay open) removes
+    that race without changing the form or endpoint.
+    """
+    human_pause(page, 1.2, 2.2)
+    try:
+        page.wait_for_load_state("networkidle", timeout=10000)
+    except Exception:
+        pass
+    human_pause(page, 0.8, 1.6)
+
+
 def signup_page_issue(page):
     """Recognize errors without recording URLs, page contents, or credentials.
 
@@ -432,26 +479,31 @@ def unused_accounts_entry(page):
         return False
 
 
-def trial_entry_page(browser):
+def trial_entry_page(browser, fresh=False):
     """Reuse the entry tab; refresh a dead Shopify tab instead of opening another one."""
     pages = [page for context in browser.contexts for page in context.pages]
     entries = [page for page in pages if signup_url(page.url)]
-    if len(entries) == 1:
+    if len(entries) == 1 and not fresh:
+        settle_entry_page(entries[0])
         return entries[0]
     if len(entries) > 1:
         raise CheckFailed("Several Shopify signup tabs are open. Leave one entry tab for this attempt.")
-    page = None
-    for candidate in pages:
-        host = urlsplit(candidate.url).hostname or ""
-        if host == "shopify.com" or host.endswith(".shopify.com"):
-            page = candidate
-            break
+    page = entries[0] if entries else None
+    if page is None:
+        for candidate in pages:
+            host = urlsplit(candidate.url).hostname or ""
+            if host == "shopify.com" or host.endswith(".shopify.com"):
+                page = candidate
+                break
     if page is None:
         page = browser.contexts[0].new_page()
-    if not signup_url(page.url):
-        # The old tab may be a 405/check page; reuse it but return to the entry.
+    if fresh or not signup_url(page.url):
+        # The old tab may be a 405/check page or hold a consumed form token;
+        # a retry starts from a fresh entry form rather than reusing it.
         page.goto(SIGNUP, wait_until="domcontentloaded", timeout=25000)
-        page.wait_for_timeout(1500)
+        settle_entry_page(page)
+    else:
+        settle_entry_page(page)
     return page
 
 
@@ -481,7 +533,10 @@ def retry_trial(db, identity, run):
             print("The Accounts tab is an unused email entry; reopening the signup entry in the same tab.")
         if trial_retry_count(db, run) >= MAX_TRIAL_RETRIES:
             raise CheckFailed("The trial click stayed unconfirmed after the allowed retries. Reconcile this profile by hand.")
-        page = trial_entry_page(browser)
+        # A 405 clears on its own. Waiting before a fresh form keeps the retry
+        # out of the same rate window and avoids a burst of submits.
+        time.sleep(random.uniform(25, 40))
+        page = trial_entry_page(browser, fresh=True)
         with db:
             db.execute(
                 "UPDATE signup_run SET trial_retries = trial_retries + 1, stage = 'prefilled', updated_at = ? "
@@ -494,7 +549,10 @@ def retry_trial(db, identity, run):
 
 def start_shopify_trial(db, identity, run, accept_bundled_marketing):
     with gpm_browser(load_config(), identity["profile_id"]) as browser:
-        page = get_signup_page(browser)
+        # A previous attempt may have left a 405/Admin tab open. Starting a
+        # fresh entry form in that same tab is the recovery path; refusing on
+        # any Shopify tab would strand every 405 retry.
+        page = trial_entry_page(browser, fresh=True)
         submit_trial_click(db, run, page, accept_bundled_marketing)
 
 
@@ -512,6 +570,12 @@ def submit_trial_click(db, run, page, accept_bundled_marketing):
     button = form.get_by_role("button", name=re.compile(r"^start (?:for free|free trial)$", re.I)).filter(visible=True)
     if button.count() != 1 or not button.is_visible() or not signup_url(page.url):
         raise CheckFailed("Could not uniquely identify the Start for free button.")
+    human_pause(page, 1.0, 2.0)
+    try:
+        button.hover(timeout=4000)
+    except Error:
+        pass
+    human_pause(page, 0.3, 0.8)
     button.click(trial=True, timeout=8000)
     transition(db, run, "trial_click_pending")
     try:
@@ -588,7 +652,11 @@ def shopify_account_form(browser, alias, password):
     if existing and existing != password:
         raise CheckFailed("The password field already contains a different value.")
     if not existing:
-        field.fill(password, timeout=5000)
+        # `fill()` sets the value without input events; Shopify's captcha-bound
+        # submit button stays disabled. Typing fires the validation that enables
+        # Create account, so use it on every path, including after a reload.
+        field.click(timeout=5000)
+        field.type(password, delay=random.randint(35, 65), timeout=20000)
     if field.input_value(timeout=4000) != password:
         raise CheckFailed("Shopify did not retain the configured password.")
     return page, create
@@ -1270,7 +1338,9 @@ def run_action(db, args):
         create_shopify_account(db, identity, run, load_config())
         return
     if args.action == "reconcile-account":
-        if stage != "account_click_pending":
+        # `trial_opened` is included because a click can navigate to the trial
+        # checkout and the process can die before the checkpoint is advanced.
+        if stage not in {"account_click_pending", "trial_opened"}:
             return
         with gpm_browser(load_config(), identity["profile_id"]) as browser:
             reached = any(

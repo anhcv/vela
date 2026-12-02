@@ -8,6 +8,7 @@ entries, releases one finished identity when full, and never resets a profile.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import time
 
@@ -17,6 +18,19 @@ SLOTS = LOCKS_DIR.parent / "profile-slots.json"
 SLOT_LOCK = LOCKS_DIR / "profile-slots.lock"
 DEFAULT_MAX_ACTIVE = 8
 STALE_AFTER = 2 * 3600
+
+
+def configured_max_active():
+    """Local slot cap; provider plan still decides how many sessions really open.
+
+    Set ``VELA_MAX_PROFILES=20`` only after the Evomi/GPM plan confirms 20
+    concurrent browsers or hard sessions.
+    """
+    try:
+        value = int(os.environ.get("VELA_MAX_PROFILES", str(DEFAULT_MAX_ACTIVE)))
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_ACTIVE
+    return max(1, min(value, 50))
 
 
 def _read():
@@ -62,12 +76,18 @@ def note_stop(profile_id):
         _write(payload)
 
 
+def active_profiles():
+    """Profile ids this runtime started and has not confirmed stopped."""
+    return set(prune()["active"])
+
+
 def active_count():
     return len(prune()["active"])
 
 
-def ensure_capacity(max_active=DEFAULT_MAX_ACTIVE, attempts=3, wait_seconds=20):
+def ensure_capacity(max_active=None, attempts=3, wait_seconds=20):
     """Release one finished profile when the ledger is full; return slots freed."""
+    max_active = configured_max_active() if max_active is None else max_active
     freed = []
     for _ in range(attempts):
         if active_count() < max_active:

@@ -1,6 +1,6 @@
 # Chẩn đoán đăng ký Shopify
 
-**Cập nhật 01/12/2026:** runtime đã xử lý 405 trial, Cloudflare, Create account chưa bật, click trong tab nền và watchdog 60s (xem [agent runbook](agent-runbook.md)). Các mục lô `0006`–`0010` bên dưới là lịch sử chẩn đoán, không phải trạng thái hiện tại.
+**Cập nhật 02/12/2026:** runtime đã xử lý 405 trial, Cloudflare, Create account chưa bật, click trong tab nền và watchdog 60s (xem [agent runbook](agent-runbook.md)). Từ 02/12, luồng trial có thêm settle/network-idle, gõ email có delay và nghỉ trước retry để giảm 405; không dùng captcha solver. Các mục lô `0006`–`0010` bên dưới là lịch sử chẩn đoán, không phải trạng thái hiện tại.
 
 Chạy `python scripts/troubleshoot_signup.py` từ thư mục dự án. Lệnh đọc cấu hình và gọi endpoint chỉ đọc của GPM Local API. Kết quả hiển thị host, cổng và loại lỗi.
 
@@ -14,9 +14,12 @@ Với identity đã có profile, chạy `python scripts/shopify_signup.py diagno
 Điểm vào là `https://www.shopify.com/signup`. Ngày 30/11/2026, phép kiểm tra chỉ tải trang xác nhận Shopify chuyển tới `https://www.shopify.com/free-trial`. Cả hai form email trên trang này khai báo `POST` tới `https://admin.shopify.com/signup`. Dùng nút **Start for free** trên trang công khai. Không mở trực tiếp endpoint nhận form hoặc tải lại tab đó khi lượt gửi chưa được đối soát.
 
 - `shopify_method_not_allowed`: Shopify trả màn hình lỗi tại trang signup. Ảnh này không cho biết nguyên nhân gốc, cũng không chứng minh tài khoản đã hoặc chưa được tạo. Giữ phiên và đối chiếu trước khi gửi lại; không đánh dấu hoàn tất theo URL.
+  - **Cập nhật 02/12:** trang lỗi chỉ có dòng "Method Not Allowed", không có CAPTCHA/Cloudflare challenge. `0041` qua được ở lần retry tự động thứ nhất (`trial_retries=1`), nên 405 là **gián đoạn tạm thời**, không phải chặn vĩnh viễn. Giả thuyết chính: form entry bị submit trước khi handler/network của trang sẵn sàng (click ngay sau `domcontentloaded`, email điền tức thì). Runtime nay đợi page settle + network idle có giới hạn, gõ email có delay, hover/pause trước khi bấm, mở lại entry page mới và nghỉ 25–40 giây trước retry. Không dùng captcha solver: 405 không phải captcha, và solver không giải quyết được method bị từ chối.
+  - Nếu 2 lần tự động vẫn 405: `sp_restart.py --identities N --json` (chỉ khi không có bằng chứng tài khoản), nghỉ vài phút rồi chạy lại **một** ID. Không retry dồn dập; ≥2 ID cùng 405 sau khi đã sửa pacing là tín hiệu dừng dải để điều tra.
 - **Your connection needs to be verified before you can proceed**: Shopify yêu cầu xác minh kết nối. Giữ tab và checkpoint. Nếu giao diện có bước xác minh, để chủ tài khoản xử lý trong đúng profile.
 - `proxy_tunnel_failed`: kiểm tra tình trạng proxy trong đúng profile, giữ nguyên hard session và checkpoint; không tự đổi IP.
 - `trial_click_pending` hoặc `account_click_pending`: nút đã được thử; cần xác nhận màn hình, email và tài khoản trước khi thử lại, tránh gửi trùng.
+- **Create account bị xám dù form đúng:** kiểm tra `signup-button.captcha__submit` trong DOM. Nguyên nhân đã gặp 02/12: mật khẩu được đặt bằng `fill()` nên Shopify không nhận input event và giữ nút disabled; gõ mật khẩu bằng `type()` (delay 35–65ms) làm nút bật. hCaptcha v2 là invisible, tự qua sau khi form hợp lệ — không cần solver. Nếu tab đã ở `admin.shopify.com/signup/<uuid>/subscribe/checkout` thì tài khoản đã tạo: chạy `sp_account --identity N --reconcile` (nhận cả checkpoint `trial_opened`), không bấm lại Create account.
 - `trial_opened` đã lưu bởi phiên bản cũ có thể chỉ phản ánh chuyển URL; dùng `diagnose` để xác nhận form và đúng email.
 
 Các công cụ này không tự bỏ qua CAPTCHA, thay đổi quyền hệ thống hoặc tự gửi lại yêu cầu khi chưa xác nhận kết quả trước đó.

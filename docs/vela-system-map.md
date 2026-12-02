@@ -5,6 +5,30 @@ Cập nhật 30/11/2026 · Bản thiết kế để tổ chức lại luồng đ
 Vela lấy **một quan hệ creator–brand** làm đơn vị vận hành. Một creator có thể có nhiều hồ sơ merchant. Khi một hồ sơ được duyệt và có link, link đó mới trở thành đầu vào của nhánh quảng cáo. Vela ghép kết quả affiliate với chi phí quảng cáo rồi cập nhật lãi/lỗ theo từng quan hệ.
 
 Cập nhật 01/12/2026: thêm hàng đợi profile (`profile_queue.py`), chain 3 giai đoạn (`chain_run.py`), restart an toàn (`sp_restart.py`). Trạng thái: 38/40 tới `waiting_social`, 29/40 nối IG, 290 application (3 approved, 1 link). Xem [status](status.md) và [báo cáo 01/12](reports/2026-12-01-system-status.md).
+
+## Sơ đồ hiện tại (03/12/2026)
+
+**Trạng thái:** 50/50 IG connected · 50/50 creator đủ 10/10 application/tuần · 500 application (4 approved, 495 submitted, 1 declined) · 4 approved brand, 1 affiliate link · 81 brand `left_collabs` đã đóng. Chi tiết và chi phí ở [review 50 profile](reports/2026-12-03-50-profile-review.md).
+
+```mermaid
+flowchart LR
+    A[Identity CSV + SQLite] --> B[sp_run]
+    B --> B1[Shopify trial] --> B2[Create account] --> B3[Verify email] --> B4[Collabs onboarding]
+    B4 --> C[sync-creators]
+    C --> D[ig_run]
+    D --> D1[Buy token 3591/16] --> D2[Clear IG cookies + import] --> D3[Collabs Connect/OAuth]
+    D3 --> D4[Professional + category + consent]
+    D4 --> E[ap_profile]
+    E --> F[ap_run: survey → draft → submit 10]
+    F --> G[ap_sync: partnership + link]
+    G --> H[links → Ads]
+    F --> I[(vela.sqlite3)]
+    D --> J[(vela-identities.sqlite3)]
+    G --> K[brands closed left_collabs]
+```
+
+Các lớp: CLI điều phối (`chain_run`/`sp_run`/`ig_run`/`ap_run`) → domain (`sp/`, `ig/`, `ap/`, `collabs_onboarding`, `applystore`) → runtime (GPM, Playwright, Evomi, Clonefbig, Collabs API, DeepSeek) → state (2 SQLite, token store) → evidence/incidents/logs.
+
 ## Sơ đồ đích
 
 ```mermaid

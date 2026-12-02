@@ -83,6 +83,47 @@ class TokenParseTests(unittest.TestCase):
             "secure": True, "expires": 1000 + ig_token.COOKIE_LIFETIME,
         }])
 
+    def test_exposes_password_and_twofa_seed_for_meta_login(self):
+        info = ig_token.parse_token("creator|secret-pw|GACORITJA3DHY4GY|sessionid=x; ds_user_id=1")
+        self.assertEqual(info.password, "secret-pw")
+        self.assertEqual(info.twofa, "GACORITJA3DHY4GY")
+
+    def test_totp_matches_rfc_6238_vectors(self):
+        seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # base32 of 12345678901234567890
+        self.assertEqual(ig_token.totp(seed, at=59, digits=8), "94287082")
+        self.assertEqual(ig_token.totp(seed, at=1111111109, digits=8), "07081804")
+
+
+class FakeRowPage:
+    def __init__(self, row):
+        self.row = row
+
+    def evaluate(self, script):
+        # The real JS narrows to a visible row that contains "Instagram".
+        if not self.row or "instagram" not in str(self.row.get("text", "")).casefold():
+            return None
+        return self.row
+
+
+class RowVerifierTests(unittest.TestCase):
+    def check(self, text, expected, status):
+        page = FakeRowPage({"text": text, "tag": "DIV"})
+        self.assertEqual(ig_connect.read_instagram_row(page, expected)[0], status)
+
+    def test_exact_connected_row_is_the_only_positive(self):
+        self.check("Instagram\n@sample\nConnected", "sample", "connected_match")
+
+    def test_disconnected_row_with_handle_is_not_connected(self):
+        self.check("Instagram\n@sample\nDisconnected", "sample", "disconnected")
+        self.check("Instagram\n@sample\nConnect", "sample", "disconnected")
+
+    def test_other_handle_is_not_a_match(self):
+        self.check("Instagram\n@sample_extra\nConnected", "sample", "connected_other_handle")
+
+    def test_facebook_row_cannot_satisfy_instagram(self):
+        page = FakeRowPage({"text": "Facebook\n@sample\nConnected", "tag": "DIV"})
+        self.assertEqual(ig_connect.read_instagram_row(page, "sample")[0], "unavailable")
+
 
 class ScreenDetectionTests(unittest.TestCase):
     def test_reads_the_current_professional_account_wording(self):
@@ -226,6 +267,14 @@ class BuyGuardTests(unittest.TestCase):
             ig_state.update_run(db, 1, stage="token_purchased", purchase_attempts=3)
             with self.assertRaisesRegex(CheckFailed, "repurchase limit"):
                 ig_buy.buy_identity(db, 1, {}, limit=2)
+
+    def test_purchase_hold_blocks_even_the_first_order(self):
+        from contextlib import closing
+        with closing(ig_state.connect_db()) as db:
+            ig_state.ensure_run(db, 1)
+            with patch.dict("os.environ", {"VELA_IG_PURCHASE_HOLD": "1"}):
+                with self.assertRaisesRegex(CheckFailed, "on hold"):
+                    ig_buy.buy_identity(db, 1, {}, limit=0)
 
 
 class IdentityCsvTests(unittest.TestCase):

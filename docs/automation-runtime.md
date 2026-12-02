@@ -4,7 +4,7 @@ Cập nhật 30/11/2026. Tài liệu này chốt cách biến các lượt chạ
 
 ## 0. Cập nhật 01/12/2026
 
-- Chuỗi chuẩn: `sp_run` → `ig_run` → `vela sync-creators` → mint session Collabs tuần tự → `ap_run`; gói trong `scripts/chain_run.py`.
+- Chuỗi chuẩn: `sp_run` → `ig_run` → `vela sync-creators` → mint session Collabs tuần tự → `ap_profile` (một lần) → `ap_run`; gói trong `scripts/chain_run.py`.
 - Mỗi worker có DB riêng (WAL, busy_timeout 5s), lease profile, focus mutex chỉ khi challenge; `--workers 1..3`, mặc định 1.
 - Metrics mỗi batch: n/median/p90 từng bước, lỗi theo reason, recovery, token/ID, focus waits trong `.local/logs/{sp,ig}/metrics-*.json`.
 - Không AI trong vòng lặp; AI chỉ draft free-text và đọc incident. Test: **152 bài**.
@@ -150,6 +150,7 @@ python scripts/ap_run.py --identities 2-5 --commit --max-apply 3 --json
 | Giữ phiên 24h | `ap_keepalive.py --due` | Không |
 | Kiểm phiên + quota | `ap_session.py` | Không |
 | Chẩn đoán API/form | `ap_api.py` | Không |
+| Chuẩn hoá profile một lần | `ap_profile.py --commit` | Không |
 | Khảo sát form | `ap_survey.py` | Không |
 | Soạn đáp án | `ap_draft.py` | **Có**, chỉ free text |
 | Nộp | `ap_apply.py --commit` | Không |
@@ -158,6 +159,8 @@ python scripts/ap_run.py --identities 2-5 --commit --max-apply 3 --json
 | Đọc trạng thái | `ap_status.py` | Không |
 | Báo cáo | `ap_dashboard.py` (`--serve` cho live) | Không |
 | Xử lý sự cố | Agent đọc `.local/incidents/ap/<id>.json` | **Có** |
+
+Thứ tự trong `chain_run.py`: `sync-creators` → mint session → `ap_profile` (một lần/identity) → `ap_run` (10 application). Profile chạy trước application đầu tiên vì API không phụ thuộc menu; xem [collabs-api.md §3.1](collabs-api.md#31-profile-update-01122026).
 
 Khác biệt so với hai runtime trước:
 

@@ -48,6 +48,8 @@ NEXT_ACTION = {
     "token_format": "Token khong dung dinh dang; doc lai token store truoc khi lam gi them.",
     "network_timeout": "Chay lai mot lan; neu lap lai thi kiem tra proxy cua profile.",
     "collabs_state": "Mo tab Collabs trong dung profile, dua ve /onboarding/socials roi chay lai.",
+    "collabs_onboarding_required": "Collabs con buoc onboarding; chay sp_collabs/sp_run cho identity nay roi moi connect IG.",
+    "switch_error": "Instagram bao 'something went wrong' khi switch professional; doi 15-30s roi chay lai, khong reload/bam lien tuc.",
     "collabs_return_missing": "Tab Instagram khong quay ve Collabs; bam Connect lai tu Collabs.",
     "connect_button_missing": "Collabs khong co nut Connect; chay ig_connect --inspect de xem tab.",
     "connect_not_opened": "Bam Connect khong roi khoi man social; chay ig_connect --inspect, kiem tra tab IG roi chay lai.",

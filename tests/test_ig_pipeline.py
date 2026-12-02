@@ -66,7 +66,7 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse((self.root / "incidents" / "0001.json").exists())
         self.assertTrue((self.root / "logs").is_dir())
 
-    def test_blocked_step_writes_one_incident_and_keeps_the_stage(self):
+    def test_blocked_connect_preserves_the_stage_for_resume(self):
         self.make_run(stage="ig_logged_in", handle="creator")
 
         def fake_connect(db, identity_id, account):
@@ -84,7 +84,9 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(incident["step"], "connect")
         self.assertEqual(incident["handle"], "creator")
         with closing(state.connect_db()) as db:
-            self.assertEqual(state.ensure_run(db, 1)["stage"], "blocked")
+            # A connect failure must resume at connect, not rank zero and
+            # re-import the token.
+            self.assertEqual(state.ensure_run(db, 1)["stage"], "ig_logged_in")
 
     def test_token_rejection_buys_one_replacement_then_succeeds(self):
         self.make_run()

@@ -55,12 +55,23 @@ def candidate_rows(db, identities):
     return rows
 
 
-def release_one(db, limit=1):
-    """Stop up to `limit` finished profiles and return their identity ids."""
+def release_one(db, limit=1, started=None):
+    """Stop up to `limit` finished profiles and return their identity ids.
+
+    Only profiles this runtime started (the slot ledger) are eligible. A browser
+    a human opened from the GPM window has no lease and no ledger entry, so a
+    background start must never reclaim it. A profile GPM reports as already
+    stopped is removed from the ledger so its slot is not counted again.
+    """
+    if started is None:
+        from profile_queue import active_profiles
+
+        started = active_profiles()
+    started = set(started)
     identities = [row[0] for row in db.execute("SELECT id FROM identity ORDER BY id")]
     released = []
     for row in candidate_rows(db, identities):
-        if not row["ready"]:
+        if not row["ready"] or row["profile_id"] not in started:
             continue
         lease = None
         try:
@@ -70,6 +81,13 @@ def release_one(db, limit=1):
         try:
             if stop_profile(gpm_base_url(load_config()), row["profile_id"]):
                 released.append(row["identity_id"])
+            else:
+                from profile_queue import note_stop
+
+                try:
+                    note_stop(row["profile_id"])
+                except Exception:
+                    pass
         finally:
             lease.release()
         if len(released) >= limit:

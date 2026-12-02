@@ -25,6 +25,7 @@ def account_payload(db, identity_id):
     attempts = [dict(row) for row in db.execute(
         "SELECT brand_id, action, outcome, reason, detail, ms, at FROM apply_attempts"
         " WHERE identity_id=? ORDER BY id DESC LIMIT 8", (identity_id,))]
+    profile = applystore.profile_record(db, identity_id)
     return {
         "identity_id": identity_id,
         "handle": identity["handle"],
@@ -36,6 +37,9 @@ def account_payload(db, identity_id):
         "approved": counts["approved"] or 0,
         "with_link": counts["with_link"] or 0,
         "quota": quota,
+        "profile": {"state": profile["state"],
+                    "changed": profile.get("changed_fields") or [],
+                    "updated_at": profile.get("updated_at")},
         "recent": attempts,
         "incident": state.read_incident(identity_id),
     }
@@ -61,6 +65,7 @@ def main():
                 print(f"{item['identity_id']:04d} @{item['handle']:<24} "
                       f"sent={item['submitted']:<3} approved={item['approved']:<3} "
                       f"links={item['with_link']:<3} quota={remaining}/{limit} "
+                      f"profile={item['profile']['state']:<7} "
                       f"ig={item['ig_stage'] or '-'}")
                 if item["incident"]:
                     print(f"     incident: {item['incident']['reason']} "

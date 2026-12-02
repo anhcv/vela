@@ -174,6 +174,7 @@ CREATOR_PROFILE = """
 query CreatorProfile {
   creatorProfile {
     firstName lastName displayName contactEmail birthday gender
+    profileVisibility
     location { city state country }
     contentCategories productCategories about
   }

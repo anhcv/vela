@@ -3,7 +3,8 @@
 
 Stage 1 (onboard)  : sp_run  -> Collabs waiting_social
 Stage 2 (instagram): ig_run  -> Instagram waitlist_ineligible
-Stage 3 (apply)    : sync creators, mint sessions sequentially, ap_run -> 10 applications
+Stage 3 (apply)    : sync creators, mint sessions sequentially, ap_profile once,
+                     then ap_run -> 10 applications
 
 No model runs in this file. Every stage is a separate tool with its own
 checkpoint and incident; this chain only decides order, surfaces exit codes and
@@ -167,16 +168,47 @@ def run_apply(args):
                 return {"exit": 2, "error": "session_mint_failed", "minted": minted,
                         "stdout": retry["stdout"], "stderr": retry["stderr"]}
     target = ",".join(str(identity_id) for identity_id in identity_ids)
-    command = [
+    common = [
         "scripts/ap_run.py", "--identities", target,
-        "--workers", str(args.workers), "--max-applications", str(args.apply_limit),
+        "--workers", str(args.workers), "--max-applications", "0",
         "--survey-per-account", "12", "--min-gap", "12", "--json",
     ]
-    if args.commit:
-        command.append("--commit")
-    result = run_tool(command)
-    result["minted"] = minted
-    return result
+    profile_cmd = ["scripts/ap_profile.py", "--identities", args.identities, "--json"]
+    if not args.commit:
+        profile_plan = run_tool(profile_cmd)
+        plan = run_tool(common)
+        plan["minted"] = minted
+        plan["profile"] = phase_summary(profile_plan)
+        return plan
+
+    # The profile API works as soon as the Collabs account exists, before the
+    # first application (the web menu gating is presentation only). Prepare the
+    # full profile once, then fill the weekly quota; each phase is a separate
+    # CLI with its own checkpoint and can be rerun on its own.
+    profile = run_tool([*profile_cmd, "--commit"])
+    apply_result = run_tool([*common, "--commit", "--max-apply", str(args.apply_limit)])
+    exits = [profile["exit"], apply_result["exit"]]
+    code = 1 if 1 in exits else (2 if 2 in exits else 0)
+    return {
+        "exit": code,
+        "minted": minted,
+        "phases": {
+            "profile": phase_summary(profile),
+            "apply": phase_summary(apply_result),
+        },
+    }
+
+
+def phase_summary(result):
+    payload = parse_json(result.get("stdout") or "")
+    run = {"cmd": result["cmd"], "exit": result["exit"], "seconds": result["seconds"]}
+    if payload is None:
+        return {"run": run, "stderr": (result.get("stderr") or "")[-800:]}
+    keep = ("ok", "total", "submitted", "blocked", "skipped", "counts",
+            "identities", "quota_before", "quota_after")
+    summary = {key: payload[key] for key in keep if key in payload}
+    summary["run"] = run
+    return summary
 
 
 if __name__ == "__main__":

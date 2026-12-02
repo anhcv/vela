@@ -21,10 +21,10 @@ Không làm: theo dõi từng màn hình, đọc toàn bộ tài liệu lại, c
 | reason | Nghĩa | Lệnh xử lý | Cấm |
 |---|---|---|---|
 | `gpm_unavailable` | GPM/proxy từ chối mở profile (10013, tunnel) | Runner đã tự retry 1 lần. Vẫn lỗi: `python scripts/sp_ipcheck.py --identities N` rồi chạy lại sau vài phút | Đổi proxy, tạo profile mới |
-| `trial_unconfirmed` | Bấm **Start for free** xong không xác nhận được | `python scripts/shopify_signup.py retry-trial --identity N` (tối đa 2 lần/ID) | Bấm lại dồn dập |
+| `trial_unconfirmed` | Bấm **Start for free** xong không xác nhận được (405/Cloudflare) | Runner tự settle + retry 1 lần với entry page mới và nghỉ 25–40s. Vẫn lỗi: `sp_restart --identities N` (chỉ khi không có bằng chứng account), nghỉ vài phút, chạy lại **một** ID | Bấm lại dồn dập; thêm captcha solver khi trang chỉ là 405 |
 | `bot_check` | Trang "Your connection needs to be verified" | Giữ tab foreground, chờ 60s, chạy lại đúng ID | Bấm lại nhiều lần, đổi IP |
 | `account_form_missing` | Không còn form Accounts đúng alias | `python scripts/sp_doctor.py --identity N`, đọc 1 ảnh; form đã đi thì `reconcile-account` | Mở lại signup khi chưa đối soát |
-| `account_pending` | **Create account** chưa mở Admin/thư | `python scripts/sp_status.py --identity N --incidents` rồi `python scripts/sp_account.py --identity N --retry` đúng một lần | Bấm lại quá 1 lần khi chưa có bằng chứng mới |
+| `account_pending` | **Create account** chưa mở Admin/thư (nút xám hoặc form chưa submit) | `sp_status --identity N --incidents`; nếu tab đã ở `.../subscribe/checkout` thì `sp_account --identity N --reconcile`; nếu form đúng alias còn mở thì `sp_account --identity N --retry` đúng một lần (tool đã gõ mật khẩu có delay để bật nút) | Bấm lại quá 1 lần khi chưa có bằng chứng mới |
 | `email_state` | Thư/link xác minh không khớp | `python scripts/sp_email.py --identity N --wait 180`; có `email_found` thì `--verify` | Mở lại link cũ khi không có `--reopen` |
 | `collabs_state` | Collabs không ở bước social | `python scripts/sp_doctor.py --identity N`; nếu tab `/not-found` thì mở lại `https://collabs.shopify.com/` rồi `python scripts/sp_collabs.py --identity N` | Đóng tab, tạo tài khoản mới |
 | `tabs_ambiguous` | Nhiều tab cùng loại | `sp_doctor`, ghi danh sách tab; không xác định được thì dừng ID | Đóng tab của người dùng |
@@ -52,6 +52,16 @@ Không làm: theo dõi từng màn hình, đọc toàn bộ tài liệu lại, c
 | `purchase_failed` | Mua token lỗi đã phân loại (HTTP 402 = hết số dư Clonefbig) | Nạp số dư Clonefbig rồi chạy lại đúng ID; không mua lặp | Mua tiếp khi chưa rõ |
 | `session_mint_failed` | Không mint được session Collabs trước khi apply | Chạy `ap_session --identity N`, kiểm tra GPM/proxy; mint tuần tự, không song song | Apply khi chưa có session |
 | `profile_locked` | Worker khác giữ profile | Chờ lease nhả | Xoá lock thủ công |
+
+## 2b. Bảng mã lý do · Apply/profile (`.local/incidents/ap/<id>.json`)
+
+| reason | Nghĩa | Lệnh xử lý | Cấm |
+|---|---|---|---|
+| `profile_failed` | `CreatorProfileMutation` trả `userErrors` | Đọc `.local/evidence/ap/<id>/*-profile.json`, sửa field trong `scripts/ap/profile.py`, chạy test, `ap_profile --identity N --force` | Gửi lại nguyên payload khi chưa đọc lỗi |
+| `profile_unverified` | API nhận update nhưng đọc lại thiếu field | Chạy lại một lần; vẫn lỗi thì so `CreatorProfileQuery` với payload và sửa mapper | Đánh dấu ready khi chưa xác nhận |
+| `auth_expired` | Cookie Collabs chết, profile không tự chọn được account | `ap_session --identity N` (tool tự bấm account + bỏ passkey); nếu hiện form password, kiểm tra `SHOPIFY_SHOP_PW` | Đóng tab, tạo account mới |
+| `gpm_unavailable` | GPM từ chối start profile (proxy tạm thời) | Chờ 20–30s rồi chạy lại đúng ID; nếu lặp, `sp_release.py --all` rồi `sp_ipcheck` | Tạo profile mới |
+| `quota` | Hết 10 application/tuần | Chờ cửa sổ 7 ngày trượt; không tăng `--max-apply` | Nộp thêm bằng account khác cho cùng brand |
 
 ## 3. Bậc thang phục hồi (khi `next_action` chưa đủ)
 
@@ -101,6 +111,8 @@ Chọn bậc theo triệu chứng, không chạy tuần tự máy móc: tab tr�
 | Khoá profile, focus mutex, DB WAL, stagger/jitter, metrics | `runtime_pool.py`, `runtime_metrics.py`, `sp_run/ig_run --workers` |
 | Mua token tuần tự toàn cục, giữ `token_pending` khi mua mơ hồ | `ig/buy.py`, `ig/pipeline.py` |
 | Trả browser của ID đã xong để mở khoá proxy session | `sp_release.py` |
+| Chọn account Shopify đã nhớ + bỏ passkey khi mint session Collabs | `ap/session.py` (`_establish_session`) |
+| Điền profile một lần qua API, đọc lại xác nhận, ghi `creator_profiles` | `ap_profile.py`, `ap/profile.py` |
 
 ## 7. Trước khi chạy một dải mới (chạy đúng 4 lệnh này)
 
@@ -122,7 +134,7 @@ Chạy **1–2 ID trước**; chỉ chạy cả dải khi 2 ID đó qua sạch. 
 - Link xác minh email dùng một lần; mở lại chỉ nhận "link is invalid".
 - Instagram đổi chữ liên tục ("professional profile"→"account", "creator profile is ready"→"account is ready"). So khớp chuỗi là nợ; ưu tiên host+path+role.
 - Tab cũ `/accounts/suspended` làm runner chọn sai luồng → phải parking trước.
-- **Giới hạn hard session của proxy ~10–11 đồng thời, có thể kèm quota ngày**: mở thêm profile trả `ProxyCheckFailed`; stop browser ID đã xong (`sp_release.py`) giải phóng slot nhưng không phải lúc nào cũng đủ. RAM đỉnh khi mở 20+ profile đo được ~19,8 GB. Đây là nút cổ chai thật của 50/ngày, không phải tốc độ màn hình.
+- **GPM pre-start proxy check là false-negative**: mở thêm profile có thể trả `ProxyCheckFailed` dù proxy sống (Evomi không giới hạn session). Runner dùng `skip_proxy_check`; mở tay dùng `gpm_open.py` — đừng kết luận proxy chết từ log này. Nút chặn thật là RAM (~19,8 GB khi 20+ browser) và race start/stop, không phải số hard session.
 - Tab Collabs/IG thường ở **background**; Playwright pointer click chờ animation frame nên timeout. Dùng `el.click()` trong trang (đã áp cho Connect, onboarding, consent).
 - Màn IG profile thường có chữ "Complete your profile"; chỉ coi là `profile_prompt` khi path đang onboarding, nếu không sẽ phục hồi sai.
 

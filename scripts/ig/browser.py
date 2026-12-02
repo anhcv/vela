@@ -78,18 +78,26 @@ def capture(page, identity_id, label):
 
 
 def clear_instagram_cookies(context, page):
-    from playwright.sync_api import Error as PlaywrightError
+    """Delete every Instagram cookie before a new token import.
 
-    client = context.new_cdp_session(page)
-    for cookie in context.cookies():
-        if "instagram.com" not in (cookie.get("domain") or "").casefold():
-            continue
+    Playwright's filtered clear_cookies is fast and does not need CDP calls that
+    can hang on a half-closed page. Cover host-only and domain-wide variants.
+    """
+    for domain in (".instagram.com", "instagram.com", "www.instagram.com"):
         try:
-            client.send("Network.deleteCookies", {
-                "name": cookie["name"], "domain": cookie["domain"], "path": cookie["path"],
-            })
-        except PlaywrightError:
+            context.clear_cookies(domain=domain)
+        except Exception:
             continue
+    remaining = [cookie for cookie in context.cookies("https://www.instagram.com")
+                 if "instagram.com" in (cookie.get("domain") or "").casefold()]
+    if remaining:
+        # A host-only cookie can survive a domain filter; delete by exact name.
+        for cookie in remaining:
+            try:
+                context.clear_cookies(name=cookie["name"], domain=cookie["domain"],
+                                      path=cookie.get("path") or "/")
+            except Exception:
+                continue
 
 
 def wait_for_collabs(page, timeout=45):
