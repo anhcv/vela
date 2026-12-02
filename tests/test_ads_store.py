@@ -1,9 +1,12 @@
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from vela.ads import store
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from vela.ads import store  # noqa: E402
 
 
 class StoreTests(unittest.TestCase):
@@ -18,13 +21,14 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(store.DEFAULT_PATH.is_absolute())
 
     def test_schema_is_current_with_all_tables(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 4)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0],
+                         store.SCHEMA_VERSION)
         tables = {row[0] for row in self.db.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}
         for name in ("launch_approvals", "report_coverage", "report_watermarks",
                      "deployment_intents", "guard_events", "offer_versions", "runs"):
             self.assertIn(name, tables)
-        self.assertEqual(len(tables), 22)
+        self.assertEqual(len(tables), 23)
 
     def test_init_is_idempotent(self):
         self.db.close()
@@ -79,7 +83,8 @@ class StoreTests(unittest.TestCase):
         raw.close()
         db = store.connect(legacy, init=True)
         try:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],
+                             store.SCHEMA_VERSION)
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("INSERT INTO offers(id,partnership_id,creator_id,brand_id,status)"
                            " VALUES('o','p','c','b','bogus')")
@@ -121,7 +126,8 @@ class StoreTests(unittest.TestCase):
         try:
             columns = {row[1] for row in upgraded.execute("PRAGMA table_info(aff_snapshots)")}
             self.assertIn("capture_id", columns)
-            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0],
+                             store.SCHEMA_VERSION)
         finally:
             upgraded.close()
 

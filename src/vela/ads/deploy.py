@@ -29,6 +29,7 @@ MICROS = 1_000_000
 TEMP_BUDGET = -1
 TEMP_CAMPAIGN = -2
 TEMP_AD_GROUP_BASE = -10
+TEMP_ASSET_BASE = -30
 CAMPAIGN_NAME = re.compile(r"^VL-[A-Za-z0-9 _-]{1,120}$")
 CAMPAIGN_ID = re.compile(r"^[0-9]{1,20}$")
 
@@ -74,8 +75,18 @@ AD_QUERY = """
 SELECT ad_group.id, ad_group.name, ad_group_ad.ad.final_urls,
        ad_group_ad.ad.responsive_search_ad.headlines,
        ad_group_ad.ad.responsive_search_ad.descriptions,
+       ad_group_ad.ad.path1, ad_group_ad.ad.path2, ad_group_ad.ad_strength,
        ad_group_ad.status
 FROM ad_group_ad
+WHERE campaign.id = %s
+"""
+ASSET_QUERY = """
+SELECT campaign_asset.field_type,
+       asset.sitelink_asset.link_text,
+       asset.sitelink_asset.description1,
+       asset.sitelink_asset.description2,
+       asset.callout_asset.callout_text
+FROM campaign_asset
 WHERE campaign.id = %s
 """
 
@@ -128,6 +139,13 @@ def build_operations(payload: dict, customer_id: str) -> list:
                           "Blueprint validation failed: "
                           + ", ".join(error["code"] for error in errors))
     campaign = payload["campaign"]
+    deployable = [group for group in payload["ad_groups"] if group.get("deployable")]
+    if not deployable:
+        reasons = sorted({group.get("withhold_reason") or "unknown"
+                          for group in payload["ad_groups"]})
+        raise DeployError("no_deployable_tier",
+                          "No tier is deployable at this bid cap (" + ", ".join(reasons)
+                          + ").", exit_code=2)
     name = _validate_name(campaign["name"])
     budget_resource = _resource(customer, "campaignBudgets", TEMP_BUDGET)
     campaign_resource = _resource(customer, "campaigns", TEMP_CAMPAIGN)
@@ -162,7 +180,7 @@ def build_operations(payload: dict, customer_id: str) -> list:
         }}},
     ]
     ad_groups = {}
-    for index, group in enumerate(payload["ad_groups"]):
+    for index, group in enumerate(deployable):
         temporary = TEMP_AD_GROUP_BASE - index
         ad_groups[group["key"]] = temporary
         operations.append({"adGroupOperation": {"create": {
@@ -171,7 +189,7 @@ def build_operations(payload: dict, customer_id: str) -> list:
             "campaign": campaign_resource,
             "status": "ENABLED",
             "type": "SEARCH_STANDARD",
-            "cpcBidMicros": bid_micros,
+            "cpcBidMicros": str(int(group["cpc_bid_vnd"]) * MICROS),
         }}})
     operations.append({"campaignCriterionOperation": {"create": {
         "campaign": campaign_resource,
@@ -181,7 +199,7 @@ def build_operations(payload: dict, customer_id: str) -> list:
         "campaign": campaign_resource,
         "language": {"languageConstant": ENGLISH},
     }}})
-    for group in payload["ad_groups"]:
+    for group in deployable:
         ad_group_resource = _resource(customer, "adGroups", ad_groups[group["key"]])
         for keyword in group["keywords"]:
             operations.append({"adGroupCriterionOperation": {"create": {
@@ -189,7 +207,6 @@ def build_operations(payload: dict, customer_id: str) -> list:
                 "status": "ENABLED",
                 "keyword": {"text": keyword["text"],
                             "matchType": keyword["match_type"]},
-                "cpcBidMicros": bid_micros,
             }}})
     for negative in payload["negative_keywords"]:
         operations.append({"campaignCriterionOperation": {"create": {
@@ -197,7 +214,7 @@ def build_operations(payload: dict, customer_id: str) -> list:
             "negative": True,
             "keyword": {"text": negative, "matchType": "PHRASE"},
         }}})
-    for group in payload["ad_groups"]:
+    for group in deployable:
         ad_group_resource = _resource(customer, "adGroups", ad_groups[group["key"]])
         for rsa in group["rsas"]:
             operations.append({"adGroupAdOperation": {"create": {
@@ -206,11 +223,51 @@ def build_operations(payload: dict, customer_id: str) -> list:
                 "ad": {
                     "finalUrls": [rsa["final_url"]],
                     "responsiveSearchAd": {
+                        "path1": rsa.get("path1", ""),
+                        "path2": rsa.get("path2", ""),
                         "headlines": [{"text": text} for text in rsa["headlines"]],
                         "descriptions": [{"text": text} for text in rsa["descriptions"]],
                     },
                 },
             }}})
+    operations.extend(_asset_operations(payload, customer, campaign_resource))
+    return operations
+
+
+def _asset_operations(payload: dict, customer: str, campaign_resource: str) -> list:
+    """Sitelinks and callouts are campaign-level assets with their own link."""
+    assets = payload.get("assets") or {}
+    final_url = str((payload.get("offer") or {}).get("link") or "").strip()
+    operations, index = [], 0
+    for entry in assets.get("sitelinks") or []:
+        index += 1
+        resource = _resource(customer, "assets", TEMP_ASSET_BASE - index)
+        operations.append({"assetOperation": {"create": {
+            "resourceName": resource,
+            "finalUrls": [final_url],
+            "sitelinkAsset": {
+                "linkText": entry.get("text", ""),
+                "description1": entry.get("description1", ""),
+                "description2": entry.get("description2", ""),
+            },
+        }}})
+        operations.append({"campaignAssetOperation": {"create": {
+            "campaign": campaign_resource,
+            "asset": resource,
+            "fieldType": "SITELINK",
+        }}})
+    for text in assets.get("callouts") or []:
+        index += 1
+        resource = _resource(customer, "assets", TEMP_ASSET_BASE - index)
+        operations.append({"assetOperation": {"create": {
+            "resourceName": resource,
+            "calloutAsset": {"calloutText": text},
+        }}})
+        operations.append({"campaignAssetOperation": {"create": {
+            "campaign": campaign_resource,
+            "asset": resource,
+            "fieldType": "CALLOUT",
+        }}})
     return operations
 
 
@@ -302,6 +359,7 @@ def read_snapshot(client, customer_id: str, campaign_id: str,
         "geo": [],
         "languages": [],
         "ads": [],
+        "assets": [],
     }
     group_rows = client.search(cid, AD_GROUP_QUERY % campaign_id,
                                login_customer_id=login_customer_id)
@@ -355,9 +413,23 @@ def read_snapshot(client, customer_id: str, campaign_id: str,
                           if isinstance(item, dict)],
             "descriptions": [item.get("text", "") for item in rsa.get("descriptions") or []
                              if isinstance(item, dict)],
+            "path1": ad.get("path1", ""),
+            "path2": ad.get("path2", ""),
+            "strength": ad_group_ad.get("adStrength", ""),
             "final_urls": list(ad.get("finalUrls") or []),
             "status": ad_group_ad.get("status", ""),
         })
+    for row in client.search(cid, ASSET_QUERY % campaign_id,
+                             login_customer_id=login_customer_id):
+        link = row.get("sitelinkAsset") or {}
+        callout = row.get("calloutAsset") or {}
+        snapshot["assets"].append({
+            "field": str(row.get("fieldType") or ""),
+            "text": str(link.get("linkText") or callout.get("calloutText") or ""),
+            "description1": str(link.get("description1") or ""),
+            "description2": str(link.get("description2") or ""),
+        })
+    snapshot["assets"].sort(key=lambda item: (item["field"], item["text"]))
     snapshot["keywords"].sort(key=lambda item: (item["ad_group"], item["text"]))
     snapshot["negatives"].sort(key=lambda item: item["text"])
     snapshot["geo"] = sorted(snapshot["geo"])
@@ -393,7 +465,8 @@ def compare_snapshot(snapshot: dict, payload: dict) -> list:
     diff("campaign.geo", True, US_GEO in snapshot["geo"])
     diff("campaign.language", True, ENGLISH in snapshot["languages"])
 
-    expected_groups = {group["name"]: expected_bid for group in payload["ad_groups"]}
+    tiers = [group for group in payload["ad_groups"] if group.get("deployable")]
+    expected_groups = {group["name"]: int(group["cpc_bid_vnd"]) * MICROS for group in tiers}
     diff("ad_groups.names", sorted(expected_groups), sorted(snapshot["ad_groups"]))
     for name, bid in expected_groups.items():
         found = snapshot["ad_groups"].get(name) or {}
@@ -401,8 +474,9 @@ def compare_snapshot(snapshot: dict, payload: dict) -> list:
         diff("ad_group." + name + ".cpc_bid_micros", bid, found.get("cpc_bid_micros"))
 
     expected_keywords = sorted(
-        (group["name"], keyword["text"], keyword["match_type"], expected_bid)
-        for group in payload["ad_groups"] for keyword in group["keywords"])
+        (group["name"], keyword["text"], keyword["match_type"],
+         int(group["cpc_bid_vnd"]) * MICROS)
+        for group in tiers for keyword in group["keywords"])
     actual_keywords = sorted(
         (item["ad_group"], item["text"], item["match_type"], item["cpc_bid_micros"])
         for item in snapshot["keywords"])
@@ -415,14 +489,26 @@ def compare_snapshot(snapshot: dict, payload: dict) -> list:
 
     expected_ads = sorted(
         (group["name"], tuple(sorted(rsa["headlines"])),
-         tuple(sorted(rsa["descriptions"])), rsa["final_url"])
-        for group in payload["ad_groups"] for rsa in group["rsas"])
+         tuple(sorted(rsa["descriptions"])), rsa.get("path1", ""), rsa.get("path2", ""),
+         rsa["final_url"])
+        for group in tiers for rsa in group["rsas"])
     actual_ads = sorted(
         (item["ad_group"], tuple(sorted(item["headlines"])),
-         tuple(sorted(item["descriptions"])),
+         tuple(sorted(item["descriptions"])), item.get("path1", ""), item.get("path2", ""),
          (item["final_urls"][0] if item["final_urls"] else ""))
         for item in snapshot["ads"])
     diff("ads", expected_ads, actual_ads)
+
+    assets = payload.get("assets") or {}
+    if assets:
+        expected_assets = sorted(
+            [("SITELINK", entry["text"], entry.get("description1", ""),
+              entry.get("description2", "")) for entry in assets.get("sitelinks") or []]
+            + [("CALLOUT", text, "", "") for text in assets.get("callouts") or []])
+        actual_assets = sorted(
+            (item["field"], item["text"], item["description1"], item["description2"])
+            for item in snapshot.get("assets") or [])
+        diff("assets", expected_assets, actual_assets)
     return differences[:50]
 
 

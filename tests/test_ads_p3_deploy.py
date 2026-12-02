@@ -25,27 +25,41 @@ class DeployUnitTests(unittest.TestCase):
         conn = ads_db(Path(tmp.name) / "ads.sqlite3")
         self.addCleanup(conn.close)
         stored = stored_blueprint(conn)
-        operations = deploy.build_operations(stored["payload"], CUSTOMER)
-        self.assertEqual(len(operations), 75)
+        payload = stored["payload"]
+        operations = deploy.build_operations(payload, CUSTOMER)
+        tiers = [group for group in payload["ad_groups"] if group["deployable"]]
+        assets = payload["assets"]
+        self.assertEqual(len(tiers), 1)
+        self.assertEqual(len(operations),
+                         2 + len(tiers) + 2
+                         + sum(len(group["keywords"]) for group in tiers)
+                         + len(payload["negative_keywords"]) + len(tiers)
+                         + 2 * len(assets["sitelinks"]) + 2 * len(assets["callouts"]))
         budget = operations[0]["campaignBudgetOperation"]["create"]
         self.assertEqual(budget["amountMicros"], "450000000000")
         campaign = operations[1]["campaignOperation"]["create"]
         self.assertEqual(campaign["status"], "PAUSED")
-        self.assertEqual(campaign["name"], "VL-J4Y-US-SRCH-PROD-V01")
+        self.assertEqual(campaign["name"], "VL-J4Y-US-SRCH-PROD-V02")
         self.assertEqual(campaign["startDateTime"], "2026-12-03 00:00:00")
         self.assertEqual(campaign["endDateTime"], "2026-12-09 23:59:59")
         self.assertFalse(campaign["networkSettings"]["targetContentNetwork"])
         self.assertEqual(operations[2]["adGroupOperation"]["create"]["cpcBidMicros"],
-                         "500000000")
+                         "400000000")
         self.assertIn({"campaignCriterionOperation": {"create": {
             "campaign": "customers/" + CUSTOMER + "/campaigns/-2",
             "location": {"geoTargetConstant": "geoTargetConstants/2840"}}}}, operations)
         keywords = [item for item in operations if "adGroupCriterionOperation" in item]
-        self.assertEqual(len(keywords), 50)
-        self.assertTrue(all(item["adGroupCriterionOperation"]["create"]["cpcBidMicros"]
-                            == "500000000" for item in keywords))
+        self.assertEqual(len(keywords), 3)
+        self.assertTrue(all("cpcBidMicros"
+                            not in item["adGroupCriterionOperation"]["create"]
+                            for item in keywords))
         ads = [item for item in operations if "adGroupAdOperation" in item]
-        self.assertEqual(len(ads), 6)
+        self.assertEqual(len(ads), 1)
+        self.assertEqual(ads[0]["adGroupAdOperation"]["create"]["ad"]
+                         ["responsiveSearchAd"]["path1"], "shop")
+        self.assertEqual(len([item for item in operations if "assetOperation" in item]), 10)
+        self.assertEqual(len([item for item in operations
+                              if "campaignAssetOperation" in item]), 10)
 
     def test_intent_key_is_stable_and_checksum_scoped(self):
         first = deploy.intent_key(CUSTOMER, "production", "pilot", "abc")
@@ -81,7 +95,8 @@ class DeployStageTests(unittest.TestCase):
         result = deploy.stage(self.conn, client, self.stored, customer_id=CUSTOMER,
                               commit=False)
         self.assertTrue(result["planned"])
-        self.assertEqual(result["operations"], 75)
+        self.assertEqual(result["operations"],
+                         len(deploy.build_operations(self.payload, CUSTOMER)))
         self.assertEqual(self.counts(), (0, 0, 0))
         self.assertEqual([call["kind"] for call in client.calls], ["search", "validate"])
 
@@ -103,7 +118,8 @@ class DeployStageTests(unittest.TestCase):
         self.assertEqual(result["campaign_id"], CAMPAIGN_ID)
         self.assertEqual([call["kind"] for call in client.calls],
                          ["search", "validate", "commit", "search", "search",
-                          "search", "search", "search", "search", "search"])
+                          "search", "search", "search", "search", "search",
+                          "search"])
         intent = self.conn.execute("SELECT * FROM deployment_intents").fetchone()
         self.assertEqual(intent["state"], "committed")
         self.assertEqual(self.conn.execute(
@@ -226,7 +242,8 @@ class DeployCliTests(unittest.TestCase):
                                               self.stored["blueprint_id"]])
         self.assertEqual(code, 0)
         self.assertEqual(payload["run"], 71)
-        self.assertEqual(payload["results"][0]["operations"], 75)
+        self.assertEqual(payload["results"][0]["operations"],
+                         len(deploy.build_operations(self.stored["payload"], CUSTOMER)))
 
     def test_cli_stage_plan_then_commit(self):
         client = FakeDeployClient(self.snapshot)

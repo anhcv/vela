@@ -10,7 +10,9 @@ for _path in (ROOT / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from vela.ads import blueprint, econ, keywords, offer, store  # noqa: E402
+from ads_p2_support import (add_offer, cheap_items, copy_by_group,  # noqa: E402
+                            fixture_items, keyword_set)
+from vela.ads import blueprint, econ, offer  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "ads" / "jeans_us_keywords.csv"
 CUSTOMER = "2600015713"
@@ -19,36 +21,29 @@ CAMPAIGN_RESOURCE = "customers/" + CUSTOMER + "/campaigns/" + CAMPAIGN_ID
 START, END = "2026-12-03", "2026-12-09"
 
 
-def stored_blueprint(conn, campaign_name=None):
-    conn.execute(
-        "INSERT INTO offers(id, partnership_id, creator_id, brand_id, brand_name,"
-        " store_id, status) VALUES('offer-10553191','10553191','creator-0015',"
-        "'brand-1','Jeans4you.shop','130878','open')")
-    conn.execute(
-        "INSERT INTO offer_versions(id, offer_id, link, link_state, link_observed_at,"
-        " currency, holding_days, commission_json, checksum, effective_from)"
-        " VALUES('offer-10553191-v1','offer-10553191',"
-        "'https://jeans4you.shop/VATHUD6740','retained',NULL,'USD',30,"
-        "'[{\"type\":\"PERCENTAGE\",\"value\":10.0}]','sum-1',"
-        "'2026-12-01T00:00:00Z')")
+def stored_blueprint(conn, campaign_name=None, items=None, **kwargs):
+    add_offer(conn)
     item = offer.load_offer(conn, "10553191")
-    items = keywords.parse_csv(FIXTURE.read_text(encoding="utf-8-sig"))
-    keyword_payload = keywords.build_set(
-        item["offer_id"], items, source="fixture", metric_type="search_volume",
-        fetched_at="2026-12-02")
-    keyword_set = keywords.load_set(
-        conn, keywords.store_set(conn, keyword_payload)["id"])
+    items = items if items is not None else cheap_items()
+    stored_set = keyword_set(conn, item, items)
     economics = econ.evaluate(item, 1_785_000)
-    payload = blueprint.build(item, keyword_set, economics, start_date=START,
-                              end_date=END, campaign_name_value=campaign_name)
+    copy = copy_by_group(item, items)
+    payload = blueprint.build(item, stored_set, economics, facts=kwargs.pop("facts", None)
+                              or __import__("ads_p2_support").FACTS,
+                              copy_by_group=copy,
+                              copy_meta={"source": "ai", "provider_source": "ai",
+                                         "model": "test", "page_hash": "hash-jeans"},
+                              start_date=START, end_date=END,
+                              campaign_name_value=campaign_name, **kwargs)
     stored = blueprint.store_blueprint(conn, payload)
     return blueprint.load_blueprint(conn, stored["blueprint_id"])
 
 
 def matching_snapshot(payload):
-    campaign = payload["campaign"]
+    tiers = [group for group in payload["ad_groups"] if group.get("deployable")]
     id_by_name = {group["name"]: str(index + 1)
-                  for index, group in enumerate(payload["ad_groups"])}
+                  for index, group in enumerate(tiers)}
+    campaign = payload["campaign"]
     snapshot = {
         "campaign": {
             "id": CAMPAIGN_ID, "name": campaign["name"], "status": "PAUSED",
@@ -59,20 +54,31 @@ def matching_snapshot(payload):
             "target_google_search": True, "target_search_network": False,
             "target_content_network": False, "target_partner_search_network": False,
         },
-        "ad_groups": {group["name"]: {"status": "ENABLED", "cpc_bid_micros": 500_000_000}
-                      for group in payload["ad_groups"]},
+        "ad_groups": {group["name"]: {"status": "ENABLED",
+                                      "cpc_bid_micros": group["cpc_bid_vnd"] * 1_000_000}
+                      for group in tiers},
         "keywords": [{"ad_group": group["name"], "text": keyword["text"],
                       "match_type": keyword["match_type"],
-                      "cpc_bid_micros": 500_000_000, "status": "ENABLED"}
-                     for group in payload["ad_groups"] for keyword in group["keywords"]],
+                      "cpc_bid_micros": group["cpc_bid_vnd"] * 1_000_000,
+                      "status": "ENABLED"}
+                     for group in tiers for keyword in group["keywords"]],
         "negatives": [{"text": item, "match_type": "PHRASE"}
                       for item in payload["negative_keywords"]],
         "geo": ["geoTargetConstants/2840"],
         "languages": ["languageConstants/1000"],
         "ads": [{"ad_group": group["name"], "headlines": list(rsa["headlines"]),
                  "descriptions": list(rsa["descriptions"]),
+                 "path1": rsa.get("path1", ""), "path2": rsa.get("path2", ""),
+                 "strength": "GOOD",
                  "final_urls": [rsa["final_url"]], "status": "ENABLED"}
-                for group in payload["ad_groups"] for rsa in group["rsas"]],
+                for group in tiers for rsa in group["rsas"]],
+        "assets": ([{"field": "SITELINK", "text": entry["text"],
+                     "description1": entry.get("description1") or "",
+                     "description2": entry.get("description2") or ""}
+                    for entry in (payload.get("assets") or {}).get("sitelinks") or []]
+                   + [{"field": "CALLOUT", "text": text, "description1": "",
+                       "description2": ""}
+                      for text in (payload.get("assets") or {}).get("callouts") or []]),
     }
     snapshot["_ids"] = id_by_name
     return snapshot
@@ -138,6 +144,13 @@ class FakeDeployClient:
                 },
                 "campaignBudget": {"amountMicros": str(campaign["budget_micros"])},
             }]
+        if "FROM campaign_asset" in query:
+            return [{"fieldType": item["field"],
+                     "sitelinkAsset": {"linkText": item["text"],
+                                       "description1": item["description1"],
+                                       "description2": item["description2"]},
+                     "calloutAsset": {"calloutText": item["text"]}}
+                    for item in snapshot.get("assets") or []]
         if "ad_group_criterion" in query:
             return [{"adGroup": {"id": self._ids[item["ad_group"]],
                                  "name": item["ad_group"]},
@@ -162,10 +175,12 @@ class FakeDeployClient:
                                  "name": item["ad_group"]},
                      "adGroupAd": {"ad": {
                          "finalUrls": item["final_urls"],
+                         "path1": item["path1"], "path2": item["path2"],
                          "responsiveSearchAd": {
                              "headlines": [{"text": text} for text in item["headlines"]],
                              "descriptions": [{"text": text}
                                               for text in item["descriptions"]]}},
+                         "adStrength": item["strength"],
                          "status": item["status"]}}
                     for item in snapshot["ads"]]
         if "FROM ad_group" in query:
