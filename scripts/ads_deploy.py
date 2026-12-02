@@ -76,6 +76,41 @@ def command_validate(args):
     return payload, 0
 
 
+def command_release(args):
+    result = deploy.release(args.connection, args.client, customer_id=args.customer,
+                            campaign_id=args.campaign, reason=args.reason or "manual",
+                            login_customer_id=args.login_customer_id,
+                            commit=args.commit)
+    payload = report.envelope(
+        TOOL, ok=1, total=1, skipped=0,
+        scope={"campaign": args.campaign, "customer": args.customer},
+        results=[result], checkpoint={"released": result["released"]})
+    print("ads_deploy release: " + ("released" if result["released"] else "planned")
+          + " binding " + str(result["binding_id"]), file=sys.stderr)
+    return payload, 0
+
+
+def command_adopt(args):
+    stored = blueprint.load_blueprint(args.connection, args.blueprint)
+    result = deploy.adopt(args.connection, args.client, stored,
+                          customer_id=args.customer, campaign_id=args.campaign,
+                          login_customer_id=args.login_customer_id,
+                          commit=args.commit)
+    code = 0 if (result.get("bound") or result.get("planned")
+                 and result.get("matches")) else 1
+    if result.get("needs_human"):
+        code = 2
+    payload = report.envelope(
+        TOOL, ok=1 if code == 0 else 0, total=1,
+        skipped=1 if result.get("bound") else 0,
+        scope={"blueprint": stored["blueprint_id"], "campaign": args.campaign},
+        results=[result],
+        checkpoint={"campaign_id": args.campaign, "matches": result.get("matches")})
+    print("ads_deploy adopt: matches=" + str(result.get("matches"))
+          + (" bound" if result.get("bound") else ""), file=sys.stderr)
+    return payload, code
+
+
 def command_stage(args):
     stored = blueprint.load_blueprint(args.connection, args.blueprint)
     result = deploy.stage(
@@ -160,13 +195,16 @@ def command_readback(args):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["validate", "stage", "readback"])
+    parser.add_argument("command", choices=["validate", "stage", "adopt", "release",
+                                            "readback"])
     parser.add_argument("--blueprint", help="blueprint id or offer id")
     parser.add_argument("--campaign", help="campaign id for readback")
     parser.add_argument("--customer", help="customer id (default: GOOGLE_ADS_CUSTOMER_ID)")
     parser.add_argument("--login-customer-id", help="MCC id used as login-customer-id")
     parser.add_argument("--commit", action="store_true",
                         help="stage really mutates; without it stage is validate-only")
+    parser.add_argument("--reason", default="manual",
+                        help="why the binding is being retired")
     parser.add_argument("--env", help="path to .env")
     parser.add_argument("--db", help="Ads database path (default: repository .local)")
     parser.add_argument("--json", action="store_true",
@@ -176,6 +214,10 @@ def main():
         parser.error(args.command + " needs --blueprint")
     if args.command == "readback" and not (args.blueprint or args.campaign):
         parser.error("readback needs --blueprint or --campaign")
+    if args.command == "adopt" and not (args.blueprint and args.campaign):
+        parser.error("adopt needs --blueprint and --campaign")
+    if args.command == "release" and not args.campaign:
+        parser.error("release needs --campaign")
 
     started = report.timestamp()
     scope = args.blueprint or args.campaign or args.command
@@ -191,6 +233,7 @@ def main():
         args.connection = connection
         args.blueprint_payload = None
         handlers = {"validate": command_validate, "stage": command_stage,
+                    "adopt": command_adopt, "release": command_release,
                     "readback": command_readback}
         payload, code = handlers[args.command](args)
     except config.ConfigError as exc:

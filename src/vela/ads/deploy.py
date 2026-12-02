@@ -77,13 +77,14 @@ AD_QUERY = """
 SELECT ad_group.id, ad_group.name, ad_group_ad.ad.final_urls,
        ad_group_ad.ad.responsive_search_ad.headlines,
        ad_group_ad.ad.responsive_search_ad.descriptions,
-       ad_group_ad.ad.path1, ad_group_ad.ad.path2, ad_group_ad.ad_strength,
+       ad_group_ad.ad.responsive_search_ad.path1,
+       ad_group_ad.ad.responsive_search_ad.path2, ad_group_ad.ad_strength,
        ad_group_ad.status
 FROM ad_group_ad
 WHERE campaign.id = %s
 """
 ASSET_QUERY = """
-SELECT campaign_asset.field_type,
+SELECT campaign.id, campaign_asset.field_type,
        asset.type,
        asset.sitelink_asset.link_text,
        asset.sitelink_asset.description1,
@@ -286,23 +287,15 @@ def _asset_operations(payload: dict, customer: str, campaign_resource: str) -> l
             "asset": resource,
             "fieldType": "STRUCTURED_SNIPPET",
         }}})
-    for entry in assets.get("images") or []:
-        data = _image_bytes(entry)
-        if not data:
-            continue
-        index += 1
-        resource = _resource(customer, "assets", TEMP_ASSET_BASE - index)
-        operations.append({"assetOperation": {"create": {
-            "resourceName": resource,
-            "name": "Brand image " + str(index),
-            "imageAsset": {"data": data, "mimeType": entry.get("mime", "")},
-        }}})
-        operations.append({"campaignAssetOperation": {"create": {
-            "campaign": campaign_resource,
-            "asset": resource,
-            "fieldType": "IMAGE",
-        }}})
+    # Image extensions are not linkable to a SEARCH campaign through this API
+    # version: AD_IMAGE, IMAGE, MARKETING_IMAGE and SQUARE_MARKETING_IMAGE are all
+    # refused at validate time (assetLinkError). The image stays in the blueprint
+    # as evidence, and the campaign ships without it.
     return operations
+
+
+MIME_TYPES = {"image/png": "IMAGE_PNG", "image/jpeg": "IMAGE_JPEG",
+              "image/webp": "IMAGE_WEBP", "image/gif": "IMAGE_GIF"}
 
 
 def _image_bytes(entry) -> str:
@@ -409,6 +402,7 @@ def read_snapshot(client, customer_id: str, campaign_id: str,
     group_rows = client.search(cid, AD_GROUP_QUERY % campaign_id,
                                login_customer_id=login_customer_id)
     group_names = {}
+    group_bids = {}
     for row in group_rows:
         group = row.get("adGroup") or {}
         name = group.get("name")
@@ -418,16 +412,19 @@ def read_snapshot(client, customer_id: str, campaign_id: str,
                 "status": group.get("status", ""),
                 "cpc_bid_micros": _int(group.get("cpcBidMicros")),
             }
+            group_bids[str(group.get("id"))] = _int(group.get("cpcBidMicros"))
     for row in client.search(cid, KEYWORD_QUERY % campaign_id,
                              login_customer_id=login_customer_id):
         group = row.get("adGroup") or {}
         criterion = row.get("adGroupCriterion") or {}
         keyword = criterion.get("keyword") or {}
+        inherited = group_bids.get(str(group.get("id")))
         snapshot["keywords"].append({
             "ad_group": group_names.get(str(group.get("id")), group.get("name", "")),
             "text": keyword.get("text", ""),
             "match_type": keyword.get("matchType", ""),
-            "cpc_bid_micros": _int(criterion.get("cpcBidMicros")),
+            # A keyword without its own bid inherits the ad group's.
+            "cpc_bid_micros": _int(criterion.get("cpcBidMicros")) or inherited,
             "status": criterion.get("status", ""),
         })
     for row in client.search(cid, NEGATIVE_QUERY % campaign_id,
@@ -458,20 +455,22 @@ def read_snapshot(client, customer_id: str, campaign_id: str,
                           if isinstance(item, dict)],
             "descriptions": [item.get("text", "") for item in rsa.get("descriptions") or []
                              if isinstance(item, dict)],
-            "path1": ad.get("path1", ""),
-            "path2": ad.get("path2", ""),
+            "path1": rsa.get("path1", ""),
+            "path2": rsa.get("path2", ""),
             "strength": ad_group_ad.get("adStrength", ""),
             "final_urls": list(ad.get("finalUrls") or []),
             "status": ad_group_ad.get("status", ""),
         })
     for row in client.search(cid, ASSET_QUERY % campaign_id,
                              login_customer_id=login_customer_id):
-        link = row.get("sitelinkAsset") or {}
-        callout = row.get("calloutAsset") or {}
-        snippet = row.get("structuredSnippetAsset") or {}
+        wrapper = row.get("campaignAsset") or {}
+        asset = row.get("asset") or {}
+        link = asset.get("sitelinkAsset") or {}
+        callout = asset.get("calloutAsset") or {}
+        snippet = asset.get("structuredSnippetAsset") or {}
         snapshot["assets"].append({
-            "field": str(row.get("fieldType") or ""),
-            "asset_type": str((row.get("asset") or {}).get("type") or ""),
+            "field": str(wrapper.get("fieldType") or ""),
+            "asset_type": str(asset.get("type") or ""),
             "text": str(link.get("linkText") or callout.get("calloutText") or ""),
             "description1": str(link.get("description1") or ""),
             "description2": str(link.get("description2") or ""),
@@ -502,10 +501,12 @@ def compare_snapshot(snapshot: dict, payload: dict) -> list:
     diff("campaign.status", "PAUSED", actual.get("status"))
     diff("campaign.budget_micros", int(campaign["budget_amount_vnd"]) * MICROS,
          actual.get("budget_micros"))
-    diff("campaign.start_date", _start_datetime(campaign["start_date"]),
-         actual.get("start_date"))
-    diff("campaign.end_date", _end_datetime(campaign["end_date"]),
-         actual.get("end_date"))
+    # Google may round a start that is already in the past to the creation moment,
+    # so the date is the contract, not the minute.
+    diff("campaign.start_date", campaign["start_date"],
+         str(actual.get("start_date") or "")[:10])
+    diff("campaign.end_date", campaign["end_date"],
+         str(actual.get("end_date") or "")[:10])
     diff("campaign.target_google_search", True, actual.get("target_google_search"))
     diff("campaign.target_search_network", False, actual.get("target_search_network"))
     diff("campaign.target_content_network", False, actual.get("target_content_network"))
@@ -564,11 +565,9 @@ def compare_snapshot(snapshot: dict, payload: dict) -> list:
             for item in snapshot.get("assets") or []
             if item["field"] != "IMAGE")
         diff("assets", sorted(expected_assets), actual_assets)
-        expected_images = len(assets.get("images") or [])
-        actual_images = sum(1 for item in snapshot.get("assets") or []
-                            if item["field"] == "IMAGE")
-        if expected_images:
-            diff("assets.images", min(expected_images, 1), min(actual_images, 1))
+        # Images are recorded in the blueprint but cannot be linked to a SEARCH
+        # campaign in this API version, so they are not part of the read-back
+        # contract.
     return differences[:50]
 
 
@@ -787,6 +786,83 @@ def stage(conn, client, blueprint_row: dict, *, customer_id: str,
     result["reconciled"] = reconciled
     result["intent_key"] = key
     return result
+
+
+def adopt(conn, client, blueprint_row: dict, *, customer_id: str, campaign_id: str,
+          login_customer_id=None, commit: bool = False, now: str | None = None) -> dict:
+    """Finish a committed deployment whose read-back previously failed.
+
+    A campaign can exist with a committed intent and no binding when the read-back
+    raised after the mutate. Adoption re-reads the live campaign, refuses to bind
+    if it does not match the blueprint, and only then writes the binding.
+    """
+    payload = blueprint_row["payload"]
+    errors = blueprint.validate_payload(payload)
+    if errors:
+        raise DeployError("blueprint_invalid",
+                          "Blueprint validation failed: "
+                          + ", ".join(error["code"] for error in errors))
+    customer = clean_customer_id(customer_id)
+    key = intent_key(customer, ENVIRONMENT, EXPERIMENT, payload["checksum"])
+    intent = _intent(conn, key)
+    if intent is None:
+        raise DeployError("intent_missing",
+                          "No deployment intent exists for this blueprint.",
+                          exit_code=2)
+    if not CAMPAIGN_ID.fullmatch(str(campaign_id)):
+        raise DeployError("campaign_id_invalid", "Campaign id must be digits.")
+    snapshot = read_snapshot(client, customer, str(campaign_id), login_customer_id)
+    differences = compare_snapshot(snapshot, payload)
+    if not commit:
+        return {"planned": True, "matches": not differences,
+                "differences": differences, "campaign_id": str(campaign_id)}
+    if differences:
+        return {"needs_human": True, "matches": False, "differences": differences,
+                "campaign_id": str(campaign_id),
+                "reason": "readback_mismatch"}
+    result = _finalize(conn, client, payload, key, customer, str(campaign_id),
+                       _resource(customer, "campaigns", str(campaign_id)),
+                       intent["request_id"] or "", 0, login_customer_id,
+                       now or now_iso())
+    result["adopted"] = True
+    result["intent_key"] = key
+    return result
+
+
+def release(conn, client, *, customer_id: str, campaign_id: str, reason: str,
+            login_customer_id=None, commit: bool = False,
+            now: str | None = None) -> dict:
+    """Retire a binding after the live campaign is verified stopped.
+
+    A binding is the promise that this offer version is served by this campaign.
+    Retiring it is only safe when the campaign is no longer ENABLED, so the live
+    status is read first and a mismatch refuses.
+    """
+    customer = clean_customer_id(customer_id)
+    if not CAMPAIGN_ID.fullmatch(str(campaign_id)):
+        raise DeployError("campaign_id_invalid", "Campaign id must be digits.")
+    row = conn.execute(
+        "SELECT * FROM campaign_bindings WHERE customer_id=? AND campaign_id=?"
+        " AND effective_to IS NULL", (customer, str(campaign_id))).fetchone()
+    if row is None:
+        raise DeployError("not_bound", "No active binding for campaign " + str(campaign_id),
+                          exit_code=2)
+    status = ""
+    rows = client.search(customer, "SELECT campaign.id, campaign.status FROM campaign"
+                                   " WHERE campaign.id = " + str(campaign_id),
+                         login_customer_id=login_customer_id)
+    if rows:
+        status = str((rows[0].get("campaign") or {}).get("status") or "")
+    if status == "ENABLED":
+        raise DeployError("campaign_enabled",
+                          "Pause the campaign before retiring its binding.", exit_code=2)
+    stamp = now or now_iso()
+    if commit:
+        conn.execute("UPDATE campaign_bindings SET effective_to=? WHERE id=?",
+                     (stamp, row["id"]))
+    return {"planned": not commit, "released": bool(commit), "binding_id": row["id"],
+            "campaign_id": str(campaign_id), "status": status, "reason": reason,
+            "effective_to": stamp if commit else None}
 
 
 def find_campaign_id_for_blueprint(conn, blueprint_row: dict):

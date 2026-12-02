@@ -153,12 +153,14 @@ def command_draft(args):
 
 
 def command_build(args):
-    item = offer.load_offer(args.connection, args.offer, require_link=True,
-                            require_open=True, require_commission=False)
+    item = offer.load_offer(
+        args.connection, args.offer, require_link=True, require_open=True,
+        require_commission=args.commission_percent is None)
     keyword_set = keywords.load_set(args.connection, args.keyword_set or args.offer)
     facts, copy, meta, images = prepare(args, item, keyword_set)
     economics = econ.evaluate(item, args.aov_vnd,
-                              commission_percent=args.commission_percent)
+                              commission_percent=args.commission_percent,
+                              cvr_floor=args.cvr_floor)
     payload = blueprint.build(
         item, keyword_set, economics, facts=facts, copy=copy, copy_meta=meta,
         images=images, campaign_name_value=args.campaign_name,
@@ -225,6 +227,8 @@ def main():
                         help="brand bid cap in VND (approved: 3,000)")
     parser.add_argument("--floor-cpc", type=int, default=blueprint.FLOOR_CPC_VND,
                         help="bid used when the planner has no estimate")
+    parser.add_argument("--cvr-floor", type=float, default=blueprint.BRAND_CVR_FLOOR,
+                        help="conversion rate the brand tier is underwritten at")
     parser.add_argument("--provider", choices=list(copyai.PROVIDERS))
     parser.add_argument("--model", help="model id (default: VELA_COPY_MODEL or deepseek-chat)")
     parser.add_argument("--refresh-copy", action="store_true",

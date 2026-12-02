@@ -56,8 +56,9 @@ class DeployUnitTests(unittest.TestCase):
                             for item in keywords))
         ads = [item for item in operations if "adGroupAdOperation" in item]
         self.assertEqual(len(ads), 1)
-        self.assertEqual(ads[0]["adGroupAdOperation"]["create"]["ad"]
-                         ["responsiveSearchAd"]["path1"], "shop")
+        self.assertEqual(
+            ads[0]["adGroupAdOperation"]["create"]["ad"]["responsiveSearchAd"]["path1"],
+            "shop")
         expected_assets = (len(assets["sitelinks"]) + len(assets["callouts"])
                            + (1 if assets.get("snippets") else 0)
                            + len(assets.get("images") or []))

@@ -139,7 +139,7 @@ class FakeDeployClient:
                 return []
             return [{"campaign": {"id": campaign["id"], "name": campaign["name"],
                                   "status": campaign["status"]}}]
-        if query.strip().startswith("SELECT campaign.id"):
+        if "campaign_budget.amount_micros" in query:
             return [{
                 "campaign": {
                     "id": campaign["id"], "name": campaign["name"],
@@ -158,14 +158,15 @@ class FakeDeployClient:
                 "campaignBudget": {"amountMicros": str(campaign["budget_micros"])},
             }]
         if "FROM campaign_asset" in query:
-            return [{"fieldType": item["field"],
-                     "asset": {"type": item["asset_type"]},
-                     "sitelinkAsset": {"linkText": item["text"],
-                                       "description1": item["description1"],
-                                       "description2": item["description2"]},
-                     "calloutAsset": {"calloutText": item["text"]},
-                     "structuredSnippetAsset": {"header": item["header"],
-                                                "values": list(item["values"])}}
+            return [{"campaign": {"id": campaign["id"]},
+                     "campaignAsset": {"fieldType": item["field"]},
+                     "asset": {"type": item["asset_type"],
+                               "sitelinkAsset": {"linkText": item["text"],
+                                                 "description1": item["description1"],
+                                                 "description2": item["description2"]},
+                               "calloutAsset": {"calloutText": item["text"]},
+                               "structuredSnippetAsset": {"header": item["header"],
+                                                          "values": list(item["values"])}}}
                     for item in snapshot.get("assets") or []]
         if "ad_group_criterion" in query:
             return [{"adGroup": {"id": self._ids[item["ad_group"]],
@@ -191,8 +192,8 @@ class FakeDeployClient:
                                  "name": item["ad_group"]},
                      "adGroupAd": {"ad": {
                          "finalUrls": item["final_urls"],
-                         "path1": item["path1"], "path2": item["path2"],
                          "responsiveSearchAd": {
+                             "path1": item["path1"], "path2": item["path2"],
                              "headlines": [{"text": text} for text in item["headlines"]],
                              "descriptions": [{"text": text}
                                               for text in item["descriptions"]]}},

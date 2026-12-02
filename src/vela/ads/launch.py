@@ -57,7 +57,8 @@ def prepare(conn, offer_value: str, start: str, end: str, *, customer_id: str,
             daily_cap_vnd: int = DAILY_CAP_VND, bid_cap_vnd: int = BID_CAP_VND,
             total_cap_vnd: int = TOTAL_CAP_VND,
             bid_cap_brand_vnd: int = BID_CAP_BRAND_VND) -> dict:
-    item = offer.load_offer(conn, offer_value, require_link=True)
+    item = offer.load_offer(conn, offer_value, require_link=True,
+                            require_commission=False)
     customer = str(customer_id).strip()
     if not customer.isdigit() or len(customer) != 10:
         raise LaunchError("customer_invalid", "Customer id must be ten digits.")
@@ -149,15 +150,33 @@ def live_numbers(client, customer_id: str, campaign_id: str,
     return budget, bid
 
 
-def campaign_status(client, customer_id: str, campaign_id: str, login_customer_id=None):
-    rows = client.search(
-        customer_id,
-        "SELECT campaign.id, campaign.status FROM campaign WHERE campaign.id = "
-        + str(campaign_id), login_customer_id=login_customer_id)
+WINDOW_QUERY = ("SELECT campaign.id, campaign.status, campaign.start_date_time,"
+                " campaign.end_date_time FROM campaign WHERE campaign.id = %s")
+
+
+def campaign_window(client, customer_id: str, campaign_id: str, login_customer_id=None):
+    """Return (status, start, end) as the account reports them."""
+    rows = client.search(customer_id, WINDOW_QUERY % int(campaign_id),
+                         login_customer_id=login_customer_id)
     if not rows:
         raise LaunchError("campaign_not_found", "Campaign was not found.", exit_code=2)
     campaign = rows[0].get("campaign") or {}
-    return str(campaign.get("status") or "")
+    return (str(campaign.get("status") or ""),
+            str(campaign.get("startDateTime") or ""),
+            str(campaign.get("endDateTime") or ""))
+
+
+def campaign_status(client, customer_id: str, campaign_id: str, login_customer_id=None):
+    return campaign_window(client, customer_id, campaign_id, login_customer_id)[0]
+
+
+def _has_started(start: str) -> bool:
+    """A campaign that already started refuses a new start date."""
+    text = str(start or "").strip()
+    if len(text) < 19:
+        return False
+    now = datetime.now(ZoneInfo(ACCOUNT_TZ)).strftime("%Y-%m-%d %H:%M:%S")
+    return text[:19] <= now
 
 
 def _mutate_campaign(client, customer_id, campaign_id, fields, update_mask,
@@ -198,20 +217,28 @@ def enable(client, conn, campaign_id: str, approval_id: str, envelope_id: str, *
     if guard_state.get("pause_unverified"):
         raise LaunchError("pause_unverified",
                           "An unverified pause blocks enables.", exit_code=2)
-    status = campaign_status(client, customer_id, campaign_id, login_customer_id)
+    status, live_start, live_end = campaign_window(client, customer_id, campaign_id,
+                                                   login_customer_id)
     if status == "ENABLED":
         return {"skipped": True, "reason": "already_enabled", "campaign_id": campaign_id}
     if status != "PAUSED":
         raise LaunchError("campaign_state", "Campaign is not PAUSED.", exit_code=2)
     end = today + timedelta(days=TRANCHE_DAYS - 1)
-    fields = {"status": "ENABLED",
-              "startDateTime": today.isoformat() + " 00:00:00",
-              "endDateTime": end.isoformat() + " 23:59:59"}
-    _mutate_campaign(client, customer_id, campaign_id, fields,
-                     "status,startDateTime,endDateTime", login_customer_id, True)
+    fields = {"status": "ENABLED"}
+    mask = "status"
+    if _has_started(live_start):
+        # The staging start already passed; only the status may change.
+        fields["startDateTime"] = live_start
+        fields["endDateTime"] = live_end or (end.isoformat() + " 23:59:59")
+    else:
+        fields["startDateTime"] = today.isoformat() + " 00:00:00"
+        fields["endDateTime"] = end.isoformat() + " 23:59:59"
+        mask = "status,startDateTime,endDateTime"
+    _mutate_campaign(client, customer_id, campaign_id, fields, mask,
+                     login_customer_id, True)
     try:
-        _mutate_campaign(client, customer_id, campaign_id, fields,
-                         "status,startDateTime,endDateTime", login_customer_id, False)
+        _mutate_campaign(client, customer_id, campaign_id, fields, mask,
+                         login_customer_id, False)
     except api.Transient as exc:
         if not getattr(exc, "unknown_outcome", False):
             raise
