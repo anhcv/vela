@@ -2,6 +2,19 @@
 
 Cập nhật 02/12/2026 10:10. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
+## Google Ads · brand-only schema 3 (03/12/2026 02:35)
+
+Hai campaign brand **đang ENABLED**, dựng theo hướng dẫn mentor 02/12 (chỉ kw brand, 3 kw chính domain/domain rút gọn/tên brand, ≤15 kw, kw nằm trong headline). Báo cáo: [brand ads run](reports/2026-12-03-brand-ads-run.md).
+
+- `24594220042` **VL-AOR-US-SRCH-BRAND-V04** — Art-O-Rama, bid 3.000 VND, 5 kw, 370 lượt/tháng, blueprint `bp-offer-10552801-v03`.
+- `24583108551` **VL-J4Y-US-SRCH-BRAND-V04** — Jeans4you, bid 300 VND (floor), 5 kw, 30 lượt/tháng, blueprint `bp-offer-10553191-v04`.
+- Taylor Mafia `bp-offer-10553084-v04` bị giữ ở `volume_too_low` (0 lượt/tháng) — đúng, không tiêu tiền.
+- Trần: 50.000 VND/ngày mỗi campaign, `bid_cap_brand` 3.000, lứa 7 ngày tới **2026-12-08 23:59:59** NY. Xấu nhất cả lứa **700.000 VND**.
+- Thế hệ cũ `24579313626` (generic 500 VND) và V03 **đã PAUSED**, binding đã retire.
+- **Ad Strength đang PENDING** trên cả hai ad mới (Google chấm sau review); campaign cũ đọc **5 POOR + 1 AVERAGE với 8 headline**.
+- Image extension **không gắn được** cho campaign SEARCH ở v26 (`AD_IMAGE`/`IMAGE`/`MARKETING_IMAGE` đều bị từ chối); snippet bị bỏ vì <3 giá trị có căn cứ.
+- Còn **3 offer JOINED chưa có link** (Zero Waste MVMT, Cross & Crown, arrlea) — merchant chưa cấp, không phải lỗi tool. `ap_sync --all` chạy lại 02:30 vẫn đang chạy khi ghi báo cáo.
+
 ## Google Ads · blueprint schema 2 (03/12/2026)
 
 Engine viết lại theo [phương pháp mentor](../2026-12-02-vela-ads-lean-plan.md): 3 bậc theo CPC trang đầu, **một bid mỗi bậc**, 15 headline + 4 description + Path 1/2 + 6 sitelink + 4 callout mỗi nhóm, copy AI có cache và fallback. Báo cáo đầy đủ: [ads lean run](reports/2026-12-03-ads-lean-run.md).
