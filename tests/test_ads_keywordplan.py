@@ -134,6 +134,55 @@ class SelectTest(unittest.TestCase):
         self.assertEqual(rows[0]["match_type"], "EXACT")
 
 
+class BrandTest(unittest.TestCase):
+    BRAND = "Art-O-Rama Shop"
+    LINK = "https://artoramashop.com?dt_id=3808987"
+
+    def test_the_three_core_variants_are_domain_stem_and_brand(self):
+        self.assertEqual(keywordplan.brand_variants(self.BRAND, self.LINK),
+                         ["artoramashop.com", "artoramashop", "art o rama"])
+
+    def test_core_variants_never_depend_on_the_planner(self):
+        rows = keywordplan.brand_keywords(self.BRAND, self.LINK, [])
+        self.assertEqual([row["keyword"] for row in rows],
+                         ["artoramashop.com", "artoramashop", "art o rama"])
+        self.assertTrue(all(row["search_volume"] == 0 for row in rows))
+
+    def test_brand_keywords_stop_at_fifteen(self):
+        ideas = [{"keyword": "art o rama " + str(index), "search_volume": 100 - index}
+                 for index in range(20)]
+        rows = keywordplan.brand_keywords(self.BRAND, self.LINK, ideas)
+        self.assertEqual(len(rows), 15)
+
+    def test_only_brand_ideas_are_added(self):
+        ideas = [{"keyword": "art o rama t shirts", "search_volume": 40},
+                 {"keyword": "canvas prints", "search_volume": 900}]
+        rows = keywordplan.brand_keywords(self.BRAND, self.LINK, ideas)
+        self.assertIn("art o rama t shirts", [row["keyword"] for row in rows])
+        self.assertNotIn("canvas prints", [row["keyword"] for row in rows])
+
+    def test_hyphen_and_space_forms_are_both_kept(self):
+        ideas = [{"keyword": "art-o-rama", "search_volume": 210}]
+        rows = keywordplan.brand_keywords(self.BRAND, self.LINK, ideas)
+        self.assertIn("art-o-rama", [row["keyword"] for row in rows])
+        self.assertIn("art o rama", [row["keyword"] for row in rows])
+
+    def test_rows_put_the_three_core_words_on_exact(self):
+        rows = keywordplan.brand_rows(self.BRAND, self.LINK, [])
+        self.assertEqual([row["match_type"] for row in rows],
+                         ["EXACT", "EXACT", "EXACT"])
+        self.assertTrue(all(row["ad_group"] == "core_brand" for row in rows))
+
+    def test_rows_use_phrase_after_the_core(self):
+        ideas = [{"keyword": "art o rama t shirts", "search_volume": 40}]
+        rows = keywordplan.brand_rows(self.BRAND, self.LINK, ideas)
+        self.assertEqual(rows[-1]["match_type"], "PHRASE")
+
+    def test_a_missing_link_still_gives_a_brand_keyword(self):
+        self.assertEqual(keywordplan.brand_variants("Jeans4you.shop", ""),
+                         ["jeans4you"])
+
+
 class CsvTest(unittest.TestCase):
     def test_csv_is_written_for_excel_and_reads_back(self):
         rows = [{"keyword": "mom jeans", "match_type": "PHRASE",

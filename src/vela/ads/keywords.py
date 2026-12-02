@@ -35,6 +35,7 @@ GROUP_ALIASES = {
 }
 MIN_PER_GROUP = 3
 MAX_PER_GROUP = 8
+MAX_BRAND_PER_GROUP = 15
 MIN_KEYWORDS = 3
 MAX_KEYWORDS = 24
 REQUIRED_COLUMNS = ("keyword", "match_type", "ad_group", "search_volume",
@@ -137,19 +138,20 @@ def parse_csv(text: str) -> list:
         })
     counts = _counts(items, "ad_group")
     for group, count in counts.items():
-        if not MIN_PER_GROUP <= count <= MAX_PER_GROUP:
+        ceiling = MAX_BRAND_PER_GROUP if group == "core_brand" else MAX_PER_GROUP
+        if not MIN_PER_GROUP <= count <= ceiling:
             raise KeywordError("keyword_group_size",
                                "Ad group " + group + " has " + str(count)
                                + " keywords; keep " + str(MIN_PER_GROUP) + "-"
-                               + str(MAX_PER_GROUP) + ".")
+                               + str(ceiling) + ".")
     if not MIN_KEYWORDS <= len(items) <= MAX_KEYWORDS:
         raise KeywordError("keyword_count_out_of_range",
                            "The set needs " + str(MIN_KEYWORDS) + "-"
                            + str(MAX_KEYWORDS) + " keywords; found " + str(len(items)) + ".")
     match_types = {item["match_type"] for item in items}
-    if match_types != set(MATCH_TYPES):
+    if "EXACT" not in match_types:
         raise KeywordError("match_type_missing",
-                           "The set needs at least one EXACT and one PHRASE keyword.")
+                           "The set needs at least one EXACT keyword.")
     items.sort(key=lambda item: (GROUPS.index(item["ad_group"]), item["keyword"].casefold(),
                                  item["match_type"]))
     return items

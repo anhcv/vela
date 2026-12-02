@@ -105,18 +105,23 @@ def build_client(args):
 
 def command_research(args):
     item = demand_offer(args.connection, args.offer, require_commission=False)
+    brand = item.get("brand_name", "")
     if args.seeds:
         seeds = [part.strip() for part in args.seeds.split(",") if part.strip()]
+    elif args.mode == "brand":
+        seeds = keywordplan.brand_variants(brand, item["link"])
     else:
-        facts = pagefacts.read(item["link"], brand=item.get("brand_name", ""))
-        seeds = keywordplan.seeds_from(facts, item.get("brand_name", ""))
+        facts = pagefacts.read(item["link"], brand=brand)
+        seeds = keywordplan.seeds_from(facts, brand)
     settings, client = build_client(args)
     ideas = keywordplan.ideas(client, settings.customer_id, seeds,
                               login_customer_id=settings.login_customer_id,
                               geo=args.geo)
-    selected = keywordplan.select(ideas, item.get("brand_name", ""),
-                                  per_group=args.per_group)
-    rows = keywordplan.to_rows(selected)
+    if args.mode == "brand":
+        rows = keywordplan.brand_rows(brand, item["link"], ideas, limit=args.limit)
+    else:
+        selected = keywordplan.select(ideas, brand, per_group=args.per_group)
+        rows = keywordplan.to_rows(selected)
     written = keywordplan.write_csv(args.out, rows)
     groups = {}
     for row in rows:
@@ -124,8 +129,9 @@ def command_research(args):
     prices = sorted(row["top_of_page_cpc"] for row in rows
                     if row["top_of_page_cpc"] != "")
     result = {
-        "offer_id": item["offer_id"], "brand_name": item.get("brand_name", ""),
+        "offer_id": item["offer_id"], "brand_name": brand, "mode": args.mode,
         "seeds": seeds, "ideas": len(ideas), "rows": written, "groups": groups,
+        "keywords": [row["keyword"] for row in rows],
         "cpc_vnd": {"min": prices[0] if prices else None,
                     "max": prices[-1] if prices else None},
         "out": str(args.out),
@@ -179,9 +185,13 @@ def main():
     parser.add_argument("--market", default="US")
     parser.add_argument("--language", default="en")
     parser.add_argument("--set", help="keyword set id (or offer id for the latest set)")
+    parser.add_argument("--mode", choices=["brand", "generic"], default="brand",
+                        help="brand builds the domain/stem/brand trio (default)")
+    parser.add_argument("--limit", type=int, default=keywordplan.MAX_BRAND_KEYWORDS)
     parser.add_argument("--seeds", help="comma-separated seed keywords")
     parser.add_argument("--out", help="CSV path for research")
-    parser.add_argument("--per-group", type=int, default=keywordplan.PER_GROUP)
+    parser.add_argument("--per-group", type=int, default=keywordplan.PER_GROUP,
+                        help="generic mode only")
     parser.add_argument("--geo", default=keywordplan.GEO_US)
     parser.add_argument("--env", help="path to an env file with the Ads credentials")
     parser.add_argument("--db", help="Ads database path (default: repository .local)")

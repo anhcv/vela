@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import keywords
 
@@ -25,6 +27,10 @@ PER_GROUP = 6
 STOPWORDS = {"for", "the", "and", "with", "of", "to", "in", "on", "a", "an"}
 GENERIC_BRAND_WORDS = {"shop", "store", "online", "official", "co", "inc", "llc", "com",
                        "www", "site", "brand"}
+BRAND_SUFFIXES = {"shop", "store", "official", "online", "boutique", "vn", "com", "net"}
+MAX_BRAND_KEYWORDS = 15
+CORE_BRAND_EXACT = 3
+FLOOR_CPC_VND = 300
 
 
 class PlanError(RuntimeError):
@@ -35,9 +41,13 @@ class PlanError(RuntimeError):
 
 
 def brand_tokens(brand: str) -> set:
-    """Words that identify the brand, never a generic word like "shop"."""
-    return {token for token in str(brand or "").casefold().replace(".", " ").split()
-            if len(token) > 2 and token not in GENERIC_BRAND_WORDS}
+    """Words that identify the brand, never a generic word like "shop".
+
+    Hyphens and dots split a brand into the words people actually type, so
+    "Art-O-Rama Shop" matches "art o rama" as well as "art-o-rama".
+    """
+    words = re.split(r"[^a-z0-9]+", str(brand or "").casefold())
+    return {word for word in words if len(word) > 2 and word not in GENERIC_BRAND_WORDS}
 
 
 def is_brand_query(tokens, brand: str) -> bool:
@@ -56,9 +66,14 @@ def is_brand_query(tokens, brand: str) -> bool:
     return len(hits) >= 2
 
 
+def word_tokens(text: str) -> list:
+    """Split on anything that is not a letter or digit, then drop stopwords."""
+    parts = re.split(r"[^a-z0-9]+", str(text or "").casefold())
+    return [part for part in parts if part and part not in STOPWORDS]
+
+
 def tier_of(keyword: str, brand: str) -> str:
-    tokens = [token for token in str(keyword or "").casefold().split()
-              if token and token not in STOPWORDS]
+    tokens = word_tokens(keyword)
     if is_brand_query(tokens, brand):
         return "core_brand"
     if len(tokens) >= 3:
@@ -159,6 +174,86 @@ def to_rows(selected: dict) -> list:
             })
     if rows and not any(row["match_type"] == "EXACT" for row in rows):
         rows[0]["match_type"] = "EXACT"
+    return rows
+
+
+def host_of(link: str) -> str:
+    parts = urlsplit(str(link or "").strip())
+    host = (parts.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def brand_variants(brand: str, link: str) -> list:
+    """The three keywords that must exist before anything is measured.
+
+    Order is the contract: the full domain, the domain without its suffix, then
+    the brand as a person would type it.
+    """
+    host = host_of(link)
+    stem = host.split(".")[0] if host else ""
+    words = [word for word in re.split(r"[^a-z0-9]+", str(brand or "").casefold())
+             if word]
+    trimmed = [word for word in words if word not in BRAND_SUFFIXES]
+    clean = " ".join(trimmed or words)
+    variants = []
+    for value in (host, stem, clean):
+        value = " ".join(str(value).split())
+        if value and value not in variants:
+            variants.append(value)
+    if not variants:
+        raise PlanError("no_brand_variants", "The brand and link give no keyword.")
+    return variants
+
+
+def brand_keywords(brand: str, link: str, ideas, *, limit: int = MAX_BRAND_KEYWORDS) -> list:
+    """Build the ordered, capped keyword list: three core words, then the rest."""
+    limit = max(CORE_BRAND_EXACT, min(int(limit), MAX_BRAND_KEYWORDS))
+    known = {}
+    for item in ideas or []:
+        text = str(item.get("keyword") or "").strip()
+        if text:
+            known.setdefault(text.casefold(), item)
+    rows, seen = [], set()
+
+    def add(text, measured=None):
+        folded = " ".join(str(text).casefold().split())
+        if not folded or folded in seen or len(rows) >= limit:
+            return
+        seen.add(folded)
+        source = measured if measured is not None else known.get(folded, {})
+        rows.append({"keyword": " ".join(str(text).split()),
+                     "search_volume": int(source.get("search_volume") or 0),
+                     "top_of_page_cpc_vnd": source.get("top_of_page_cpc_vnd"),
+                     "low_cpc_vnd": source.get("low_cpc_vnd")})
+
+    for text in brand_variants(brand, link)[:CORE_BRAND_EXACT]:
+        add(text)
+    ranked = sorted((item for item in ideas or []
+                     if str(item.get("keyword") or "").strip()),
+                    key=lambda item: (-(int(item.get("search_volume") or 0)),
+                                      str(item.get("keyword")).casefold()))
+    for item in ranked:
+        text = str(item.get("keyword")).strip()
+        if not is_brand_query(word_tokens(text), brand):
+            continue
+        add(text)
+    return rows
+
+
+def brand_rows(brand: str, link: str, ideas, *, limit: int = MAX_BRAND_KEYWORDS) -> list:
+    """Flatten brand keywords into CSV rows: first three EXACT, rest PHRASE."""
+    rows = []
+    for index, item in enumerate(brand_keywords(brand, link, ideas, limit=limit)):
+        rows.append({
+            "keyword": item["keyword"],
+            "match_type": "EXACT" if index < CORE_BRAND_EXACT else "PHRASE",
+            "ad_group": "core_brand",
+            "search_volume": item["search_volume"],
+            "top_of_page_cpc": ("" if item.get("top_of_page_cpc_vnd") is None
+                                else item["top_of_page_cpc_vnd"]),
+        })
     return rows
 
 
