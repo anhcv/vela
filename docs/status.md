@@ -116,18 +116,19 @@ Chi tiết: [handoff P5](../handoffs/2026-12-02-vela-ads-p5.md).
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Mã | `src/vela/ads/actions.py`, `decide.py` · 7 CLI `ads_decide`, `ads_actions`, `vela_scheduler`, `vela_alert`, `vela_backup`, `vela_status`, `vela_daily`; 19 test mới |
+| Mã | `src/vela/ads/actions.py`, `decide.py` · 7 CLI `ads_decide`, `ads_actions`, `vela_scheduler`, `vela_alert`, `vela_backup`, `vela_status`, `vela_daily`; 21 test mới |
 | Idempotency | A→B sau B→A có **3 key khác nhau**; key tường minh thì idempotent; mỗi apply re-check expiry, envelope, approval, guard, live state; **pause/bid/negative đều verify bằng read-back** |
-| Scheduler | `VelaGuard` mỗi 5' — **auto 8:52:01 result 0**, runs 62, next 8:57 · `VelaDaily` mỗi 30' — 8:47:26 result 0, next 9:17; log trong `.local/logs/` |
+| Scheduler | `VelaGuard` mỗi 5' — auto 8:52 → 9:17, tất cả result 0, runs 82, next 9:22 · `VelaDaily` mỗi 30' — **auto 9:17:01 result 0**, runs 83, next 9:47; dashboard được dựng trong lượt daily |
 | Backup | `vela-ads-20261202T014937Z.sqlite3` 372.736 B, schema 4, integrity **ok**; restore `.local/restore-test.sqlite3` **live=false**, verify ok |
-| Alert | Outbox `.local/alerts/outbox.jsonl` vì `TELEGRAM_BOT_TOKEN`/`VELA_TELEGRAM_USER_ID` **rỗng**; test dựng đúng request `sendMessage` |
+| Alert | **Telegram live:** test gửi thật `message_id=3`; flush gửi **3** incident tồn, **0 remaining**; outbox chỉ còn là fallback khi lỗi |
 | Decide | `hold / no_spend` live 2026-12-02; proposal-only, không mutate Ads |
-| Status | Campaign **ENABLED**, `servingStatus=SERVING`; 6 ad **REVIEW_IN_PROGRESS** nên chưa có impression; spend **0 VND**, 9 coverage complete, guard armed |
+| Status | Campaign **ENABLED**, `servingStatus=SERVING`; 6 ad **REVIEWED / APPROVED** lúc 9:17; spend **0 VND**, 9 coverage complete, guard armed |
 | Test | **366/366 xanh**, 3 lần liên tiếp |
-| Gate | Code + scheduler + restore + idempotency đạt; **Telegram live chưa đạt** vì credential rỗng |
+| Gate | **Đạt toàn bộ P2–P6** |
 | Tiếp | **P7 ngoài scope**; điều kiện entry ghi ở handoff P6 |
 
-Chi tiết: [handoff P6](../handoffs/2026-12-02-vela-ads-p6.md).
+Chi tiết: [handoff P6](../handoffs/2026-12-02-vela-ads-p6.md) ·
+[báo cáo hoàn tất P2–P6](reports/2026-12-02-vela-ads-implementation-completion.md).
 
 
 ## Kế hoạch triển khai (01/12/2026)

@@ -415,7 +415,7 @@ Nếu sau 5 ngày: impressions < 200/ngày **hoặc** clicks < 10/ngày:
 | **P3** | `ads_deploy` trên **test account**, rồi production PAUSED — **xong 02/12/2026, production-only theo quyết định owner** | 2 | Test timeout-sau-commit và crash-trước-khi-lưu; nhiều match ⇒ `unresolved`; PAUSED read-back khớp 100%; một campaign active/link |
 | **P4** | `ads_metrics`, `ads_reconcile`, `vela_pnl`, dashboard — **xong 02/12/2026** | 2 | Thiếu dòng ≠ 0; báo cáo partial có trạng thái riêng; traffic-scope (clicks vs link visits); P&L tách earned/pending/settled/cash |
 | **P5** | `ads_guard`, `ads_launch`, controls, drills, tranche 1 live — **xong 02/12/2026** | 2 | Drill: stale spend, account midnight, enable+pause đồng thời, kill sau restart, pause mất response, restore → guard disarmed. Guard pause verify được. Live 7 ngày ≤ trần ngày |
-| **P6** | `ads_decide`, `ads_actions`, scheduler, alert, backup, `vela_status` — **code + ops xong 02/12/2026; Telegram live chờ credential** | 1,5 | A→B sau B→A không bị chặn; action từ chối bid > 500 và ≥ 1.000; 2 task Scheduler; alert tới Telegram; restore thử trên bản copy |
+| **P6** | `ads_decide`, `ads_actions`, scheduler, alert, backup, `vela_status` — **xong 02/12/2026** | 1,5 | A→B sau B→A không bị chặn; action từ chối bid > 500 và ≥ 1.000; 2 task Scheduler; alert tới Telegram; restore thử trên bản copy |
 | **P7** | Mở rộng: offer 2–3, Basic + Planner API | sau pilot | Định nghĩa "hai kỳ đủ" trước khi dùng để mở rộng |
 
 **Tổng: 13,5 ngày công (13,5–15 có đệm).** Thời gian chờ bên ngoài (access, review ad,
