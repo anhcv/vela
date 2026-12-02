@@ -64,17 +64,19 @@ Chi tiết: [handoff P1](../handoffs/2026-12-02-vela-aff-p1.md) ·
 
 Chi tiết: [handoff P2](../handoffs/2026-12-02-vela-ads-p2.md).
 
-## Google Ads P3 (đang làm 02/12/2026)
+## Google Ads P3 (xong 02/12/2026)
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Quyết định owner | **Production-only**: validate-only trên `2600015713`, rồi stage PAUSED; không mở client account thứ hai |
-| Mã | `src/vela/ads/deploy.py` · `scripts/ads_deploy.py` (validate/stage/readback); 14 test mới |
-| Offline | 75 operation (1 budget, 1 campaign PAUSED, 3 ad group, 2 criterion geo/language, 50 keyword, 12 negative, 6 RSA); intent **pending trước mutate**; một send, timeout đối soát theo tên; read-back mismatch **không tạo binding**; một campaign active mỗi offer_version |
-| Test | **319/319 xanh** (305 + 14) |
-| Chưa làm | **Chưa chạy validate-only/stage/read-back thật**; chưa có campaign, intent hay binding trên production |
-| Gate P3 | **Chưa đạt** — live validate-only và PAUSED read-back còn chờ |
-| Tiếp | `python scripts/ads_deploy.py validate --blueprint bp-offer-10553191-v01 --json`, rồi `stage --commit` khi validate qua |
+| Quyết định owner | **Production-only**: validate-only trên `2600015713`, rồi stage PAUSED; bước test account được owner miễn, không mở client account thứ hai |
+| Validate | **75 operation accepted**, request id `vcCBLInvCZYJm9u4LZZ1lw`, exit 0 |
+| Stage | Campaign **24579313626** `VL-J4Y-US-SRCH-PROD-V01` **PAUSED**, request id `c_YCSmWTmNKXl2XfILEO4w`, read-back **0 khác biệt**, binding **1**; rerun `already_bound`, không tạo bản sao |
+| Read-back | PAUSED; budget **450.000.000.000 micros**; 2026-12-03 00:00:00 → 2026-12-09 23:59:59; US/English; 3 ad group; **50** keyword; **12** negative; **6** RSA; bid 500.000.000 micros |
+| DB | `deployment_intents` committed · `deployments` staged · `campaign_bindings` 1 active · `campaign_state` PAUSED |
+| Sửa live | v26 dùng `startDateTime`/`endDateTime` (`yyyy-MM-dd HH:mm:ss`), không phải `startDate`/`endDate`; builder, read-back và fixture đã sửa |
+| Test | **319/319 xanh** (305 + 14 P3) |
+| Gate | **Đạt**, trừ bước test account được owner miễn rõ ràng |
+| Tiếp | **P4**: metrics, reconcile, P&L, dashboard; campaign vẫn PAUSED, cost = 0 đến P5 |
 
 Chi tiết: [handoff P3](../handoffs/2026-12-02-vela-ads-p3-pipeline.md).
 
