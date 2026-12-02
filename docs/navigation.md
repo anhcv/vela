@@ -26,6 +26,7 @@ Tra [tên agent Nox và Iris (Vela)](../AGENTS.md#tên-agent) và [hướng dẫ
 | [mentor-system-overview.md](mentor-system-overview.md) | Hệ thống của mentor: kiến trúc, vòng đời account, nhánh Ads, điểm hay/dở | Cần đối chiếu thiết kế với mentor |
 | [2026-12-01-vela-ads-implementation-plan-review.md](2026-12-01-vela-ads-implementation-plan-review.md) | Review độc lập kế hoạch Ads: launch approval, dữ liệu affiliate, trần chi, phục hồi | Có review mới hoặc cần đối chiếu quyết định |
 | [2026-12-02-vela-ads-lean-plan.md](2026-12-02-vela-ads-lean-plan.md) | Kế hoạch tinh chỉnh Ads theo phương pháp mentor: đối chiếu, thiết kế đích, R0–R5 | Chuẩn bị campaign, chỉnh bộ máy Ads |
+| [2026-12-03-vela-ads-brand-only-plan.md](2026-12-03-vela-ads-brand-only-plan.md) | Kế hoạch brand-only: 3 keyword chính, ≤15 keyword, Ad Strength Excellent, trần bid riêng | Chạy hoặc chỉnh campaign brand |
 | [reports/2026-12-03-ads-lean-run.md](reports/2026-12-03-ads-lean-run.md) | Báo cáo chạy thật schema 2: 3 offer có link, CPC đo được, vì sao không bậc nào deployable | Cần số thật hoặc quyết định trần bid |
 | [collabs-api.md](collabs-api.md) | API creator của Collabs: xác thực CSRF, endpoint, 70 operation name, field tối thiểu, giới hạn | Đổi API, thêm operation hoặc cập nhật inventory |
 | [apply-style.md](apply-style.md) | Bộ luật viết câu trả lời application, cấm cụm AI, rule boilerplate, ví dụ | Đổi giọng văn, model hoặc tiêu chí duyệt đáp án |
