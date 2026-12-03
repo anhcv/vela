@@ -14,9 +14,9 @@ stopped.
 
 import argparse
 import json
+import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -65,24 +65,41 @@ def due_identities(db, hours):
     return [identity_id for _stamp, identity_id in due] + sorted(unknown), sorted(fresh)
 
 
-def _sync_in_thread(identity_id):
-    """Open the catalog inside the worker: SQLite connections are thread-bound."""
+def sync_direct(identity_id):
+    """Sync one identity in this process (the --single worker)."""
     with state.open_catalog() as db:
         return sync_one(db, identity_id)
 
 
 def sync_with_timeout(identity_id, timeout_seconds):
-    """Run one identity in a worker and give up on it after the timeout."""
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(_sync_in_thread, identity_id)
+    """Run one identity as a child process so the timeout can actually kill it.
+
+    A thread cannot be killed: a browser login that never completes keeps the
+    worker alive and the pool waits for it, so the sweep drifts to minutes per
+    stuck account. A child process can be terminated.
+    """
+    command = [sys.executable, str(Path(__file__).resolve()), "--identity",
+               str(identity_id), "--single"]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True,
+                                timeout=timeout_seconds, cwd=str(Path(__file__).resolve().parents[1]))
+    except subprocess.TimeoutExpired:
+        return None, "timeout"
+    if result.returncode == 0:
         try:
-            return future.result(timeout=timeout_seconds), ""
-        except FutureTimeout:
-            return None, "timeout"
-        except (ApError, ApiError) as error:
-            return None, getattr(error, "reason", "unexpected")
-        except Exception as error:  # noqa: BLE001 - one identity must not stop the run
-            return None, type(error).__name__
+            payload = json.loads(result.stdout or "{}")
+        except ValueError:
+            return None, "invalid_output"
+        account = (payload.get("accounts") or {}).get(str(identity_id))
+        if account is None:
+            return None, "invalid_output"
+        return account, ""
+    reason = "unexpected"
+    for line in reversed((result.stderr or "").splitlines()):
+        if line.startswith("ads_sync_reason:"):
+            reason = line.split(":", 1)[1].strip()
+            break
+    return None, reason
 
 
 def main():
@@ -97,9 +114,24 @@ def main():
                         help="stop starting new identities after this long")
     parser.add_argument("--timeout-seconds", type=float, default=120.0,
                         help="give up on one identity after this long")
+    parser.add_argument("--single", action="store_true",
+                        help="sync one identity in this process (used by the sweep)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     state.load_env()
+    if args.single:
+        identity_id = (args.identity or [None])[0]
+        if identity_id is None:
+            print("ads_sync_reason: missing_identity", file=sys.stderr)
+            return 1
+        try:
+            account = sync_direct(identity_id)
+        except (ApError, ApiError) as error:
+            print("ads_sync_reason: " + str(getattr(error, "reason", "unexpected")),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps({"accounts": {str(identity_id): account}}, ensure_ascii=False))
+        return 0
     summary = {"accounts": {}, "blocked": [], "timed_out": [], "not_attempted": [],
                "fresh": 0, "seconds": 0.0}
     started = time.monotonic()
