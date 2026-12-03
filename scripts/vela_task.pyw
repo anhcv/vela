@@ -17,14 +17,14 @@ sys.path.insert(0, str(ROOT / "scripts"))
 os.chdir(ROOT)
 
 TOOL = (sys.argv[1] if len(sys.argv) > 1 else "").strip()
-if TOOL not in {"guard", "daily", "keepalive"}:
+if TOOL not in {"guard", "daily", "keepalive", "sweep"}:
     raise SystemExit(2)
 
 LOG_DIR = ROOT / ".local" / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOG = LOG_DIR / (
     {"guard": "guard-task.log", "daily": "daily-task.log",
-     "keepalive": "keepalive-task.log"}[TOOL]
+     "keepalive": "keepalive-task.log", "sweep": "sweep-task.log"}[TOOL]
 )
 ALERT_STATE = LOG_DIR / "task-alert.state"
 
@@ -99,6 +99,13 @@ try:
         else:
             sys.argv = ["ap_keepalive.py", "--due", "--json"]
         from ap_keepalive import main
+    elif TOOL == "sweep":
+        # A rolling sweep: ten stalest accounts every half hour, each under its
+        # own timeout, skipping whatever cannot log in. Mail catches new collabs;
+        # this catches everything else without ever hanging.
+        sys.argv = ["ap_sync.py", "--batch", "10", "--timeout-seconds", "45",
+                    "--budget-seconds", "900", "--json"]
+        from ap_sync import main
     else:
         sys.argv = ["vela_daily.py", "--due", "--json"]
         from vela_daily import main

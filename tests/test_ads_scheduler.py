@@ -26,7 +26,7 @@ class SchedulerInstallTests(unittest.TestCase):
         self.assertIn("guard", action)
         self.assertNotIn(".cmd", action)
 
-    def test_install_creates_three_hidden_tasks(self):
+    def test_install_creates_one_hidden_task_per_job(self):
         with patch.object(vela_scheduler, "pythonw_path",
                           return_value=Path(r"C:\Python311\pythonw.exe")), \
                 patch.object(vela_scheduler, "write_manual_wrappers",
@@ -38,12 +38,13 @@ class SchedulerInstallTests(unittest.TestCase):
         self.assertEqual(result["pythonw"], r"C:\Python311\pythonw.exe")
         actions = [call.args[0][5] for call in runner.call_args_list
                    if call.args[0][:2] == ["schtasks", "/Create"]]
-        self.assertEqual(len(actions), 3)
+        self.assertEqual(len(actions), len(vela_scheduler.TASKS))
         for action in actions:
             self.assertIn("pythonw.exe", action)
             self.assertIn("vela_task.pyw", action)
             self.assertNotIn(".cmd", action)
         self.assertTrue(any("keepalive" in action for action in actions))
+        self.assertTrue(any("sweep" in action for action in actions))
 
 
 if __name__ == "__main__":

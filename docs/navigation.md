@@ -24,7 +24,8 @@ Tra [tên agent Nox và Iris (Vela)](../AGENTS.md#tên-agent) và [hướng dẫ
 | [brand-apply.md](brand-apply.md) | Runtime apply brand: dữ liệu catalog, policy Google Ads, quota, tool, dashboard, so với bản đồ | Đổi luồng survey/draft/submit/sync hoặc thêm tool |
 | [ads-credentials-setup.md](ads-credentials-setup.md) | Cấp quyền Google Ads API: Cloud project, OAuth client, refresh token, xác minh child account | Đổi project, access level, hoặc cách lấy token |
 | [ads-economics.md](ads-economics.md) | Kinh tế học affiliate ads: AOV, CVR, CPC, ROAS, ba cổng, chiến lược bid/budget cho nhiều offer | Cần hiểu vì sao một offer lãi/lỗ hoặc đặt trần bid |
-| [scheduled-jobs.md](scheduled-jobs.md) | Tác vụ định kỳ: cái nào nên lên lịch, nhịp, chi phí, lỗ hổng scheduler | Quyết định chạy tự động cái gì |
+| [scheduled-jobs.md](scheduled-jobs.md) | Tác vụ định kỳ: bốn task Windows, một schedule harness, nhịp và cách kiểm tra | Quyết định chạy tự động cái gì |
+| [ads-operations.md](ads-operations.md) | Vận hành Ads hằng ngày: đọc số, đổi bid ba bước, ngưỡng dừng, việc khẩn cấp | Mỗi ngày làm gì, khi nào đổi bid |
 | [mentor-system-overview.md](mentor-system-overview.md) | Hệ thống của mentor: kiến trúc, vòng đời account, nhánh Ads, điểm hay/dở | Cần đối chiếu thiết kế với mentor |
 | [2026-12-01-vela-ads-implementation-plan-review.md](2026-12-01-vela-ads-implementation-plan-review.md) | Review độc lập kế hoạch Ads: launch approval, dữ liệu affiliate, trần chi, phục hồi | Có review mới hoặc cần đối chiếu quyết định |
 | [2026-12-02-vela-ads-lean-plan.md](2026-12-02-vela-ads-lean-plan.md) | Kế hoạch tinh chỉnh Ads theo phương pháp mentor: đối chiếu, thiết kế đích, R0–R5 | Chuẩn bị campaign, chỉnh bộ máy Ads |

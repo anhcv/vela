@@ -27,7 +27,7 @@ from vela.ads import report, store  # noqa: E402
 
 TOOL = "vela_scheduler"
 TASKS = {"guard": "VelaGuard", "daily": "VelaDaily",
-         "keepalive": "VelaKeepalive"}
+         "keepalive": "VelaKeepalive", "sweep": "VelaSweep"}
 TASK_DIR = ROOT / ".local" / "tasks"
 LOG_DIR = ROOT / ".local" / "logs"
 ENTRY = ROOT / "scripts" / "vela_task.pyw"
@@ -91,7 +91,8 @@ def install(campaign_id):
             "manual": manual,
             "guard": create_task(TASKS["guard"], "guard", 5),
             "daily": create_task(TASKS["daily"], "daily", 30),
-            "keepalive": create_task(TASKS["keepalive"], "keepalive", 180)}
+            "keepalive": create_task(TASKS["keepalive"], "keepalive", 180),
+            "sweep": create_task(TASKS["sweep"], "sweep", 30)}
 
 
 def query_task(name):
