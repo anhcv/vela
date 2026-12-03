@@ -280,7 +280,7 @@ def _group_errors(ad_groups, campaign, economics) -> list:
                            "message": "The tier numbers say: " + reason.replace("_", " ")
                            + ".", "where": where})
     source = str(group.get("cpc_source") or "")
-    if source not in ("measured_low", "assumed_floor"):
+    if source not in ("measured_low", "assumed_floor", "probe"):
         errors.append({"code": "cpc_source_invalid",
                        "message": "cpc_source must be measured_low or assumed_floor.",
                        "where": where})
@@ -393,7 +393,8 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
           campaign_name_value: str | None = None, start_date: str | None = None,
           end_date: str | None = None, budget_vnd: int = BUDGET_VND,
           brand_bid_cap_vnd: int = BRAND_BID_CAP_VND,
-          floor_cpc_vnd: int = FLOOR_CPC_VND, explore: bool = False) -> dict:
+          floor_cpc_vnd: int = FLOOR_CPC_VND, explore: bool = False,
+          forced_bid_vnd: int | None = None) -> dict:
     keyword_payload = keyword_set.get("payload") or {}
     items = keyword_payload.get("items") or []
     if not items:
@@ -416,7 +417,16 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
               if item["top_of_page_cpc_vnd"] is not None]
     reference = max(prices) if prices else None
     cap = EXPLORE_BID_CAP_VND if explore else int(brand_bid_cap_vnd)
-    bid, source, gap = bid_for(reference, ceiling, cap, floor=floor_cpc_vnd)
+    if forced_bid_vnd:
+        # A probe pins the bid on purpose: it answers "does a top-of-page
+        # estimate reflect real competition, or can the floor serve?" without
+        # letting the engine's own clamp choose the number.
+        bid = max(FLOOR_CPC_VND, int(forced_bid_vnd))
+        source = "probe"
+        gap = (round((int(reference) - bid) / int(reference), 3)
+               if reference else None)
+    else:
+        bid, source, gap = bid_for(reference, ceiling, cap, floor=floor_cpc_vnd)
     group = {
         "key": AD_GROUP,
         "name": GROUP_TITLE,

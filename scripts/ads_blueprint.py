@@ -177,7 +177,8 @@ def command_build(args):
         images=images, campaign_name_value=args.campaign_name,
         start_date=args.start_date, end_date=args.end_date,
         budget_vnd=args.budget_vnd, brand_bid_cap_vnd=args.bid_cap,
-        floor_cpc_vnd=args.floor_cpc, explore=args.explore)
+        floor_cpc_vnd=args.floor_cpc, explore=args.explore,
+        forced_bid_vnd=args.bid_vnd)
     stored = blueprint.store_blueprint(args.connection, payload)
     summary = blueprint.summary(payload)
     result = {
@@ -241,6 +242,8 @@ def main():
                         help="brand bid cap in VND (approved: 3,000)")
     parser.add_argument("--floor-cpc", type=int, default=blueprint.FLOOR_CPC_VND,
                         help="bid used when the planner has no estimate")
+    parser.add_argument("--bid-vnd", type=int, default=None,
+                        help="pin the bid (a floor probe), bypassing the market clamp")
     parser.add_argument("--explore", action="store_true",
                         help="learning campaign: bid the market, bound the loss with the budget")
     parser.add_argument("--cvr-floor", type=float, default=blueprint.BRAND_CVR_FLOOR,

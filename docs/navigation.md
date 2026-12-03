@@ -26,6 +26,7 @@ Tra [tên agent Nox và Iris (Vela)](../AGENTS.md#tên-agent) và [hướng dẫ
 | [ads-economics.md](ads-economics.md) | Kinh tế học affiliate ads: AOV, CVR, CPC, ROAS, ba cổng, chiến lược bid/budget cho nhiều offer | Cần hiểu vì sao một offer lãi/lỗ hoặc đặt trần bid |
 | [scheduled-jobs.md](scheduled-jobs.md) | Tác vụ định kỳ: bốn task Windows, một schedule harness, nhịp và cách kiểm tra | Quyết định chạy tự động cái gì |
 | [ads-operations.md](ads-operations.md) | Vận hành Ads hằng ngày: đọc số, đổi bid ba bước, ngưỡng dừng, việc khẩn cấp | Mỗi ngày làm gì, khi nào đổi bid |
+| [experiments/2026-12-03-floor-bid-probe.md](experiments/2026-12-03-floor-bid-probe.md) | Thí nghiệm bid sàn: ước lượng cao có phải cạnh tranh thật, cách đọc kết quả | Cần biết vì sao có campaign bid 300 |
 | [mentor-system-overview.md](mentor-system-overview.md) | Hệ thống của mentor: kiến trúc, vòng đời account, nhánh Ads, điểm hay/dở | Cần đối chiếu thiết kế với mentor |
 | [2026-12-01-vela-ads-implementation-plan-review.md](2026-12-01-vela-ads-implementation-plan-review.md) | Review độc lập kế hoạch Ads: launch approval, dữ liệu affiliate, trần chi, phục hồi | Có review mới hoặc cần đối chiếu quyết định |
 | [2026-12-02-vela-ads-lean-plan.md](2026-12-02-vela-ads-lean-plan.md) | Kế hoạch tinh chỉnh Ads theo phương pháp mentor: đối chiếu, thiết kế đích, R0–R5 | Chuẩn bị campaign, chỉnh bộ máy Ads |

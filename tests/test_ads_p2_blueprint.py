@@ -215,6 +215,32 @@ class BidTest(unittest.TestCase):
         self.assertEqual(bid, 1_215)
 
 
+class ProbeBidTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.conn = ads_db(Path(self.tmp.name) / "ads.sqlite3")
+        self.addCleanup(self.conn.close)
+        add_brand_offer(self.conn)
+
+    def test_a_probe_pins_the_bid_below_the_market(self):
+        payload = make_blueprint(self.conn, items=brand_items(price=50_000),
+                                 explore=True, forced_bid_vnd=300,
+                                 start_date="2026-12-03", end_date="2026-12-09")
+        group = payload["ad_groups"][0]
+        self.assertEqual(group["cpc_bid_vnd"], 300)
+        self.assertEqual(group["cpc_source"], "probe")
+        self.assertTrue(group["deployable"])
+        self.assertEqual(blueprint.validate_payload(payload), [])
+
+    def test_a_probe_cannot_go_below_the_floor(self):
+        payload = make_blueprint(self.conn, items=brand_items(price=50_000),
+                                 explore=True, forced_bid_vnd=10,
+                                 start_date="2026-12-03", end_date="2026-12-09")
+        self.assertEqual(payload["ad_groups"][0]["cpc_bid_vnd"],
+                         blueprint.FLOOR_CPC_VND)
+
+
 class BrandEconomicTest(unittest.TestCase):
     def test_brand_intent_is_underwritten_at_a_higher_conversion_rate(self):
         # A brand searcher converts better than a generic one, so the brand floor
