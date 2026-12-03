@@ -637,22 +637,31 @@ def keepalive_due(db, interval_seconds, identity_ids=None):
     return due
 
 
-def save_keepalive(db, identity_id, ok, error="", interval_seconds=21600, refreshed=False):
+def save_keepalive(db, identity_id, ok, error="", interval_seconds=21600, refreshed=False,
+                   advance_due=True):
+    """Record one session observation.
+
+    An audit is an observation, not maintenance: with advance_due=False it
+    records the result while leaving next_due_at alone, so the operator's
+    follow-up refresh still finds the very identities the audit just flagged.
+    """
     now = _now()
-    next_due = _after(interval_seconds)
+    next_due = _after(interval_seconds) if advance_due else None
     db.execute("""INSERT INTO session_keepalive
                   (identity_id,last_ok_at,last_checked_at,next_due_at,last_error,refreshes)
                   VALUES(?,?,?,?,?,?)
                   ON CONFLICT(identity_id) DO UPDATE SET
                     last_ok_at=CASE WHEN ? THEN excluded.last_ok_at ELSE session_keepalive.last_ok_at END,
                     last_checked_at=excluded.last_checked_at,
-                    next_due_at=excluded.next_due_at,
+                    next_due_at=CASE WHEN ? THEN excluded.next_due_at
+                                     ELSE session_keepalive.next_due_at END,
                     last_error=excluded.last_error,
                     refreshes=session_keepalive.refreshes + ?""",
                (identity_id, now if ok else None, now, next_due, str(error)[:200], int(refreshed),
-                int(ok), int(refreshed)))
+                int(ok), int(advance_due), int(refreshed)))
     return {"identity_id": identity_id, "ok": bool(ok), "next_due_at": next_due,
-            "error": str(error)[:200], "refreshed": bool(refreshed)}
+            "error": str(error)[:200], "refreshed": bool(refreshed),
+            "advance_due": bool(advance_due)}
 
 
 def application_list(db, creator=None, states=None):

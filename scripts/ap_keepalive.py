@@ -18,8 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from ap import api, session, state  # noqa: E402
-from ap.api import ApiError, AuthError, RateLimited, Transient  # noqa: E402
+from ap import api, config, outcome, session, state  # noqa: E402
+from ap.api import ApiError, AuthError, Denied, RateLimited, Transient  # noqa: E402
 from ap.state import ApError  # noqa: E402
 from vela import applystore  # noqa: E402
 
@@ -74,10 +74,8 @@ def ping_one(row, args, budget=None):
     if getattr(args, "audit", False):
         result = session.probe(identity_id, row.get("profile_id", ""))
         result["handle"] = row["handle"]
-        if result["state"] == "alive":
-            result["state"] = "ok"
         return result
-    result = {"identity_id": identity_id, "handle": row["handle"], "state": "ok"}
+    result = {"identity_id": identity_id, "handle": row["handle"], "state": outcome.ALIVE}
     record = session.cached(identity_id)
     if record is None and not args.refresh_missing:
         result.update({"state": "no_session",
@@ -111,17 +109,21 @@ def ping_one(row, args, budget=None):
         result.update({"submitted": user["submitted"], "limit": user["limit"]})
         return result
     except AuthError as error:
-        result.update({"state": "auth_expired", "detail": str(error)[:200]})
+        result.update({"state": outcome.DEAD, "detail": str(error)[:200]})
+        return result
+    except Denied as error:
+        result.update({"state": outcome.DENIED, "detail": str(error)[:200]})
         return result
     except (Transient, RateLimited, ApiError) as error:
-        result.update({"state": "error", "detail": str(error)[:200],
+        result.update({"state": outcome.UNKNOWN, "detail": str(error)[:200],
                        "reason": getattr(error, "reason", "api")})
         return result
     except ApError as error:
-        result.update({"state": "error", "detail": str(error)[:200], "reason": error.reason})
+        result.update({"state": outcome.UNKNOWN, "detail": str(error)[:200],
+                       "reason": error.reason})
         return result
     except Exception as error:  # noqa: BLE001 - one account must not crash the sweep
-        result.update({"state": "error", "detail": type(error).__name__,
+        result.update({"state": outcome.UNKNOWN, "detail": type(error).__name__,
                        "reason": "unexpected"})
         return result
 
@@ -155,8 +157,9 @@ def main():
         args.refresh = False
         args.refresh_missing = False
     budget = RefreshBudget(args.max_refresh)
-    summary = {"checked": 0, "ok": 0, "refreshed": 0, "no_session": 0,
-               "auth_expired": 0, "deferred": 0, "errors": 0, "accounts": []}
+    summary = {"checked": 0, "verified": 0, "held": 0, "states": {},
+               "dead": 0, "denied": 0, "no_session": 0, "unknown": 0,
+               "deferred": 0, "refresh_attempted": 0, "refreshed": 0, "accounts": []}
     with state.open_catalog() as db:
         if args.identities:
             selected = state.parse_identities(args.identities)
@@ -176,14 +179,19 @@ def main():
         try:
             with state.open_catalog() as db:
                 applystore.save_keepalive(
-                    db, result["identity_id"], result["state"] == "ok",
-                    result.get("detail", ""), interval, result.get("refreshed", False))
-                if result["state"] not in {"ok", "no_session"}:
-                    state.write_incident(result["identity_id"], "keepalive",
-                                         "auth_expired" if result["state"] == "auth_expired"
-                                         else "network", result.get("detail", ""), result)
+                    db, result["identity_id"], outcome.verified(result["state"]),
+                    result.get("detail", ""), interval, result.get("refreshed", False),
+                    advance_due=not args.audit)
+                if outcome.fatal(result["state"]):
+                    state.write_incident(
+                        result["identity_id"], "keepalive", outcome.reason(result["state"]),
+                        result.get("detail", ""), result,
+                        directory=config.KEEPALIVE_INCIDENTS_DIR)
+                elif outcome.verified(result["state"]):
+                    state.clear_incident(result["identity_id"],
+                                         directory=config.KEEPALIVE_INCIDENTS_DIR)
         except Exception as error:  # noqa: BLE001 - one account must not stop the sweep
-            result["state"] = "error"
+            result["state"] = outcome.UNKNOWN
             result["detail"] = f"state write failed: {type(error).__name__}"
         return result
     if args.workers > 1 and len(rows) > 1:
@@ -193,27 +201,31 @@ def main():
         results = [work(row) for row in rows]
     for item in results:
         summary["checked"] += 1
-        key = item["state"]
-        summary[key] = summary.get(key, 0) + 1
-        if key not in {"ok", "no_session"}:
-            summary["errors"] += 1
+        key = outcome.normalise(item["state"])
+        summary["states"][key] = summary["states"].get(key, 0) + 1
         summary["accounts"].append(item)
         print(f"{item['identity_id']:04d} @{item['handle']:<24} {item['state']} "
               f"{item.get('detail', '')}",
               file=sys.stderr if args.json else sys.stdout, flush=True)
-    summary["refreshed_total"] = budget.used
-    if args.audit:
-        dead = [item for item in summary["accounts"] if item["state"] == "dead"]
-        summary["dead"] = len(dead)
-        summary["dead_identities"] = [item["identity_id"] for item in dead]
-    # Alert on signal, not noise: a handful of residential proxies failing is
-    # normal, a whole fleet failing auth is a revoke. Only the second one is
-    # worth waking someone for.
-    total = len(summary["accounts"])
-    noisy = summary["errors"] > max(3, total // 4)
+    states = [item["state"] for item in summary["accounts"]]
+    summary["verified"] = sum(1 for state in states if outcome.verified(state))
+    summary["held"] = summary["checked"] - summary["verified"]
+    summary["dead"] = sum(1 for state in states if outcome.normalise(state) == outcome.DEAD)
+    summary["denied"] = sum(1 for state in states if outcome.normalise(state) == outcome.DENIED)
+    summary["no_session"] = sum(
+        1 for state in states if outcome.normalise(state) == outcome.NO_SESSION)
+    summary["unknown"] = sum(1 for state in states if outcome.normalise(state) == outcome.UNKNOWN)
+    summary["deferred"] = sum(1 for state in states if outcome.normalise(state) == "deferred")
+    summary["refresh_attempted"] = budget.used
+    summary["refreshed"] = sum(1 for item in summary["accounts"] if item.get("refreshed"))
+    summary["dead_identities"] = [item["identity_id"] for item in summary["accounts"]
+                                  if outcome.normalise(item["state"]) == outcome.DEAD]
+    summary["held_identities"] = [item["identity_id"] for item in summary["accounts"]
+                                  if not outcome.verified(item["state"])]
+    code = outcome.fleet_exit(states)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 2 if (summary["auth_expired"] or noisy) else 0
+    return code
 
 
 if __name__ == "__main__":

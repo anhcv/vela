@@ -22,7 +22,20 @@ class ApiError(RuntimeError):
 
 
 class AuthError(ApiError):
+    """The session is gone: the provider rejected the credentials."""
+
     reason = "auth_expired"
+
+
+class Denied(ApiError):
+    """The provider refused the request for a reason that re-login will not fix.
+
+    A 403 says "no", not "expired". Treating it as an expired session sends an
+    operator to open a browser for an account that may be fine, and hides a
+    possible access or identity problem behind a routine re-login.
+    """
+
+    reason = "denied"
 
 
 class Unauthorized(ApiError):
@@ -249,8 +262,15 @@ class CollabsClient:
         except requests.RequestException as error:
             raise Transient(f"Collabs ping failed: {type(error).__name__}") from None
         token = response.headers.get("x-csrf-token")
-        if response.status_code in (401, 403):
+        if response.status_code == 401:
             raise AuthError("The Collabs session is no longer valid.")
+        if response.status_code == 403:
+            raise Denied("Collabs refused the ping (HTTP 403); re-login may not be the cause.")
+        if response.status_code == 429:
+            retry_after = response.headers.get("retry-after", "")
+            raise RateLimited(f"Rate limited by Collabs (retry-after={retry_after}).")
+        if response.status_code >= 500:
+            raise Transient(f"Collabs ping returned HTTP {response.status_code}.")
         if not token:
             raise GraphQLFailure(f"Collabs ping returned HTTP {response.status_code} without a token.")
         self.token = token
@@ -282,7 +302,10 @@ class CollabsClient:
                 if "CSRF" in text and attempts <= 2:
                     self._ping()
                     continue
-                raise AuthError(f"Collabs rejected the session (HTTP {response.status_code}).")
+                if response.status_code == 401:
+                    raise AuthError("Collabs rejected the session (HTTP 401).")
+                raise Denied("Collabs refused the request (HTTP 403); this is a permission "
+                             "or identity decision, not an expired session.")
             if response.status_code == 429:
                 retry_after = response.headers.get("retry-after", "")
                 raise RateLimited(f"Rate limited by Collabs (retry-after={retry_after}).")

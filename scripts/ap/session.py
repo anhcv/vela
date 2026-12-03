@@ -179,7 +179,7 @@ def probe(identity_id, profile_id="", remember_ok=True, attempts=3):
     transport error is always 'unknown' and is retried first; calling it dead
     would abort a healthy run.
     """
-    from .api import AuthError, CollabsClient, RateLimited, Transient
+    from .api import AuthError, CollabsClient, Denied, RateLimited, Transient
 
     record = cached(identity_id)
     if record is None:
@@ -198,6 +198,11 @@ def probe(identity_id, profile_id="", remember_ok=True, attempts=3):
         except AuthError as error:
             return {"identity_id": identity_id, "state": "dead",
                     "reason": "auth_expired", "detail": str(error)[:200]}
+        except Denied as error:
+            # 403 is a decision, not an expiry: retrying or re-logging in would
+            # hide it. Report it once and let the owner look.
+            return {"identity_id": identity_id, "state": "denied",
+                    "reason": "denied", "detail": str(error)[:200]}
         except (RateLimited, Transient) as error:
             last = {"identity_id": identity_id, "state": "unknown",
                     "reason": getattr(error, "reason", "api"),

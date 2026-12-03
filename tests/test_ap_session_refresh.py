@@ -49,7 +49,7 @@ class KeepaliveTests(unittest.TestCase):
         with patch.object(session, "cached", return_value=None), \
                 patch.object(session, "refresh", side_effect=RuntimeError("boom")):
             result = ap_keepalive.ping_one(row, args)
-        self.assertEqual(result["state"], "error")
+        self.assertEqual(result["state"], "unknown")
         self.assertEqual(result["reason"], "unexpected")
 
 

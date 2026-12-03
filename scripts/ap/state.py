@@ -114,8 +114,19 @@ def creator_for(db, identity_id):
     return item
 
 
-def write_incident(identity_id, step, reason, message, payload=None, brand_id=None, evidence=None):
-    config.INCIDENTS_DIR.mkdir(parents=True, exist_ok=True)
+def incident_dir(directory=None):
+    """Incidents are one file per identity, so each stage needs its own folder.
+
+    A keepalive sweep that wrote into the apply folder would replace an apply
+    incident with a network note and later clear it on success.
+    """
+    return Path(directory) if directory else config.INCIDENTS_DIR
+
+
+def write_incident(identity_id, step, reason, message, payload=None, brand_id=None,
+                   evidence=None, directory=None):
+    target = incident_dir(directory)
+    target.mkdir(parents=True, exist_ok=True)
     body = {
         "identity_id": identity_id,
         "brand_id": brand_id,
@@ -130,13 +141,13 @@ def write_incident(identity_id, step, reason, message, payload=None, brand_id=No
         "next_action": config.NEXT_ACTION.get(reason, config.NEXT_ACTION["unexpected"]),
         "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
-    path = config.INCIDENTS_DIR / f"{identity_id:04d}.json"
+    path = target / f"{identity_id:04d}.json"
     path.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
 
-def read_incident(identity_id):
-    path = config.INCIDENTS_DIR / f"{identity_id:04d}.json"
+def read_incident(identity_id, directory=None):
+    path = incident_dir(directory) / f"{identity_id:04d}.json"
     if not path.exists():
         return None
     try:
@@ -145,8 +156,8 @@ def read_incident(identity_id):
         return None
 
 
-def clear_incident(identity_id):
-    path = config.INCIDENTS_DIR / f"{identity_id:04d}.json"
+def clear_incident(identity_id, directory=None):
+    path = incident_dir(directory) / f"{identity_id:04d}.json"
     if path.exists():
         path.unlink()
 

@@ -136,7 +136,7 @@ class AuditTests(unittest.TestCase):
                                                           "state": "alive"}) as probe:
             result = ap_keepalive.ping_one(row, args)
         probe.assert_called_once()
-        self.assertEqual(result["state"], "ok")
+        self.assertEqual(result["state"], "alive")
 
 
 class AuthBreakerTests(unittest.TestCase):
