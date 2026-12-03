@@ -32,6 +32,11 @@ thị trường ước lượng.
 Ngoài ra hai campaign đang chạy làm mốc so sánh: Art-O-Rama bid 3.006 (ước lượng
 2.077 — **bid cao hơn ước lượng**) và ECO FACE bid 13.716 (ước lượng 14.396).
 
+**Trạng thái lúc bật (19:20):** cả hai campaign SERVING, nhưng keyword còn
+`AD_GROUP_CRITERION_UNDER_REVIEW` và ad chưa duyệt xong. **Đồng hồ thí nghiệm chỉ
+bắt đầu khi review xong** — đọc lại trạng thái duyệt trước khi kết luận, nếu không
+sẽ nhầm "chờ duyệt" thành "bid sàn không hiện".
+
 ## Cách đọc
 
 Sau **24 giờ** và **72 giờ**, đọc impression của từng campaign:
