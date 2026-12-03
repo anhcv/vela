@@ -16,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from vela.ads import api, config, dashboard, metrics, reconcile, report, store  # noqa: E402
+from vela.ads import (api, config, dashboard, metrics, offer, reconcile,  # noqa: E402
+                      report, store)
 
 TOOL = "vela_daily"
 
@@ -44,58 +45,71 @@ def main():
         client = api.GoogleAdsClient(settings)
         connection = store.connect(Path(args.db) if args.db else store.DEFAULT_PATH,
                                    init=True)
-        binding = None
         if args.campaign:
-            campaign_id = args.campaign
-            offer_row = connection.execute(
+            targets = [(args.campaign, "")]
+        else:
+            rows = connection.execute(
+                "SELECT * FROM campaign_bindings WHERE effective_to IS NULL"
+                " ORDER BY id").fetchall()
+            if not rows:
+                raise reconcile.ReconcileError("not_bound",
+                                               "No active campaign binding.",
+                                               exit_code=2)
+            targets = [(str(row["campaign_id"]), str(row["offer_version_id"]))
+                       for row in rows]
+        today = metrics.account_today().isoformat()
+        results, code = [], 0
+        for campaign_id, version_id in targets:
+            offer_row = (connection.execute(
+                "SELECT offer_id FROM offer_versions WHERE id=?", (version_id,)
+            ).fetchone() if version_id else connection.execute(
                 "SELECT offer_id FROM offer_versions WHERE id IN"
                 " (SELECT offer_version_id FROM campaign_bindings"
                 "  WHERE campaign_id=? AND effective_to IS NULL)", (campaign_id,)
-            ).fetchone()
+            ).fetchone())
             offer_id = offer_row["offer_id"] if offer_row else ""
-        else:
-            rows = connection.execute(
-                "SELECT * FROM campaign_bindings WHERE effective_to IS NULL").fetchall()
-            if len(rows) != 1:
-                raise reconcile.ReconcileError("not_bound",
-                                               "Need exactly one active campaign binding.",
-                                               exit_code=2)
-            binding = dict(rows[0])
-            campaign_id = binding["campaign_id"]
-            offer_row = connection.execute(
-                "SELECT offer_id FROM offer_versions WHERE id=?",
-                (binding["offer_version_id"],)).fetchone()
-            offer_id = offer_row["offer_id"] if offer_row else ""
-        today = metrics.account_today().isoformat()
-        collected = metrics.collect(client, connection, customer, campaign_id,
-                                    today, today,
-                                    login_customer_id=settings.login_customer_id,
-                                    commit=True)
-        reconciled = None
-        watermark = connection.execute(
-            "SELECT * FROM report_watermarks WHERE tool='vela_daily'"
-            " AND scope='pilot' AND report_type='daily'").fetchone()
-        if offer_id and (watermark is None
-                         or watermark["last_complete_date"] != today):
-            reconciled = reconcile.run(connection, offer_id, today, today, commit=True)
-            connection.execute(
-                "INSERT INTO report_watermarks(tool, scope, report_type,"
-                " last_complete_date, last_attempt_at, state)"
-                " VALUES('vela_daily','pilot','daily',?,?, 'complete')"
-                " ON CONFLICT(tool, scope, report_type) DO UPDATE SET"
-                " last_complete_date=excluded.last_complete_date,"
-                " last_attempt_at=excluded.last_attempt_at, state='complete'",
-                (today, report.timestamp()))
+            collected = metrics.collect(client, connection, customer, campaign_id,
+                                        today, today,
+                                        login_customer_id=settings.login_customer_id,
+                                        commit=True)
+            reconciled = None
+            # One watermark per campaign: a shared one would let the first
+            # campaign hide the others for the whole day.
+            watermark = connection.execute(
+                "SELECT * FROM report_watermarks WHERE tool='vela_daily'"
+                " AND scope=? AND report_type='daily'", (campaign_id,)).fetchone()
+            if offer_id and (watermark is None
+                             or watermark["last_complete_date"] != today):
+                try:
+                    reconciled = reconcile.run(connection, offer_id, today, today,
+                                               commit=True)
+                except offer.OfferError as error:
+                    # An offer whose terms cannot be priced must not stop the
+                    # metrics for every other campaign.
+                    reconciled = {"error": getattr(error, "code", "offer_error"),
+                                  "message": str(error)[:200]}
+                    print("vela_daily: reconcile skipped for " + offer_id + ": "
+                          + getattr(error, "code", "offer_error"), file=sys.stderr)
+                connection.execute(
+                    "INSERT INTO report_watermarks(tool, scope, report_type,"
+                    " last_complete_date, last_attempt_at, state)"
+                    " VALUES('vela_daily',?,'daily',?,?, 'complete')"
+                    " ON CONFLICT(tool, scope, report_type) DO UPDATE SET"
+                    " last_complete_date=excluded.last_complete_date,"
+                    " last_attempt_at=excluded.last_attempt_at, state='complete'",
+                    (campaign_id, today, report.timestamp()))
+            results.append({"campaign_id": campaign_id, "offer_id": offer_id,
+                            "collected": collected, "reconciled": reconciled})
         payload = report.envelope(
-            TOOL, ok=1, total=1, scope={"customer": customer, "campaign": campaign_id},
-            results=[{"collected": collected, "reconciled": reconciled,
+            TOOL, ok=1, total=len(results), scope={"customer": customer},
+            results=[{"campaigns": results,
                       "dashboard": dashboard.write(
                           connection, today, today,
                           ROOT / "reports" / "ads-dashboard.html")}],
-            checkpoint={"date": today, "watermark": today})
-        code = 0
-        print("vela_daily: " + today + " cost " + str(collected["spend_micros"])
-              + " micros, reconciled=" + str(bool(reconciled)), file=sys.stderr)
+            checkpoint={"date": today, "campaigns": len(results)})
+        print("vela_daily: " + today + " " + str(len(results)) + " campaign(s), cost "
+              + str(sum(int(item["collected"]["spend_micros"] or 0)
+                        for item in results)) + " micros", file=sys.stderr)
     except (config.ConfigError, api.AdsError, reconcile.ReconcileError) as exc:
         reason = getattr(exc, "reason", getattr(exc, "code", "config"))
         path = report.write_incident(TOOL, "daily",

@@ -68,9 +68,10 @@ def active_campaign():
 
 try:
     if TOOL == "guard":
-        campaign = active_campaign()
-        sys.argv = ["ads_guard.py", "check", "--campaign", campaign,
-                    "--commit", "--json"]
+        # One pass over every campaign that has an active binding: the fleet is
+        # expected to grow, and a single-campaign task would leave the rest
+        # unguarded.
+        sys.argv = ["ads_guard.py", "check", "--all-bindings", "--commit", "--json"]
         from ads_guard import main
     elif TOOL == "keepalive":
         # Scope: every creator by default. A ping is one small GraphQL request

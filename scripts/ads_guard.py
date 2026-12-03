@@ -57,6 +57,8 @@ def main():
     parser.add_argument("command", choices=["check", "run", "stop", "status",
                                             "arm", "disarm", "verify"])
     parser.add_argument("--campaign", help="campaign id")
+    parser.add_argument("--all-bindings", action="store_true",
+                        help="check every campaign that has an active binding")
     parser.add_argument("--customer", help="customer id")
     parser.add_argument("--login-customer-id", help="MCC login-customer-id")
     parser.add_argument("--interval", type=int, default=300)
@@ -69,8 +71,9 @@ def main():
     parser.add_argument("--json", action="store_true",
                         help="accepted for consistency; one JSON object is always printed")
     args = parser.parse_args()
-    if args.command in ("check", "run", "verify") and not args.campaign:
-        parser.error(args.command + " needs --campaign")
+    if args.command in ("check", "run", "verify") and not (
+            args.campaign or (args.all_bindings and args.command != "verify")):
+        parser.error(args.command + " needs --campaign or --all-bindings")
 
     started = report.timestamp()
     scope = args.campaign or args.command
@@ -117,23 +120,27 @@ def main():
                 code = 0 if result["status"] == "PAUSED" else 2
             else:
                 envelope = launch.active_envelope(connection)
+                campaigns = [args.campaign] if args.campaign else [
+                    str(row[0]) for row in connection.execute(
+                        "SELECT campaign_id FROM campaign_bindings"
+                        " WHERE effective_to IS NULL ORDER BY id")]
+                if not campaigns:
+                    raise config.ConfigError("no active campaign binding to guard")
                 results = []
                 deadline = time.time() + (args.max_seconds or 0)
                 while True:
-                    result = guard.check(connection, client, customer, args.campaign,
-                                         login_customer_id=login,
-                                         commit=args.commit or args.command == "run",
-                                         state_path=args.state, envelope=envelope)
-                    results.append(result)
-                    if result.get("action") in ("paused", "pause_failed",
-                                                "pause_unverified", "blocked"):
-                        if result.get("action") in ("pause_failed", "pause_unverified",
-                                                    "blocked"):
-                            code = 2
+                    for campaign in campaigns:
+                        result = guard.check(connection, client, customer, campaign,
+                                             login_customer_id=login,
+                                             commit=args.commit or args.command == "run",
+                                             state_path=args.state, envelope=envelope)
+                        result["campaign_id"] = campaign
+                        results.append(result)
+                        if result.get("action") in ("paused", "pause_failed",
+                                                    "pause_unverified", "blocked"):
+                            code = 0 if result.get("action") == "paused" else 2
                         else:
                             code = 0
-                    else:
-                        code = 0
                     if args.command == "check" or args.once:
                         break
                     if args.max_seconds and time.time() >= deadline:

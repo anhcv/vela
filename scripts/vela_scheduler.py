@@ -46,12 +46,12 @@ def pythonw_path() -> Path:
     raise FileNotFoundError("pythonw.exe was not found next to Python or on PATH")
 
 
-def active_campaign(conn) -> str:
+def active_campaigns(conn) -> list:
+    """Every campaign under an active binding; the guard task covers all of them."""
     rows = conn.execute(
-        "SELECT campaign_id FROM campaign_bindings WHERE effective_to IS NULL").fetchall()
-    if len(rows) != 1:
-        raise ValueError("need exactly one active campaign binding")
-    return str(rows[0][0])
+        "SELECT campaign_id FROM campaign_bindings WHERE effective_to IS NULL"
+        " ORDER BY id").fetchall()
+    return [str(row[0]) for row in rows]
 
 
 def write_manual_wrappers(campaign_id):
@@ -59,8 +59,8 @@ def write_manual_wrappers(campaign_id):
     TASK_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     guard = ("@echo off\r\ncd /d " + str(ROOT) + "\r\nset PYTHONPATH=src\r\n"
-             "set PYTHONUTF8=1\r\npython scripts\\ads_guard.py check --campaign "
-             + campaign_id + " --commit --json >> .local\\logs\\guard-task.log 2>&1\r\n")
+             "set PYTHONUTF8=1\r\npython scripts\\ads_guard.py check --all-bindings"
+             " --commit --json >> .local\\logs\\guard-task.log 2>&1\r\n")
     daily = ("@echo off\r\ncd /d " + str(ROOT) + "\r\nset PYTHONPATH=src\r\n"
              "set PYTHONUTF8=1\r\npython scripts\\vela_daily.py --due --json"
              " >> .local\\logs\\daily-task.log 2>&1\r\n")
@@ -126,8 +126,10 @@ def main():
         if args.command == "install":
             connection = store.connect(Path(args.db) if args.db else store.DEFAULT_PATH,
                                        init=True)
-            campaign = args.campaign or active_campaign(connection)
-            result = install(campaign)
+            campaigns = ([args.campaign] if args.campaign
+                         else active_campaigns(connection))
+            result = install(campaigns[0] if campaigns else "")
+            result["campaigns"] = campaigns
             code = 0 if all(item["code"] == 0 for item in
                             (result["guard"], result["daily"])) else 1
         elif args.command == "status":
