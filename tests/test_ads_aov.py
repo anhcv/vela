@@ -60,6 +60,20 @@ class RetryTest(unittest.TestCase):
         self.assertIn("TargetClosedError", result["detail"])
 
 
+class BestsellerTest(unittest.TestCase):
+    def test_a_bestseller_price_list_is_summarised_like_any_other(self):
+        result = ads_aov.summarise_prices([21.95, 21.95, 45.0, 120.0], "USD")
+        self.assertEqual(result["median_native"], 33.48)
+        self.assertEqual(result["prices"], 4)
+
+    def test_the_script_asks_shopify_for_its_own_best_selling_order(self):
+        self.assertIn("sort_by=best-selling", ads_aov.BESTSELLER_SCRIPT)
+
+    def test_each_best_seller_price_comes_from_its_own_product_json(self):
+        self.assertIn("/products/", ads_aov.BESTSELLER_SCRIPT)
+        self.assertIn(".js", ads_aov.BESTSELLER_SCRIPT)
+
+
 class LeaseTest(unittest.TestCase):
     def test_a_busy_profile_is_reported_not_crashed(self):
         import runtime_pool

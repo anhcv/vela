@@ -47,7 +47,7 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10577587` s
 | Ngân sách/ngày | 50.000 VND |
 | Lứa | 2026-12-03 → 2026-12-09 |
 | Explore | True |
-| Trạng thái hiện tại | ENABLED |
+| Trạng thái hiện tại | PAUSED |
 | Copy | ai · model deepseek-chat · facts headings |
 
 Headline đang dùng:
@@ -63,7 +63,8 @@ Headline đang dùng:
 
 ## 5. Hiệu suất
 
-Chưa có dữ liệu chi phí. Đọc lại sau 24 giờ chạy.
+| Ngày | Chi phí (VND) | Click | Impression | Đơn | Hoa hồng | ROAS |
+|---|---:|---:|---:|---:|---:|---:|
 
 ## 6. Ghi chú
 

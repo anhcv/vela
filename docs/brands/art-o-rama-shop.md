@@ -11,17 +11,17 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10552801` s
 | Trạng thái | open |
 | Link | https://artoramashop.com?dt_id=3808987 |
 | Hoa hồng catalog | — |
-| Commission/đơn | 150.000 VND |
+| Commission/đơn | 83.630 VND |
 
 ## 2. Giả định
 
 | Giả định | Giá trị | Nguồn |
 |---|---|---|
-| AOV | 1.000.000 VND | estimated |
+| AOV | 557.530 VND | operator |
 | Hoa hồng dùng tính | 15.0% | operator |
 | CVR sàn | 0.03 | quy ước brand |
-| Trần kinh tế | 3.600 VND | AOV × R × CVR × 0,9 |
-| CVR cần tại bid | —% | bid ÷ commission mỗi đơn |
+| Trần kinh tế | 2.258 VND | AOV × R × CVR × 0,9 |
+| CVR cần tại bid | 2.7% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 
@@ -34,18 +34,18 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10552801` s
 | artoramashop.com | EXACT | 0 | — |
 
 - Tổng lượt/tháng: **370**
-- Bid: **3.000 VND** (measured_low)
+- Bid: **2.258 VND** (measured_low)
 - Deployable: **True**
 
 ## 4. Campaign
 
 | | |
 |---|---|
-| Blueprint | `bp-offer-10552801-v03` v3 |
-| Tên | VL-AOR-US-SRCH-BRAND-V04 |
-| Campaign id | `24594220042` |
+| Blueprint | `bp-offer-10552801-v05` v5 |
+| Tên | VL-AOR-US-SRCH-BRAND-V06 |
+| Campaign id | `24591750416` |
 | Ngân sách/ngày | 50.000 VND |
-| Lứa | 2026-12-02 → 2026-12-08 |
+| Lứa | 2026-12-03 → 2026-12-09 |
 | Explore | False |
 | Trạng thái hiện tại | ENABLED |
 | Copy | ai · model deepseek-chat · facts keywords |

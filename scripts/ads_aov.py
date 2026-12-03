@@ -97,6 +97,37 @@ def measure_through_browser(link: str, identity_id: int, profile_id=None) -> dic
         lease.release()
 
 
+# A shop sells some products far more than others, so the catalogue median is not
+# what a customer pays. Shopify's own best-selling sort is the closest public
+# signal: take the first products in that order and read their real prices.
+BESTSELLER_SCRIPT = """async () => {
+  const out = {handles: [], prices: [], currency: null, source: null};
+  try {
+    const r = await fetch('/collections/all?sort_by=best-selling');
+    if (r.ok) {
+      const html = await r.text();
+      const re = /\/products\/([a-z0-9][a-z0-9-]*)/g;
+      const seen = new Set();
+      let m;
+      while ((m = re.exec(html)) !== null && out.handles.length < 20) {
+        if (!seen.has(m[1])) { seen.add(m[1]); out.handles.push(m[1]); }
+      }
+    }
+  } catch (e) { out.error = String(e); }
+  for (const handle of out.handles) {
+    try {
+      const pr = await fetch('/products/' + handle + '.js');
+      if (!pr.ok) { continue; }
+      const data = await pr.json();
+      if (data && data.price) { out.prices.push(data.price / 100); }
+      if (!out.currency && data && data.currency) { out.currency = data.currency; }
+    } catch (e) { /* one product must not stop the sweep */ }
+  }
+  out.source = out.prices.length ? 'bestsellers' : null;
+  return JSON.stringify(out);
+}"""
+
+
 def _read_catalogue(browser_helper, config, profile_id, url) -> dict:
     import json as jsonlib
 
@@ -105,12 +136,22 @@ def _read_catalogue(browser_helper, config, profile_id, url) -> dict:
         page = context.new_page()
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(1200)
+            popular = page.evaluate(BESTSELLER_SCRIPT)
             raw = page.evaluate(
                 "async () => { const r = await fetch('/products.json?limit=250');"
                 " return r.ok ? await r.text() : 'STATUS:' + r.status; }")
         finally:
             page.close()
+    try:
+        best = jsonlib.loads(popular) if str(popular).startswith("{") else {}
+    except ValueError:
+        best = {}
+    if best.get("prices"):
+        result = summarise_prices(best["prices"], best.get("currency") or "USD")
+        result["source"] = "bestsellers"
+        result["handles"] = len(best.get("handles") or [])
+        return result
     if not str(raw).startswith("{"):
         return {"aov": None, "prices": 0, "source": "browser", "detail": str(raw)[:60]}
     data = jsonlib.loads(raw)
@@ -122,7 +163,9 @@ def _read_catalogue(browser_helper, config, profile_id, url) -> dict:
             except (TypeError, ValueError):
                 continue
         currency = currency or str(product.get("presentment_currency") or "")
-    return summarise_prices(prices, currency)
+    result = summarise_prices(prices, currency)
+    result["source"] = "catalogue_median"
+    return result
 
 
 def main() -> int:
