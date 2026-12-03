@@ -1,9 +1,11 @@
 #!/usr/bin/env python
 """Record the AOV a person decides to underwrite for one offer.
 
-set   store an AOV with a note and a source
-show  read the stored assumption
-list  every stored assumption
+set      store an AOV with a note and a source
+measure  read the shop's own product catalogue through a real browser and store
+         the median price as the AOV
+show     read the stored assumption
+list     every stored assumption
 
 The engine reads this before it falls back to a page median or to 1,000,000.
 """
@@ -22,10 +24,78 @@ from vela.ads import assumptions, offer, report, store  # noqa: E402
 TOOL = "ads_aov"
 
 
+CURRENCY_VND = {"USD": 25_400, "EUR": 27_500, "GBP": 32_100, "VND": 1}
+
+
+def summarise_prices(prices, currency: str = "USD") -> dict:
+    """Median and spread of a catalogue, in VND, from native prices."""
+    values = sorted(float(value) for value in prices if float(value) > 0)
+    rate = CURRENCY_VND.get((currency or "USD").upper(), CURRENCY_VND["USD"])
+    if not values:
+        return {"aov": None, "prices": 0, "source": "browser", "currency": currency}
+    middle = len(values) // 2
+    median = (values[middle] if len(values) % 2
+              else (values[middle - 1] + values[middle]) / 2)
+    return {"aov": int(round(median * rate)), "prices": len(values),
+            "source": "browser", "currency": currency or "USD",
+            "median_native": round(median, 2),
+            "min": int(round(values[0] * rate)),
+            "max": int(round(values[-1] * rate))}
+
+
+def measure_through_browser(link: str, identity_id: int, profile_id=None) -> dict:
+    """Open the store in a real browser and read its own product catalogue.
+
+    A browser is the only reliable reader here: Shopify answers 429 to plain HTTP
+    from this machine, but the store's own page can fetch its catalogue with the
+    session and user agent the shop expects.
+    """
+    import json as jsonlib
+    import re
+    from collections import Counter
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from check_connections import load_config
+    from ig import browser as browser_helper
+    from ap import state
+
+    if not profile_id:
+        with state.open_catalog() as db:
+            profile_id = state.identity(identity_id)["profile_id"]
+    config = load_config()
+    url = str(link)
+    with browser_helper.profile_browser(config, profile_id) as browser:
+        context = browser.contexts[0]
+        page = context.new_page()
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(1500)
+            raw = page.evaluate(
+                "async () => { const r = await fetch('/products.json?limit=250');"
+                " return r.ok ? await r.text() : 'STATUS:' + r.status; }")
+        finally:
+            page.close()
+    if not str(raw).startswith("{"):
+        return {"aov": None, "prices": 0, "source": "browser", "detail": str(raw)[:60]}
+    data = jsonlib.loads(raw)
+    prices, currency = [], ""
+    for product in data.get("products") or []:
+        for variant in product.get("variants") or []:
+            try:
+                prices.append(float(variant.get("price")))
+            except (TypeError, ValueError):
+                continue
+        currency = currency or str(product.get("presentment_currency") or "")
+    return summarise_prices(prices, currency)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["set", "show", "list"])
+    parser.add_argument("command", choices=["set", "measure", "show", "list"])
+    parser.add_argument("--profile", help="GPM profile id used to open the store")
+    parser.add_argument("--identity", type=int, default=1,
+                        help="identity whose profile is reused for the measure (default 1)")
     parser.add_argument("--offer", help="offer id or partnership id")
     parser.add_argument("--aov-vnd", type=int, help="average order value in VND")
     parser.add_argument("--note", default="", help="why this number")
@@ -37,7 +107,27 @@ def main() -> int:
     code = 0
     connection = None
     try:
-        if args.command == "set":
+        if args.command == "measure":
+            if not args.offer:
+                parser.error("measure needs --offer")
+            connection = store.connect(Path(args.db) if args.db else store.DEFAULT_PATH,
+                                       init=True)
+            item = offer.load_offer(connection, args.offer, require_commission=False)
+            measured = measure_through_browser(item["link"], args.identity,
+                                               args.profile)
+            if not measured.get("aov"):
+                raise assumptions.AssumptionError(
+                    "measure_failed",
+                    "The store catalogue returned no price; record one with set.")
+            entry = assumptions.set_aov(
+                item["offer_id"], measured["aov"], source="browser",
+                note=("median of " + str(measured["prices"]) + " product prices ("
+                      + str(measured["min"]) + "-" + str(measured["max"]) + ", currency "
+                      + str(measured.get("currency") or "?") + ")"),
+                now=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            results = [{"offer_id": item["offer_id"], "brand": item.get("brand_name"),
+                        "measured": measured, **entry}]
+        elif args.command == "set":
             if not (args.offer and args.aov_vnd):
                 parser.error("set needs --offer and --aov-vnd")
             connection = store.connect(Path(args.db) if args.db else store.DEFAULT_PATH,

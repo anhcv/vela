@@ -36,6 +36,44 @@ trả nhiều hơn thì lỗ. Đó là toàn bộ bài toán.
 
 ---
 
+## 1b. AOV lấy từ đâu (và vì sao không đoán)
+
+AOV là số duy nhất engine không tự đọc được bằng HTTP: Shopify trả **429** cho
+`/products.json` và cả trang sản phẩm khi gọi trực tiếp. Vì vậy Vela đo bằng
+**trình duyệt thật** trong GPM profile:
+
+§§§powershell
+python scripts/ads_aov.py measure --offer <id> --identity 1
+§§§
+
+Trình duyệt mở đúng trang cửa hàng rồi tự gọi `/products.json?limit=250` **trong
+ngữ cảnh trang** — cùng cookie, cùng user agent, cùng proxy Mỹ mà shop mong đợi.
+Kết quả là **median giá của toàn bộ biến thể** (hàng nghìn giá), đổi sang VND theo
+tỷ giá ghi trong `ads_aov.py`, kèm min/max để thấy độ phân tán.
+
+Thứ tự bằng chứng khi build:
+
+| Nguồn | Khi nào dùng | `aov_basis` |
+|---|---|---|
+| `--aov-vnd` | người chạy chỉ định cho lần build đó | `cli` |
+| số đã đo/lưu | mặc định | `operator` |
+| median trang (HTTP) | khi bật `--aov-auto` và đo được | `page_*` |
+| 1.000.000 | cuối cùng, có cảnh báo | `assumed_default` |
+
+Đo thật ngày 03/12 (median của toàn bộ catalogue):
+
+| Brand | Giá median | AOV (VND) | Số biến thể |
+|---|---:|---:|---:|
+| ECO FACE | $200 | 5.080.000 | 19 |
+| ArtZMiami | $2.699 | 68.554.600 | 1.142 |
+| LaceMade | $89 | 2.260.600 | 1.718 |
+| Jeans4you | $59,99 | 1.523.746 | 2.670 |
+| Phone Loops | $49 | 1.244.600 | 2.147 |
+| Taylor Mafia | $38 | 965.200 | 1.620 |
+
+Art-O-Rama và LA CHAISE không đo được (trang chặn) nên vẫn dùng giả định
+1.000.000 và **được ghi rõ là giả định** trong report.
+
 ## 2. Điểm hoà vốn: CPC lớn nhất được phép trả
 
 Muốn không lỗ thì CPC ≤ giá trị một click:
@@ -61,19 +99,25 @@ quyết định bid thì dùng break_even_cpc vì nó ra thẳng đơn vị VND/
 
 ---
 
-## 3. Vì sao Vela còn nhân thêm 0,8
+## 3. Vì sao Vela còn nhân thêm 0,9
 
 Công thức trên là hoà vốn **lý thuyết**. Chạy thật thì CVR chưa biết, AOV là ước
 lượng, và Google tính tiền trước khi mình biết đơn có về hay không. Nên Vela đặt
 trần thấp hơn hoà vốn 20%:
 
 ```
-ceiling = AOV × R × CVR_giả_định × 0,8
+ceiling = AOV × R × CVR_giả_định × 0,9
 ```
 
 - **CVR_giả_định**: generic dùng 1%, brand dùng 3% (người tìm đúng tên brand
   thường mua cao hơn nhiều so với người tìm từ khoá chung).
-- **0,8**: chừa 20% cho phần sai số.
+- **0,9**: chừa 10% cho phần sai số (giai đoạn "Học" chấp nhận rủi ro cao
+  hơn; trước 03/12 là 0,8).
+
+**Bid không bao giờ vượt trần kinh tế.** Engine lấy
+`bid = min(giá thị trường, trần đã duyệt, trần kinh tế)`. Khi giá thị trường cao
+hơn trần, bid dừng ở trần và `delivery_gap` ghi lại khoảng cách — nghĩa là có thể
+**thua đấu giá** (ít impression) chứ không bao giờ **trả quá** giá trị một đơn.
 
 Đây là con số `max_deployable_cpc_vnd` trong blueprint. Nó là **trần kinh tế**,
 khác với **trần bid** (3.000 VND) do người duyệt đặt ra. Một bậc chỉ chạy được
@@ -87,7 +131,7 @@ khi bid ≤ **cả hai** trần.
 |---|---|---|---|
 | **Volume** | Có ai tìm từ khoá này không? | tổng lượt/tháng của nhóm | `volume_too_low` |
 | **Trần bid** | Bid có mua được chỗ đứng không? | CPC thị trường (đầu thấp) | `cpc_above_cap` |
-| **Trần kinh tế** | Mua được rồi thì có lãi không? | AOV × R × CVR × 0,8 | `cpc_above_econ_ceiling` |
+| **Trần kinh tế** | Mua được rồi thì có lãi không? | AOV × R × CVR × 0,9 | bid bị **chặn ở trần** |
 
 Ba cổng này độc lập. Một offer có thể có nhu cầu thật, bid đủ cao, mà vẫn bị
 chặn vì kinh tế — đó là trường hợp phổ biến nhất, và là trường hợp của 6/8 offer
@@ -205,7 +249,7 @@ báo**, 300 click mới là bằng chứng.
 ### 9.3 Bid: đặt theo kinh tế, không theo đối thủ
 
 ```
-bid = min(trần_duyệt, break_even_cpc × 0,8)
+bid = min(giá_thị_trường, trần_duyệt, break_even_cpc × 0,9)
 ```
 
 Không bao giờ bid theo "đối thủ đang trả bao nhiêu". Đối thủ có thể lỗ; mình
@@ -262,7 +306,7 @@ Bước 4 là toàn bộ tài liệu này trong một dòng.
 | ROAS | Return On Ad Spend — doanh thu / chi phí quảng cáo |
 | break-even CPC | CPC lớn nhất còn hoà vốn |
 | trần bid | mức bid tối đa được duyệt (3.000 VND cho brand) |
-| trần kinh tế | CPC tối đa còn lãi (AOV × R × CVR × 0,8) |
+| trần kinh tế | CPC tối đa còn lãi (AOV × R × CVR × 0,9) |
 | commission/order | tiền hoa hồng một đơn |
 | deployable | bậc đạt cả ba cổng và được phép tạo campaign |
 

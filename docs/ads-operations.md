@@ -96,7 +96,10 @@ rồi retire cái cũ là đường sạch và có read-back.
 
 ## 5. Khi có offer mới
 
-1. Mail đến → schedule chạy `collab_mail.py run --commit --ads` → sync đúng identity, export, build.
+1. **Đo AOV trước khi build**: `python scripts/ads_aov.py measure --offer <id> --identity 1`.
+   Trình duyệt trong GPM profile đọc catalogue thật của shop; không đoán bằng HTTP vì
+   Shopify trả 429.
+2. Mail đến → schedule chạy `collab_mail.py run --commit --ads` → sync đúng identity, export, build.
 2. Đọc `docs/brands/<brand>.md`: giả định, keyword, bid, lý do deployable/withheld.
 3. Nếu deployable → campaign PAUSED đã được tạo; cần `ads_launch prepare` + `enable` để chạy (schedule không tự enable — tiền là quyết định của người).
 4. Nếu withheld → đọc `withhold_reason`:

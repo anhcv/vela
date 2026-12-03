@@ -346,6 +346,32 @@ def _prices_from_json(text) -> list:
     return prices
 
 
+TAG_RE = re.compile(r"<[^>]+>")
+MONEY = re.compile(r"[$£€]\s?(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)")
+VND = re.compile(r"(\d{1,3}(?:\.\d{3})+)\s?(?:₫|đ|VND)", re.IGNORECASE)
+
+
+def _text_prices(html: str, low: float = 5, high: float = 5_000) -> list:
+    """Prices a theme renders as text, which survive the JSON endpoints being closed.
+
+    A product card usually repeats its price (markup plus hover block), while a
+    shipping threshold or an identifier appears once. Keeping values that repeat
+    and dropping the implausible ones is what makes the median usable.
+    """
+    text = TAG_RE.sub(" ", str(html or ""))
+    counts = {}
+    for raw in MONEY.findall(text):
+        try:
+            value = float(raw.replace(",", ""))
+        except ValueError:
+            continue
+        if low <= value <= high:
+            counts[value] = counts.get(value, 0) + 1
+    repeated = [value for value, count in counts.items() if count >= 2]
+    chosen = repeated or list(counts)
+    return sorted(chosen)[:200]
+
+
 def read_aov(link: str, *, fetch=None, fetch_bytes=None, timeout: float = DEFAULT_TIMEOUT,
              max_bytes: int = DEFAULT_MAX_BYTES, now=None) -> dict:
     """Estimate the order value from the prices the storefront publishes.
@@ -370,7 +396,13 @@ def read_aov(link: str, *, fetch=None, fetch_bytes=None, timeout: float = DEFAUL
             prices += [float(value) for value in PRICE_META.findall(html)]
             prices = [value for value in prices if value > 0]
             if prices:
-                source = "page_html"
+                source = "page_meta"
+            else:
+                # Themes render prices as text on the home page; Shopify closes
+                # the JSON endpoints to us long before it closes HTML.
+                prices = _text_prices(html)
+                if len(prices) >= 3:
+                    source = "page_text"
     prices = sorted(value for value in prices if value > 0)[:200]
     if not prices:
         return {"aov": None, "prices": 0, "source": "none"}
