@@ -16,7 +16,7 @@ import unicodedata
 
 from vela import applystore, policy as policy_module, store
 
-from . import api, config, draft, session
+from . import api, config, draft, outcome, session
 from .state import ApError, Blocked
 
 STATE_MAP = {
@@ -76,6 +76,13 @@ def sync_account(db, client, identity_row, creator, commit=True, log=None):
     """Read quota and partnership states; fetch links for approved partnerships."""
     identity_id = identity_row["id"]
     user = client.user_data()
+    matched, detail = session.verify_identity(user, creator)
+    if matched != outcome.ALIVE:
+        # Attribute nothing until the provider's subject matches the identity we
+        # are about to write for: quota and partnerships are per account.
+        raise ApError(outcome.reason(matched), detail)
+    if user.get("creator_id") and not str(creator.get("collabs_creator_id") or "").strip():
+        applystore.set_collabs_creator_id(db, identity_id, user["creator_id"])
     applystore.set_quota(db, identity_id, user["limit"], user["submitted"],
                          "API submittedApplications")
     nodes = client.partnerships()

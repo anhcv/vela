@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 from urllib.request import ProxyHandler, build_opener
 
-from . import config
+from . import config, outcome
 from .state import ApError
 
 import sys
@@ -166,6 +166,45 @@ def client_for(identity_id, profile_id, force=False, alias=""):
         return client
 
 
+def _creator_mapping(identity_id):
+    """Read the trusted local mapping for this identity; {} when unknown."""
+    try:
+        with closing(sqlite3.connect(config.CATALOG_DB)) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute("SELECT * FROM creators WHERE identity_id=?",
+                             (identity_id,)).fetchone()
+    except sqlite3.Error:
+        return {}
+    return dict(row) if row else {}
+
+
+def verify_identity(user, mapping):
+    """Match the provider's authenticated subject against the local mapping.
+
+    Returns (state, detail). Anything except 'alive' means: write nothing. A
+    session that works is not the same claim as a session that belongs to the
+    identity we are about to attribute quota and partnerships to.
+    """
+    mapping = mapping or {}
+    email = str((user or {}).get("email") or "").strip().casefold()
+    creator_id = str((user or {}).get("creator_id") or "").strip()
+    expected_email = str(mapping.get("alias") or "").strip().casefold()
+    expected_id = str(mapping.get("collabs_creator_id") or "").strip()
+    if not creator_id and not email:
+        return outcome.UNVERIFIED, "The response carried no identity."
+    if expected_id:
+        if creator_id != expected_id:
+            return outcome.MISMATCH, "The session belongs to a different creator id."
+        return outcome.ALIVE, ""
+    if not email:
+        return outcome.UNVERIFIED, "The response carried no email."
+    if not expected_email:
+        return outcome.UNVERIFIED, "No local alias to compare the session with."
+    if email != expected_email:
+        return outcome.MISMATCH, "The session belongs to a different account."
+    return outcome.ALIVE, ""
+
+
 def probe(identity_id, profile_id="", remember_ok=True, attempts=3):
     """Check a cached session over HTTP; never starts a browser.
 
@@ -191,10 +230,14 @@ def probe(identity_id, profile_id="", remember_ok=True, attempts=3):
             proxy, _ = profile_proxy(record.get("profile_id") or profile_id)
             client = CollabsClient(record["cookies"], proxy=proxy,
                                    user_agent=record.get("user_agent", ""))
-            client.user_data()
+            user = client.user_data()
+            state, detail = verify_identity(user, _creator_mapping(identity_id))
+            if state != outcome.ALIVE:
+                return {"identity_id": identity_id, "state": state,
+                        "reason": outcome.reason(state), "detail": detail}
             if remember_ok:
                 remember(identity_id, client)
-            return {"identity_id": identity_id, "state": "alive"}
+            return {"identity_id": identity_id, "state": outcome.ALIVE}
         except AuthError as error:
             return {"identity_id": identity_id, "state": "dead",
                     "reason": "auth_expired", "detail": str(error)[:200]}

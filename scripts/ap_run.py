@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from ap import config, runner, state  # noqa: E402
+from ap import config, outcome, runner, state  # noqa: E402
 from ap import session as ap_session  # noqa: E402
 from ap.api import ApiError, AuthError, RateLimited  # noqa: E402
 from ap.state import ApError, Blocked  # noqa: E402
@@ -66,14 +66,21 @@ class AuthBreaker:
                 self.consecutive = 0
 
 
-def preflight_sessions(identities, workers=4):
-    """Probe cached sessions over HTTP before any profile is opened."""
+def gate_sessions(identities, workers=4):
+    """Probe every selected identity over HTTP before any profile is opened.
+
+    The gate admits only identities whose session was verified. Unverified
+    accounts are held individually rather than silently mixed into the batch,
+    and any identity-integrity failure aborts the whole selection: a session
+    that belongs to the wrong account would attribute its quota and
+    partnerships to the wrong identity.
+    """
     def check(identity_id):
         try:
             identity = state.identity(identity_id)
         except Exception:  # noqa: BLE001 - a missing row is a fact, not a crash
-            return {"identity_id": identity_id, "state": "unknown",
-                    "reason": "identity_missing"}
+            return {"identity_id": identity_id, "state": outcome.UNVERIFIED,
+                    "reason": "identity_missing", "detail": "no identity row"}
         return ap_session.probe(identity_id, identity.get("profile_id", ""))
 
     if len(identities) > 1 and workers > 1:
@@ -81,13 +88,32 @@ def preflight_sessions(identities, workers=4):
             results = list(pool.map(check, identities))
     else:
         results = [check(identity_id) for identity_id in identities]
-    counts = {"alive": 0, "dead": 0, "no_session": 0, "unknown": 0}
+
+    verified, held, integrity = [], [], []
     for item in results:
-        counts[item["state"]] = counts.get(item["state"], 0) + 1
-    counts["accounts"] = results
-    counts["dead_identities"] = [item["identity_id"] for item in results
-                                 if item["state"] == "dead"]
-    return counts
+        if outcome.verified(item["state"]):
+            verified.append(item["identity_id"])
+            continue
+        held.append(item)
+        if outcome.normalise(item["state"]) in {outcome.MISMATCH, outcome.UNVERIFIED}:
+            integrity.append(item)
+    counts = {}
+    for item in results:
+        key = outcome.normalise(item["state"])
+        counts[key] = counts.get(key, 0) + 1
+    return {
+        "accounts": results,
+        "states": counts,
+        "verified": verified,
+        "held": held,
+        "integrity": integrity,
+        "verified_count": len(verified),
+        "held_count": len(held),
+        "abort": bool(identities) and (not verified or bool(integrity)),
+        "abort_reason": (
+            "identity_integrity" if integrity else ("no_verified_session" if not verified else "")
+        ),
+    }
 
 
 def survey_batch(db, client, identity, creator, args, summary, events, quiet, limit):
@@ -310,8 +336,6 @@ def main():
                                  default=None,
                                  help="probe cached sessions first (default: on for --all --commit)")
     preflight_group.add_argument("--no-preflight", dest="preflight", action="store_false")
-    parser.add_argument("--preflight-max-dead", type=int, default=5,
-                        help="abort before opening any browser when more than N sessions are dead")
     parser.add_argument("--preflight-workers", type=int, default=4)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
@@ -322,40 +346,55 @@ def main():
     events = []
     with state.open_catalog() as db:
         if not args.no_sync_creators:
+            # Local bookkeeping only: no profile is opened, so this stays before
+            # the admission gate without spending proxy.
             applystore.sync_creators(db, config.IDENTITY_DB, config.IDENTITY_CSV,
                                      only_ready=True)
         if args.identities:
             identities = state.parse_identities(args.identities)
         else:
             identities = state.identity_ids_only(db)
-        summary = {"identities": identities, "commit": args.commit,
-                   "accounts": {}, "log": None}
-        summary["quota_before"] = {str(i): applystore.quota(db, i) for i in identities}
-        if args.recycle:
-            summary["recycle"] = applystore.recycle_brands(
-                db, declined_days=args.recycle_declined_days,
-                pending_days=args.recycle_pending_days, limit=args.recycle_limit,
-                dry_run=args.dry_run)
+    summary = {"identities": identities, "commit": args.commit,
+               "accounts": {}, "log": None}
+
     explicit_preflight = args.preflight is True
     if args.preflight is None:
-        args.preflight = bool(args.commit and args.all)
+        # Any write run is gated, not only the ones that spelled --all: the same
+        # fleet can be selected three ways and must get one level of protection.
+        args.preflight = bool(args.commit)
+    admitted = identities
     if args.preflight and (args.commit or explicit_preflight):
-        preflight = preflight_sessions(identities, args.preflight_workers)
-        summary["preflight"] = {key: preflight[key] for key in
-                                ("alive", "dead", "no_session", "unknown",
-                                 "dead_identities")}
-        if preflight["dead"] > args.preflight_max_dead:
-            summary["state"] = "aborted_preflight"
+        gate = gate_sessions(identities, args.preflight_workers)
+        summary["gate"] = {
+            "states": gate["states"],
+            "verified_count": gate["verified_count"],
+            "held_count": gate["held_count"],
+            "abort_reason": gate["abort_reason"] or None,
+            "held": [{"identity_id": item["identity_id"],
+                      "state": outcome.normalise(item["state"]),
+                      "reason": item.get("reason", "")} for item in gate["held"]],
+        }
+        if gate["abort"]:
+            summary["state"] = "aborted_gate"
             summary["message"] = (
-                f"{preflight['dead']} of {len(identities)} cached sessions are dead "
-                f"(limit {args.preflight_max_dead}); no browser was opened. "
-                f"Run 'python scripts/ap_keepalive.py --audit --json', then refresh "
-                f"deliberately in small batches with --max-refresh.")
+                f"Admission closed before any browser opened: "
+                f"{gate['verified_count']} of {len(identities)} identities verified "
+                f"({gate['abort_reason']}). Refresh deliberately with "
+                f"'ap_keepalive --identities <ids> --refresh --max-refresh N', then rerun.")
             if args.json:
                 print(json.dumps(summary, ensure_ascii=False, indent=2))
             else:
                 print(summary["message"])
             return 2
+        admitted = gate["verified"]
+
+    with state.open_catalog() as db:
+        summary["quota_before"] = {str(i): applystore.quota(db, i) for i in admitted}
+        if args.recycle:
+            summary["recycle"] = applystore.recycle_brands(
+                db, declined_days=args.recycle_declined_days,
+                pending_days=args.recycle_pending_days, limit=args.recycle_limit,
+                dry_run=args.dry_run)
     budget = Budget(args.max_applications)
     breaker = AuthBreaker(args.max_auth_failures)
 
@@ -363,16 +402,16 @@ def main():
         return identity_id, run_identity(identity_id, args, events, budget,
                                          quiet=args.workers > 1, breaker=breaker)
 
-    if args.workers > 1 and len(identities) > 1:
+    if args.workers > 1 and len(admitted) > 1:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            futures = {pool.submit(work, identity_id): identity_id for identity_id in identities}
+            futures = {pool.submit(work, identity_id): identity_id for identity_id in admitted}
             for future in futures:
                 identity_id, result = future.result()
                 summary["accounts"][str(identity_id)] = result
                 if args.stop_on_error and result["state"] != "ok":
                     break
     else:
-        for identity_id in identities:
+        for identity_id in admitted:
             _, result = work(identity_id)
             summary["accounts"][str(identity_id)] = result
             if args.stop_on_error and result["state"] != "ok":

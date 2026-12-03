@@ -19,6 +19,17 @@ class ProbeTests(unittest.TestCase):
         return {"cookies": [{"name": "signed_user_id", "expires": 9e12}],
                 "user_agent": "ua", "profile_id": "profile-15", "saved_at": 1}
 
+    def _user(self, **extra):
+        payload = {"submitted": 10, "limit": 10, "email": "person@example.com",
+                   "creator_id": "gid://shopify/Creator/1"}
+        payload.update(extra)
+        return payload
+
+    def _mapping(self, **extra):
+        mapping = {"alias": "person@example.com", "collabs_creator_id": ""}
+        mapping.update(extra)
+        return mapping
+
     def test_missing_cache_is_no_session(self):
         with patch.object(session, "cached", return_value=None):
             result = session.probe(15, "profile-15")
@@ -28,8 +39,9 @@ class ProbeTests(unittest.TestCase):
         with patch.object(session, "cached", return_value=self._record()), \
                 patch.object(session, "profile_proxy", return_value=(None, "")), \
                 patch.object(session, "remember") as remember, \
+                patch.object(session, "_creator_mapping", return_value=self._mapping()), \
                 patch("ap.api.CollabsClient") as client:
-            client.return_value.user_data.return_value = {"submitted": 10, "limit": 10}
+            client.return_value.user_data.return_value = self._user()
             result = session.probe(15, "profile-15")
         self.assertEqual(result["state"], "alive")
         remember.assert_called_once()
@@ -38,8 +50,9 @@ class ProbeTests(unittest.TestCase):
         with patch.object(session, "cached", return_value=self._record()), \
                 patch.object(session, "profile_proxy", return_value=(None, "")), \
                 patch.object(session, "remember") as remember, \
+                patch.object(session, "_creator_mapping", return_value=self._mapping()), \
                 patch("ap.api.CollabsClient") as client:
-            client.return_value.user_data.return_value = {"submitted": 10, "limit": 10}
+            client.return_value.user_data.return_value = self._user()
             result = session.probe(15, "profile-15", remember_ok=False)
         self.assertEqual(result["state"], "alive")
         remember.assert_not_called()
@@ -72,9 +85,9 @@ class ProbeTests(unittest.TestCase):
                 patch.object(session, "profile_proxy", return_value=(None, "")), \
                 patch.object(session, "remember"), \
                 patch.object(session.time, "sleep"), \
+                patch.object(session, "_creator_mapping", return_value=self._mapping()), \
                 patch("ap.api.CollabsClient") as client:
-            client.return_value.user_data.side_effect = [
-                Transient("reset"), {"submitted": 10, "limit": 10}]
+            client.return_value.user_data.side_effect = [Transient("reset"), self._user()]
             result = session.probe(15, "profile-15", attempts=2)
         self.assertEqual(result["state"], "alive")
         self.assertEqual(client.return_value.user_data.call_count, 2)
@@ -178,32 +191,48 @@ class AuthBreakerTests(unittest.TestCase):
         fake_state.open_catalog.assert_not_called()
 
 
-class PreflightTests(unittest.TestCase):
-    def test_counts_states_and_lists_dead(self):
-        identities = [1, 2, 3, 4]
-        probes = {1: {"identity_id": 1, "state": "alive"},
-                  2: {"identity_id": 2, "state": "dead", "reason": "auth_expired"},
-                  3: {"identity_id": 3, "state": "no_session"},
-                  4: {"identity_id": 4, "state": "unknown"}}
+class GateTests(unittest.TestCase):
+    """Admission admits verified identities and holds the rest individually."""
+
+    def _gate(self, identities, probes):
         with patch.object(ap_run.state, "identity",
                           side_effect=lambda i: {"id": i, "profile_id": f"p{i}"}), \
                 patch.object(session, "probe", side_effect=lambda i, p="": probes[i]):
-            result = ap_run.preflight_sessions(identities, workers=1)
-        self.assertEqual(result["alive"], 1)
-        self.assertEqual(result["dead"], 1)
-        self.assertEqual(result["no_session"], 1)
-        self.assertEqual(result["unknown"], 1)
-        self.assertEqual(result["dead_identities"], [2])
+            return ap_run.gate_sessions(identities, workers=1)
 
-    def test_missing_identity_row_is_unknown_not_a_crash(self):
+    def test_a_mixed_batch_admits_only_the_verified(self):
+        result = self._gate([1, 2, 3], {
+            1: {"identity_id": 1, "state": "alive"},
+            2: {"identity_id": 2, "state": "dead", "reason": "auth_expired"},
+            3: {"identity_id": 3, "state": "no_session"}})
+        self.assertEqual(result["verified"], [1])
+        self.assertEqual([item["identity_id"] for item in result["held"]], [2, 3])
+        self.assertFalse(result["abort"])
+
+    def test_no_verified_identity_closes_admission(self):
+        result = self._gate([1, 2], {
+            1: {"identity_id": 1, "state": "no_session"},
+            2: {"identity_id": 2, "state": "unknown"}})
+        self.assertTrue(result["abort"])
+        self.assertEqual(result["abort_reason"], "no_verified_session")
+
+    def test_an_identity_mismatch_closes_the_whole_selection(self):
+        result = self._gate([1, 2], {
+            1: {"identity_id": 1, "state": "alive"},
+            2: {"identity_id": 2, "state": "identity_mismatch"}})
+        self.assertTrue(result["abort"])
+        self.assertEqual(result["abort_reason"], "identity_integrity")
+
+    def test_missing_identity_row_is_held_not_a_crash(self):
         def boom(_):
             raise KeyError("nope")
 
         with patch.object(ap_run.state, "identity", side_effect=boom), \
                 patch.object(session, "probe") as probe:
-            result = ap_run.preflight_sessions([7], workers=1)
+            result = ap_run.gate_sessions([7], workers=1)
         probe.assert_not_called()
-        self.assertEqual(result["unknown"], 1)
+        self.assertEqual(result["held_count"], 1)
+        self.assertTrue(result["abort"])
 
 
 if __name__ == "__main__":

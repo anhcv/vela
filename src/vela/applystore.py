@@ -290,6 +290,27 @@ def record_attempt(db, identity_id, brand_id, action, outcome, reason="", detail
             "outcome": outcome, "reason": reason}
 
 
+def set_collabs_creator_id(db, identity_id, creator_id):
+    """Remember the provider's creator id once the account has been verified.
+
+    Only a value that matched the local alias is written, so later runs can
+    compare an exact id instead of trusting whatever the session happens to be.
+    """
+    value = str(creator_id or "").strip()
+    if not value:
+        return False
+    cursor = db.execute("UPDATE creators SET collabs_creator_id=? WHERE identity_id=? AND "
+                        "(collabs_creator_id IS NULL OR collabs_creator_id='')",
+                        (value, identity_id))
+    return bool(cursor.rowcount)
+
+
+def collabs_creator_id(db, identity_id):
+    row = db.execute("SELECT collabs_creator_id FROM creators WHERE identity_id=?",
+                     (identity_id,)).fetchone()
+    return str(row[0] or "") if row else ""
+
+
 def set_quota(db, identity_id, limit_value, used_value, note="rolling 7 days"):
     db.execute("""INSERT INTO apply_quota(identity_id,limit_value,used_value,window_note,checked_at)
                   VALUES(?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))

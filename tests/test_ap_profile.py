@@ -87,7 +87,7 @@ class ProfileCheckpointTests(unittest.TestCase):
         self.db.execute("INSERT INTO creators(id,consent_ref) VALUES('creator-0001','consent')")
 
     def test_schema_has_the_profile_checkpoint(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 8)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 9)
         row = self.db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='creator_profiles'"
         ).fetchone()

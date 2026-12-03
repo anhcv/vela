@@ -35,7 +35,7 @@ TRANSITIONS = {
 }
 MEDIA = ("unknown", "allowed", "forbidden")
 KINDS = ("commission", "refund", "ad_cost", "payout")
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # v3 keeps the operational apply pipeline in the same business database so the
 # dashboard can join catalog, creator, application and link without a bridge.
@@ -188,6 +188,14 @@ MIGRATION_V8 = (
     "CREATE INDEX creator_profiles_state ON creator_profiles(state)",
 )
 
+# v9 remembers the Collabs creator id the provider returned when the account was
+# first verified. Without it, "the session works" and "the session belongs to
+# this identity" are the same statement, and a mixed-up cache attributes one
+# account's quota and partnerships to another identity.
+MIGRATION_V9 = (
+    "ALTER TABLE creators ADD COLUMN collabs_creator_id TEXT NOT NULL DEFAULT ''",
+)
+
 
 def connect(path, init=False):
     path = Path(path)
@@ -239,6 +247,10 @@ def connect(path, init=False):
                     for statement in MIGRATION_V8:
                         db.execute(statement)
                     db.execute("PRAGMA user_version=8")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 8:
+                    for statement in MIGRATION_V9:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version=9")
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Run init to upgrade a Vela database, or check for a newer client.")
     except Exception:

@@ -151,23 +151,25 @@ def run_apply(args):
     identity_ids = apply_eligible(ap_state.parse_identities(args.identities))
     if not identity_ids:
         return {"exit": 0, "skipped": "no eligible creator with remaining quota"}
-    try:
-        cache = json.loads(ap_config.SESSION_STORE.read_text(encoding="utf-8")) if ap_config.SESSION_STORE.is_file() else {}
-    except (OSError, ValueError):
-        cache = {}
-    missing = mint_plan(identity_ids, cache)
+    # Plan mode must not open a profile: minting a session starts a browser.
     minted = []
-    for identity_id in missing:
-        result = run_tool(["scripts/ap_session.py", "--identity", str(identity_id), "--json"])
-        minted.append({"identity": identity_id, "exit": result["exit"], "seconds": result["seconds"]})
-        if result["exit"] != 0:
-            # A proxy slot can be busy; wait once and retry the same profile.
-            time.sleep(60)
-            retry = run_tool(["scripts/ap_session.py", "--identity", str(identity_id), "--json"])
-            minted[-1]["retry_exit"] = retry["exit"]
-            if retry["exit"] != 0:
-                return {"exit": 2, "error": "session_mint_failed", "minted": minted,
-                        "stdout": retry["stdout"], "stderr": retry["stderr"]}
+    if args.commit:
+        try:
+            cache = json.loads(ap_config.SESSION_STORE.read_text(encoding="utf-8")) if ap_config.SESSION_STORE.is_file() else {}
+        except (OSError, ValueError):
+            cache = {}
+        missing = mint_plan(identity_ids, cache)
+        for identity_id in missing:
+            result = run_tool(["scripts/ap_session.py", "--identity", str(identity_id), "--json"])
+            minted.append({"identity": identity_id, "exit": result["exit"], "seconds": result["seconds"]})
+            if result["exit"] != 0:
+                # A proxy slot can be busy; wait once and retry the same profile.
+                time.sleep(60)
+                retry = run_tool(["scripts/ap_session.py", "--identity", str(identity_id), "--json"])
+                minted[-1]["retry_exit"] = retry["exit"]
+                if retry["exit"] != 0:
+                    return {"exit": 2, "error": "session_mint_failed", "minted": minted,
+                            "stdout": retry["stdout"], "stderr": retry["stderr"]}
     target = ",".join(str(identity_id) for identity_id in identity_ids)
     common = [
         "scripts/ap_run.py", "--identities", target,
@@ -187,6 +189,13 @@ def run_apply(args):
     # full profile once, then fill the weekly quota; each phase is a separate
     # CLI with its own checkpoint and can be rerun on its own.
     profile = run_tool([*profile_cmd, "--commit"])
+    if profile["exit"] != 0:
+        # Do not fill a quota for an account whose profile step just failed: the
+        # failure is usually the session, and apply would open a browser per
+        # account to discover that again.
+        return {"exit": 2, "minted": minted, "error": "profile_step_failed",
+                "phases": {"profile": phase_summary(profile)},
+                "stdout": profile["stdout"], "stderr": profile["stderr"]}
     apply_result = run_tool([*common, "--commit", "--max-apply", str(args.apply_limit)])
     exits = [profile["exit"], apply_result["exit"]]
     code = 1 if 1 in exits else (2 if 2 in exits else 0)
