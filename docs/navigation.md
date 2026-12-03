@@ -103,6 +103,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | [sp_restart.py](../scripts/sp_restart.py) | Restart onboarding Shopify an toàn, không tạo profile/identity mới |
 | [runtime_guard.py](../scripts/runtime_guard.py), [runtime_pool.py](../scripts/runtime_pool.py) | Watchdog/phục hồi; lease, focus mutex, DB WAL |
 | [draft_application.py](../scripts/draft_application.py) | Soạn nháp form offline hoặc qua adapter model từ dữ kiện đã xác minh |
+| [collab_mail.py](../scripts/collab_mail.py) | Đọc mail "New collab", map sang identity, sync và export; `--ads` dựng campaign |
 | [ads_auth.py](../scripts/ads_auth.py), [ads_account.py](../scripts/ads_account.py) | Cấp quyền Google Ads (refresh token) và đọc account qua MCC |
 | [ads_review.py](../scripts/ads_review.py) | Đối soát chi phí Ads và hoa hồng từ CSV chuẩn |
 | [telegram_console.py](../scripts/telegram_console.py) | Lệnh Telegram cố định và tổng hợp theo lịch tùy chọn |

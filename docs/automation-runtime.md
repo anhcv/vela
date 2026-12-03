@@ -102,6 +102,28 @@ Khuyến nghị:
 - `--retry-transient 1` (mặc định) tự thử lại một lần khi gặp `network_timeout`; các lý do khác không tự thử để tránh che lỗi.
 - Đọc `.local/logs/ig/run-*.jsonl` khi cần điều tra; không đưa log vào chat.
 
+## 6b. Theo dõi collab mới bằng hộp thư (03/12/2026)
+
+Collabs báo trước khi API kịp: mỗi lần duyệt là một mail "New collab" gửi về
+catch-all. Poll 90 identity qua API thì chậm và dễ chết giữa đường (một phiên cần
+login là cả lượt dừng). Vì vậy hộp thư là **chỉ mục**, nền tảng vẫn là **bằng chứng**.
+
+```powershell
+python scripts/collab_mail.py list                  # mail mới → identity nào
+python scripts/collab_mail.py run                   # chỉ đọc, không ghi
+python scripts/collab_mail.py run --commit          # sync đúng identity + export catalog
+python scripts/collab_mail.py run --commit --ads    # + research/import/build cho mọi offer mới
+```
+
+- Địa chỉ nhận mail → alias → `identity_id` (map từ bảng `identity`), nên chỉ sync
+  đúng tài khoản liên quan thay vì cả 90.
+- **Link trong mail KHÔNG được ghi vào catalog**: mail hạ chữ thường mã affiliate
+  (`NEHAALI62717`), còn link thật lấy từ API của chính identity đó.
+- Trạng thái xử lý lưu ở `.local/state/collab-mail.json` theo `message_id`; chạy lại
+  không xử lý trùng.
+- Chạy định kỳ 10–15 phút bằng Task Scheduler là đủ; Gmail push cần endpoint công
+  khai nên không dùng.
+
 ## 7. So với bản đồ cũ
 
 | Hạng mục | Trước 30/11 | Sau khi tách tool |

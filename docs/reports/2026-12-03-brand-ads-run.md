@@ -120,6 +120,30 @@ The engine needs only a link to take a new offer through
   14,396 VND against a 3,000 VND brand cap and a 2,400 VND economics ceiling, on
   30 searches a month. Paying that would need a 14% conversion rate.
 
+## 5c. Four more offers, and why none of them starts (03/12 11:00)
+
+Mail is now the trigger: `collab_mail.py` reads "New collab" messages, maps the
+recipient to an identity and syncs only that account. Seven messages resolved to
+six identities in about two minutes, and the catalog went from 4 to **8 linked
+offers**. Each new offer was researched, imported and built:
+
+| Offer | Commission | Volume/mo | Low top-of-page CPC | Verdict |
+|---|---:|---:|---:|---|
+| LaceMade | 10% | 42,750 | 52,507 VND | `cpc_above_cap` |
+| Phone Loops | 15% | 2,020 | 9,327 VND | `cpc_above_cap` |
+| LA CHAISE | 10% | 1,320 | 51,100 VND | `cpc_above_cap` |
+| ArtZMiami | 20% | 490 | 121,188 VND | `cpc_above_cap` |
+
+The brand bid cap is 3,000 VND and the gate refuses a reference more than twice
+that. Every one of these brands is contested at 9k–121k. The economics ceiling
+makes it worse: at a 1,000,000 VND order, 10–20% commission pays 100,000–200,000
+VND, so a 3% conversion rate supports **2,400–4,800 VND** per click. Even a
+perfectly won auction at 52,507 VND would need a 15% conversion rate on LaceMade.
+
+That is the finding, not a bug: affiliate brand ads only clear their own cost
+where the brand has almost no paid competition. Art-O-Rama (3,006 VND) and
+Jeans4you (no measured price) are that case; the four new brands are not.
+
 ## 6. What to watch
 
 1. `ad_group_ad.ad_strength` on both new ads — expected to settle within hours.

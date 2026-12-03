@@ -2,6 +2,17 @@
 
 Cập nhật 02/12/2026 10:10. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
+## Collab mới đi qua hộp thư (03/12/2026 10:45)
+
+`ap_sync --all` không theo kịp vì mỗi lượt chạy tuần tự 90 identity và **dừng hẳn** khi gặp một phiên cần login. Đã sửa hai lớp:
+
+1. `ap_sync` có `--timeout-seconds` cho từng identity, `--budget-seconds` cho cả lượt, `--due-hours` chỉ sync tài khoản cũ; lượt dừng sớm không mất gì vì lượt sau chạy tiếp.
+2. `scripts/collab_mail.py` đọc mail "New collab", map địa chỉ nhận → alias → `identity_id`, rồi **chỉ sync đúng identity đó** và export catalog.
+
+Kết quả lượt đầu: 7 mail, 6 identity (12, 15, 51, 55, 86, 98) sync trong ~2 phút thay vì treo. Catalog: **866 offer, 12 open, 8 có link** (thêm ArtZMiami 20%, Phone Loops 15%, LA CHAISE 10%, LaceMade 10%).
+
+Link trong mail **không** được ghi vào catalog (mail hạ chữ thường mã); link thật lấy từ API.
+
 ## Google Ads · brand-only, kết quả đo (03/12/2026 10:30)
 
 - **Ad Strength đã về: cả hai campaign brand đạt EXCELLENT** (`24583108551`, `24594220042`) — mục tiêu của mentor đạt được; bản V03 thiếu keyword chỉ đạt POOR/GOOD, bản generic cũ POOR/AVERAGE.
