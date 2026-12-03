@@ -1,7 +1,7 @@
 # Đề xuất: làm việc song song không giẫm chân (chờ Ari duyệt)
 
 **Ngày:** 03/12/2026 · **Trạng thái:** đề xuất, chưa cài đặt · **Người duyệt:** Ari
-**Liên quan:** [review session guard](../../handoffs/2026-12-03-session-guard-review.md), [báo cáo phiên](reports/2026-12-03-session-guard.md)
+**Liên quan:** [review session guard](reports/2026-12-03-session-guard-review.md), [báo cáo phiên](reports/2026-12-03-session-guard.md)
 
 ---
 
@@ -171,7 +171,7 @@ Ba commit tách rời để Ari review từng cái. Không commit nào chứa th
 3. Nên cưỡng chế bằng `pre-commit` hook ngay, hay chờ một tuần chạy advisory?
 4. `check-staged` có nên **bắt buộc chạy test** trước commit, hay chỉ kiểm phạm vi file?
 5. Có nên ghi claim/lease vào SQLite thay vì file JSON, để `vela_dashboard` hiển thị? Tôi nghiêng về file JSON trong `.local/locks/` vì đơn giản và không đụng schema.
-6. Repo đang có **hai bản** của review Ari (`handoffs/2026-12-03-session-guard-review.md` và `docs/reports/2026-12-03-session-guard-review.md`). Giữ bản nào?
+6. ~~Repo đang có **hai bản** của review Ari. Giữ bản nào?~~ **Đã chốt 03/12:** bản chuẩn ở `docs/reports/`; bản trùng trong `handoffs/` đã xoá.
 
 ## 12. Ước lượng và rollout
 

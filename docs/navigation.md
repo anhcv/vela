@@ -42,6 +42,7 @@ Tra [tên agent Nox và Iris (Vela)](../AGENTS.md#tên-agent) và [hướng dẫ
 | [reports/2026-12-03-51-100-run.md](reports/2026-12-03-51-100-run.md) | Run 0051–0100: 40/50 IG, 400 application, timeline, 10 skip, chi phí và hiệu quả | Mốc chạy batch 100 |
 | [reports/2026-12-03-recovery-10.md](reports/2026-12-03-recovery-10.md) | Phục hồi 10 identity skip: reset IG + token mới → 100/100 IG, 1000 application | Kết quả cuối 1–100 |
 | [reports/2026-12-03-session-guard.md](reports/2026-12-03-session-guard.md) | Báo cáo phiên: anti-bot/Cloudflare trên 100 identity, vì sao CF ít xuất hiện, keepalive chỉ phủ 2/100, preflight + cầu dao chống revoke | Ari review; trước khi tin cơ chế phòng CF |
+| [reports/2026-12-03-session-guard-review.md](reports/2026-12-03-session-guard-review.md) | Ari review báo cáo phiên guard: 7 finding, 5 workstream, các fixture tái hiện | Bản chuẩn duy nhất; đọc trước khi sửa ap/session |
 | [handoffs/2026-11-30-pause-resume.md](../handoffs/2026-11-30-pause-resume.md) | Trạng thái tạm dừng, lỗi đã gặp, lệnh và checklist khi Anh nói “làm tiếp” | Mỗi lần tạm dừng/bàn giao |
 | [handoffs/2026-11-30-190-applications.md](../handoffs/2026-11-30-190-applications.md) | Kết quả chạy hết quota: 190 application, 2 approved, 1 link, lỗi và việc tiếp theo | Sau lượt chạy 19 account |
 | [handoffs/2026-11-30-runtime-50day.md](../handoffs/2026-11-30-runtime-50day.md) | Đo N=1/N=2, watchdog, worker pool, proxy queue, lỗi runtime | Tra kết quả tối ưu runtime |
