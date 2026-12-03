@@ -50,9 +50,11 @@ Sau khi đồng bộ, bảng offer trong database được cập nhật: trạng
 **Nội dung quảng cáo** — 1 RSA mỗi campaign:
 
 - 15 headline (gồm headline chứa keyword), 4 description, `path1 = shop`, `path2 = brand`.
-- 6 sitelink, 4 callout. **Hình ảnh bị API từ chối** cho campaign SEARCH nên chỉ lưu làm bằng chứng.
+- 6 sitelink + 4 callout (gắn ở cấp campaign; đã kiểm tra cả 12 campaign đều đủ 6/4).
+  **Hình ảnh bị API từ chối** cho campaign SEARCH nên chỉ lưu làm bằng chứng.
 - Copy do model viết từ dữ kiện trang (tên brand, loại sản phẩm), có bộ lọc cấm từ ngữ sai.
-- Mục tiêu: **Ad Strength EXCELLENT**. Hai campaign cũ đạt EXCELLENT, các campaign mới đang chờ duyệt.
+- Mục tiêu: **Ad Strength EXCELLENT**. Hiện **5/8 đạt EXCELLENT, 3/8 POOR** dù cấu trúc
+  asset giống hệt nhau (xem mục 8, điểm 12).
 
 ---
 
