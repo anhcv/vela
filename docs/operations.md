@@ -231,11 +231,13 @@ python scripts/ap_sync.py --identity 2 --json
 python -m vela links
 python scripts/ap_dashboard.py --open
 python scripts/ap_dashboard.py --serve --port 8788                            # live, tự reload 45s
-python scripts/ap_keepalive.py --due --interval-hours 6 --workers 2 --json    # mỗi 3 giờ
+python scripts/ap_keepalive.py --due --interval-hours 6 --workers 2 --json    # mỗi 3 giờ, HTTP-only
+python scripts/ap_keepalive.py --audit --workers 4 --json                     # kiểm toàn dải, không browser
+python scripts/ap_keepalive.py --identities 11,55 --refresh --max-refresh 5 --json  # mở browser có trần
 python scripts/ap_run.py --all --commit --workers 3 --max-applications 500 --json
 ```
 
-`init` tạo hoặc nâng schema trong giao dịch (hiện **schema 8**, thêm `creator_profiles`; bản 30/11 ghi schema 6, đã nâng khi bổ sung policy/catalog). Default DB là `.local/vela.sqlite3`. Nhập lại cùng catalog không nhân bản brand. `--full` bổ sung GID, store id, category và policy; `policy-scan` mặc định ghi, thêm `--dry-run` để chỉ xem. `ap_run.py` không có `--commit` thì chỉ plan. Mỗi tài khoản bị chặn ở 10 application/tuần; một brand chỉ được một account nộp (`brands.applied_creator`) và account khác bỏ qua. `ap_profile.py` chuẩn hoá profile một lần trước khi nộp; trạng thái ở `creator_profiles`, evidence ở `.local/evidence/ap/<id>/*-profile.json`. `ap_keepalive` chỉ ping account đã có cookie; account chưa có phiên sẽ được `ap_session`/`ap_run` mở browser lần đầu. Đọc [brand-apply.md](brand-apply.md) trước khi tăng `--max-apply`/`--workers`.
+`init` tạo hoặc nâng schema trong giao dịch (hiện **schema 8**, thêm `creator_profiles`; bản 30/11 ghi schema 6, đã nâng khi bổ sung policy/catalog). Default DB là `.local/vela.sqlite3`. Nhập lại cùng catalog không nhân bản brand. `--full` bổ sung GID, store id, category và policy; `policy-scan` mặc định ghi, thêm `--dry-run` để chỉ xem. `ap_run.py` không có `--commit` thì chỉ plan. Mỗi tài khoản bị chặn ở 10 application/tuần; một brand chỉ được một account nộp (`brands.applied_creator`) và account khác bỏ qua. `ap_profile.py` chuẩn hoá profile một lần trước khi nộp; trạng thái ở `creator_profiles`, evidence ở `.local/evidence/ap/<id>/*-profile.json`. `ap_keepalive` chỉ ping account đã có cookie; account chưa có phiên sẽ được `ap_session`/`ap_run` mở browser lần đầu. Task `VelaKeepalive` chạy `--due` trên **toàn bộ creator** và **không** refresh: ping là HTTP qua proxy nên rẻ, còn mở browser là thao tác có chủ ý (`--refresh --max-refresh N`), tránh việc một lần Shopify revoke biến thành 100 lần mở profile. `ap_run --all --commit` tự preflight phiên và dừng nếu quá `--preflight-max-dead` (mặc định 5); cầu dao `--max-auth-failures 3` ngừng nhận account sau 3 lần `auth_expired` liên tiếp. Đọc [brand-apply.md](brand-apply.md) trước khi tăng `--max-apply`/`--workers`.
 
 Luồng thủ công cũ vẫn dùng được để diễn tập hoặc khi cần ghi tay:
 

@@ -73,20 +73,30 @@ try:
                     "--commit", "--json"]
         from ads_guard import main
     elif TOOL == "keepalive":
-        from contextlib import closing
-        from vela.ads import store
-        with closing(store.connect()) as connection:
-            rows = connection.execute(
-                "SELECT DISTINCT o.creator_id FROM offers o"
-                " JOIN offer_versions v ON v.offer_id=o.id"
-                " WHERE o.status='open' AND v.link IS NOT NULL"
-                " AND v.link <> ''").fetchall()
-        identities = sorted({str(int(str(row[0]).split("-")[-1]))
-                             for row in rows if str(row[0]).split("-")[-1].isdigit()})
-        if not identities:
-            raise RuntimeError("no open offer with a verified link for keepalive")
-        sys.argv = ["ap_keepalive.py", "--identities", ",".join(identities),
-                    "--all", "--refresh", "--refresh-missing", "--json"]
+        # Scope: every creator by default. A ping is one small GraphQL request
+        # through the profile's resident proxy; the browser is never opened, so
+        # covering the whole fleet costs almost nothing. Refreshing a dead
+        # session is deliberately *not* part of the sweep: one revoke would
+        # otherwise open one GPM profile per account. Set VELA_KEEPALIVE_SCOPE=linked
+        # to fall back to the old behaviour (only accounts that own a live link).
+        scope = (os.environ.get("VELA_KEEPALIVE_SCOPE") or "all").strip().lower()
+        if scope == "linked":
+            from contextlib import closing
+            from vela.ads import store
+            with closing(store.connect()) as connection:
+                rows = connection.execute(
+                    "SELECT DISTINCT o.creator_id FROM offers o"
+                    " JOIN offer_versions v ON v.offer_id=o.id"
+                    " WHERE o.status='open' AND v.link IS NOT NULL"
+                    " AND v.link <> ''").fetchall()
+            identities = sorted({str(int(str(row[0]).split("-")[-1]))
+                                 for row in rows if str(row[0]).split("-")[-1].isdigit()})
+            if not identities:
+                raise RuntimeError("no open offer with a verified link for keepalive")
+            sys.argv = ["ap_keepalive.py", "--identities", ",".join(identities),
+                        "--all", "--json"]
+        else:
+            sys.argv = ["ap_keepalive.py", "--due", "--json"]
         from ap_keepalive import main
     else:
         sys.argv = ["vela_daily.py", "--due", "--json"]

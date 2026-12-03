@@ -189,8 +189,15 @@ python -m vela enrich-catalog .local/brand_catalog_full.csv
 python -m vela policy-scan
 python -m vela sync-creators
 
-# Giữ phiên: chạy mỗi 3 giờ bằng Task Scheduler, mỗi account tự ping khi đến hạn
+# Giữ phiên: chạy mỗi 3 giờ bằng Task Scheduler. Một ping là request HTTP qua
+# proxy của profile, KHÔNG mở browser, nên phủ cả 100 account gần như miễn phí.
 python scripts/ap_keepalive.py --due --interval-hours 6 --workers 2 --json
+
+# Kiểm toàn dải trước khi tin phiên còn sống (chỉ HTTP; 100 account ~80s)
+python scripts/ap_keepalive.py --audit --workers 4 --json
+
+# Mở browser CHỈ khi đã biết chắc cookie chết, và có trần mỗi lượt
+python scripts/ap_keepalive.py --identities 11,55 --refresh --max-refresh 5 --json
 
 # Kiểm phiên một tài khoản (mở browser một lần nếu chưa có cookie)
 python scripts/ap_session.py --identity 2 --json
@@ -236,6 +243,16 @@ Exit code `ap_run`: `0` thành công; `2` có incident/identity dừng (đọc `
 
 Tham số an toàn của `ap_run`: `--workers` (mặc định 3, tối đa 6), `--min-gap` (mặc định 20 giây, jitter 0.5–1.5×), `--max-applications` (trần toàn cục), `--max-apply` (trần mỗi account, mặc định 10), `--due-hours` (bỏ qua account vừa chạy), `--stop-on-error`.
 
+**Bảo vệ phiên khi Shopify revoke toàn hệ thống.** Shopify có thể huỷ toàn bộ phiên đăng nhập bất kỳ lúc nào; lúc đó 100 cookie cùng chết và cách xử lý ngây thơ là mở 100 browser để đăng nhập lại — đúng khoản proxy đắt nhất của hệ thống. Ba lớp chặn điều đó:
+
+| Lớp | Cờ | Hành vi |
+|---|---|---|
+| Ping rẻ | `ap_keepalive --due` | Một request GraphQL qua proxy của profile, **không mở browser**; 100 account ~150s |
+| Kiểm trước khi chạy | `ap_run --preflight` (tự bật với `--all --commit`) | Probe HTTP toàn dải trước khi mở profile; quá `--preflight-max-dead` (mặc định 5) thì **dừng, không mở browser nào**, exit 2 |
+| Cầu dao | `ap_run --max-auth-failures 3` | 3 account liên tiếp `auth_expired` → ngừng nhận account mới, ghi `stopped:auth_circuit` |
+
+`probe` chỉ gọi **dead** khi API trả `AuthError`. Lỗi proxy transient được retry và báo **unknown**, vì đo thật cho thấy 8–13% request đầu tiên fail qua proxy dù phiên còn sống; coi đó là dead sẽ huỷ oan một lượt chạy tốt. Sweep của Task Scheduler **không** refresh: mở browser là hành động có chủ ý, chạy tay với `--refresh --max-refresh N`.
+
 ## 9. Debug từng bước
 
 | Việc | Lệnh / file |
@@ -272,7 +289,7 @@ Tham số an toàn của `ap_run`: `--workers` (mặc định 3, tối đa 6), `
 | Soạn nháp | `draft_application.py` thủ công | `ap_draft.py` rule + model, cache theo brand/persona |
 | Nộp hồ sơ | Không có tích hợp | `ap_apply.py` nộp qua API, plan/commit, claim, reconcile |
 | Theo dõi duyệt/link | CLI ghi tay | `ap_sync.py` + bảng `partnerships`, `vela links` |
-| Phiên | Mở browser mỗi lần | `ap_keepalive` ping 6h, cookie trượt 24h |
+| Phiên | Mở browser mỗi lần | `ap_keepalive` ping 6h bằng HTTP (không browser), `--audit` kiểm toàn dải, refresh có trần `--max-refresh`; `ap_run` có preflight + circuit breaker |
 | Báo cáo | CLI `report` | Dashboard tĩnh + live `--serve` |
 | AI | Có mặt khi chạy form | Chỉ free text; lỗi → `needs_human` |
 

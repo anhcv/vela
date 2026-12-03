@@ -1,6 +1,6 @@
 # Vela · Trạng thái hiện tại
 
-Cập nhật 02/12/2026 10:10. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
+Cập nhật 03/12/2026 13:20. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
 ## Tài liệu và lịch chạy (03/12/2026 11:00)
 
@@ -8,6 +8,21 @@ Cập nhật 02/12/2026 10:10. Đây là nơi bàn giao mốc hiện hành. Ghi 
 - [scheduled-jobs.md](scheduled-jobs.md) — rà soát tác vụ định kỳ, nhịp, chi phí và lỗ hổng scheduler.
 - Đã tạo schedule trong harness: **`schedule-70b28c54`** — `collab_mail.py run --commit --ads` mỗi 15 phút, session riêng (`new_once`), bắt đầu 03/12 11:00.
 - **Scheduler hiện giả định đúng một campaign** (`active_campaign`); đang có 2 campaign nên `vela_scheduler install` sẽ từ chối. Cần một task guard cho mỗi campaign (hoặc sửa guard nhận `--all-bindings`).
+
+## Bảo vệ phiên Collabs trước revoke (03/12/2026 13:20)
+
+Mentor xác nhận Cloudflare hay chặn ở **bước đăng nhập lại**, và Shopify đôi lúc revoke toàn hệ thống. Kiểm tra thì phát hiện task `VelaKeepalive` **chỉ ping 2/100 account** (danh sách lấy từ ads DB: `offers` có link), không phải cả dải. Đã sửa bốn lớp:
+
+1. **Phủ toàn dải** — `vela_task.pyw` chạy `ap_keepalive --due` trên mọi creator. Ping là HTTP qua proxy của profile, **không mở browser**. Vẫn giữ `VELA_KEEPALIVE_SCOPE=linked` để quay lại hành vi cũ nếu cần tiết kiệm proxy.
+2. **Audit HTTP-only** — `ap_keepalive --audit`: probe toàn dải, không bao giờ mở browser. `session.probe` chỉ gọi **dead** khi API trả `AuthError`; lỗi proxy transient retry 3 lần rồi báo **unknown**.
+3. **Preflight trong `ap_run`** — tự bật với `--all --commit`; quá `--preflight-max-dead` (5) thì dừng, **không mở browser nào**, exit 2.
+4. **Cầu dao** — `ap_run --max-auth-failures 3` và `ap_keepalive --max-refresh 5`: hết ngân sách thì để `deferred`, không mở thêm profile.
+
+**Số đo thật:** audit 100 account 79s → **86 ok, 13 unknown (toàn ProxyError), 1 no_session (`0011`), 0 dead** → chưa từng bị revoke. Thử lại 13 unknown: **9 hồi phục** (transient), còn 4 phải retry thêm mới ok. Sweep sau khi bật retry: **98/100 ok**, 2 lỗi (1 `no_session` thật, 1 proxy) → exit 0, không alert giả; trước retry là 91 ok / 9 lỗi và exit 2. `session_keepalive` nay đủ **100 dòng**, `next_due_at` +6h.
+
+**Lỗi phụ đã sửa:** `--due` được tài liệu dùng khắp nơi nhưng **chưa từng tồn tại** trong CLI `ap_keepalive`; chạy theo `brand-apply.md` sẽ lỗi `unrecognized arguments`. Đã thêm cờ `--due` (mặc định).
+
+Test **491/491 xanh** (17 test mới cho probe/budget/breaker/preflight). Không đổi dữ liệu thật ngoài `session_keepalive`.
 
 ## Collab mới đi qua hộp thư (03/12/2026 10:45)
 

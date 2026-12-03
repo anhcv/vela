@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ap import config, runner, state  # noqa: E402
+from ap import session as ap_session  # noqa: E402
 from ap.api import ApiError, AuthError, RateLimited  # noqa: E402
 from ap.state import ApError, Blocked  # noqa: E402
 from vela import applystore  # noqa: E402
@@ -39,6 +40,54 @@ class Budget:
                 return False
             self.count += 1
             return True
+
+
+class AuthBreaker:
+    """Stop scheduling work once a few accounts in a row look like a revoke.
+
+    A global Shopify revoke makes every cached cookie dead at the same time.
+    Without a breaker the run answers it by opening one GPM profile per account,
+    which is the proxy bill this guard exists to prevent.
+    """
+
+    def __init__(self, limit=3):
+        self.limit = int(limit or 0)
+        self.consecutive = 0
+        self.tripped = False
+        self.lock = threading.Lock()
+
+    def record(self, reason):
+        with self.lock:
+            if reason == "auth_expired":
+                self.consecutive += 1
+                if self.limit and self.consecutive >= self.limit:
+                    self.tripped = True
+            else:
+                self.consecutive = 0
+
+
+def preflight_sessions(identities, workers=4):
+    """Probe cached sessions over HTTP before any profile is opened."""
+    def check(identity_id):
+        try:
+            identity = state.identity(identity_id)
+        except Exception:  # noqa: BLE001 - a missing row is a fact, not a crash
+            return {"identity_id": identity_id, "state": "unknown",
+                    "reason": "identity_missing"}
+        return ap_session.probe(identity_id, identity.get("profile_id", ""))
+
+    if len(identities) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, 8)) as pool:
+            results = list(pool.map(check, identities))
+    else:
+        results = [check(identity_id) for identity_id in identities]
+    counts = {"alive": 0, "dead": 0, "no_session": 0, "unknown": 0}
+    for item in results:
+        counts[item["state"]] = counts.get(item["state"], 0) + 1
+    counts["accounts"] = results
+    counts["dead_identities"] = [item["identity_id"] for item in results
+                                 if item["state"] == "dead"]
+    return counts
 
 
 def survey_batch(db, client, identity, creator, args, summary, events, quiet, limit):
@@ -136,11 +185,15 @@ def local_remaining(db, identity_id):
     return quota, remaining
 
 
-def run_identity(identity_id, args, events, budget, quiet=False):
+def run_identity(identity_id, args, events, budget, quiet=False, breaker=None):
     summary = {"identity_id": identity_id, "quota_before": None, "quota_after": None,
                "surveyed": 0, "closed": 0, "invalid": 0, "mismatch": 0,
                "submitted": [], "skipped": [],
                "needs_human": [], "errors": [], "state": "ok"}
+    if breaker is not None and breaker.tripped:
+        # The fleet looks revoked; opening more profiles only spends proxy.
+        summary["state"] = "stopped:auth_circuit"
+        return summary
     try:
         with state.open_catalog(init=False) as db:
             identity = state.identity(identity_id)
@@ -197,8 +250,12 @@ def run_identity(identity_id, args, events, budget, quiet=False):
             summary["quota_after"] = applystore.quota(db, identity_id)
             summary["sent_total"] = len(summary["submitted"])
             state.clear_incident(identity_id)
+            if breaker is not None:
+                breaker.record(None)
     except (ApError, ApiError) as error:
         reason = getattr(error, "reason", "unexpected")
+        if breaker is not None:
+            breaker.record(reason)
         summary["state"] = f"blocked:{reason}"
         summary["error"] = str(error)
         try:
@@ -210,6 +267,8 @@ def run_identity(identity_id, args, events, budget, quiet=False):
             payload = {}
         state.write_incident(identity_id, "run", reason, error, payload)
     except Exception as error:  # noqa: BLE001 - one account must not crash the batch
+        if breaker is not None:
+            breaker.record("unexpected")
         summary["state"] = "blocked:unexpected"
         summary["error"] = f"{type(error).__name__}: {error}"[:300]
         state.write_incident(identity_id, "run", "unexpected", error, {})
@@ -244,6 +303,16 @@ def main():
     parser.add_argument("--recycle-limit", type=int, default=200)
     parser.add_argument("--no-sync-creators", action="store_true")
     parser.add_argument("--stop-on-error", action="store_true")
+    parser.add_argument("--max-auth-failures", type=int, default=3,
+                        help="stop scheduling accounts after N consecutive auth failures (0 = off)")
+    preflight_group = parser.add_mutually_exclusive_group()
+    preflight_group.add_argument("--preflight", dest="preflight", action="store_true",
+                                 default=None,
+                                 help="probe cached sessions first (default: on for --all --commit)")
+    preflight_group.add_argument("--no-preflight", dest="preflight", action="store_false")
+    parser.add_argument("--preflight-max-dead", type=int, default=5,
+                        help="abort before opening any browser when more than N sessions are dead")
+    parser.add_argument("--preflight-workers", type=int, default=4)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     args.dry_run = not args.commit
@@ -267,11 +336,32 @@ def main():
                 db, declined_days=args.recycle_declined_days,
                 pending_days=args.recycle_pending_days, limit=args.recycle_limit,
                 dry_run=args.dry_run)
+    explicit_preflight = args.preflight is True
+    if args.preflight is None:
+        args.preflight = bool(args.commit and args.all)
+    if args.preflight and (args.commit or explicit_preflight):
+        preflight = preflight_sessions(identities, args.preflight_workers)
+        summary["preflight"] = {key: preflight[key] for key in
+                                ("alive", "dead", "no_session", "unknown",
+                                 "dead_identities")}
+        if preflight["dead"] > args.preflight_max_dead:
+            summary["state"] = "aborted_preflight"
+            summary["message"] = (
+                f"{preflight['dead']} of {len(identities)} cached sessions are dead "
+                f"(limit {args.preflight_max_dead}); no browser was opened. "
+                f"Run 'python scripts/ap_keepalive.py --audit --json', then refresh "
+                f"deliberately in small batches with --max-refresh.")
+            if args.json:
+                print(json.dumps(summary, ensure_ascii=False, indent=2))
+            else:
+                print(summary["message"])
+            return 2
     budget = Budget(args.max_applications)
+    breaker = AuthBreaker(args.max_auth_failures)
 
     def work(identity_id):
         return identity_id, run_identity(identity_id, args, events, budget,
-                                         quiet=args.workers > 1)
+                                         quiet=args.workers > 1, breaker=breaker)
 
     if args.workers > 1 and len(identities) > 1:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
@@ -288,6 +378,11 @@ def main():
             if args.stop_on_error and result["state"] != "ok":
                 break
     summary["log"] = str(state.write_log(events, started_at, "run")) if events else None
+    summary["auth_circuit"] = {"tripped": breaker.tripped,
+                               "consecutive": breaker.consecutive,
+                               "limit": args.max_auth_failures}
+    summary["circuit_stopped"] = [int(key) for key, item in summary["accounts"].items()
+                                  if item["state"] == "stopped:auth_circuit"]
     summary["ok"] = sum(1 for item in summary["accounts"].values() if item["state"] == "ok")
     summary["total"] = len(summary["accounts"])
     summary["blocked"] = [int(key) for key, item in summary["accounts"].items()
@@ -305,8 +400,12 @@ def main():
                   f"needs_human={len(item.get('needs_human') or [])} "
                   f"errors={len(item.get('errors') or [])}")
         print(json.dumps({key: summary[key] for key in
-                          ("ok", "total", "submitted", "blocked", "skipped", "log")},
+                          ("ok", "total", "submitted", "blocked", "skipped", "log",
+                           "auth_circuit", "circuit_stopped")},
                          ensure_ascii=False))
+    if breaker.tripped:
+        print("Auth circuit tripped: stopping the fleet instead of opening more profiles.")
+        return 2
     return 2 if summary["blocked"] else 0
 
 

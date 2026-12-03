@@ -166,6 +166,53 @@ def client_for(identity_id, profile_id, force=False, alias=""):
         return client
 
 
+def probe(identity_id, profile_id="", remember_ok=True, attempts=3):
+    """Check a cached session over HTTP; never starts a browser.
+
+    The preflight before a fleet-wide run and the scheduled audit use this to
+    learn how many sessions are already dead *before* anything opens a GPM
+    profile. One dead cookie must not silently become a hundred browser logins:
+    that is the proxy bill a global Shopify revoke would otherwise create.
+
+    Only a definitive AuthError is reported as dead. Residential proxies fail
+    transiently (measured 13% on a first pass, 4% after one retry), so a
+    transport error is always 'unknown' and is retried first; calling it dead
+    would abort a healthy run.
+    """
+    from .api import AuthError, CollabsClient, RateLimited, Transient
+
+    record = cached(identity_id)
+    if record is None:
+        return {"identity_id": identity_id, "state": "no_session"}
+    attempts = max(1, int(attempts or 1))
+    last = {"identity_id": identity_id, "state": "unknown", "reason": "unexpected"}
+    for attempt in range(attempts):
+        try:
+            proxy, _ = profile_proxy(record.get("profile_id") or profile_id)
+            client = CollabsClient(record["cookies"], proxy=proxy,
+                                   user_agent=record.get("user_agent", ""))
+            client.user_data()
+            if remember_ok:
+                remember(identity_id, client)
+            return {"identity_id": identity_id, "state": "alive"}
+        except AuthError as error:
+            return {"identity_id": identity_id, "state": "dead",
+                    "reason": "auth_expired", "detail": str(error)[:200]}
+        except (RateLimited, Transient) as error:
+            last = {"identity_id": identity_id, "state": "unknown",
+                    "reason": getattr(error, "reason", "api"),
+                    "detail": str(error)[:200]}
+        except ApError as error:
+            last = {"identity_id": identity_id, "state": "unknown",
+                    "reason": error.reason, "detail": str(error)[:200]}
+        except Exception as error:  # noqa: BLE001 - a probe must never raise
+            last = {"identity_id": identity_id, "state": "unknown",
+                    "reason": "unexpected", "detail": type(error).__name__}
+        if attempt + 1 < attempts:
+            time.sleep(0.8 * (attempt + 1))
+    return last
+
+
 def _alias_for(identity_id):
     """Read the verified alias from the identity DB without importing its state."""
     try:
