@@ -40,7 +40,7 @@
 | Collabs `waiting_social` | 100 | 44 | **144** | 141 row checkpoint; 3 ID dải 1–100 đã hoàn tất nhưng thiếu row |
 | Instagram connected | 100 | 22 | **122** | `waitlist_ineligible`/`collabs_connected`/`guidelines_done` |
 | 10 application/tuần | 100 | 22 | **122** | 122 creator, mỗi creator dùng 10/10 quota |
-| 10 application **không declined** | 82 | 22 | **104** | 19 application declined (17 ở dải 1–100, 2 ở 101–150) |
+| 10 application **không declined** | 82 | 22 | **104** | 19 application declined, **toàn bộ ở dải 1–100** (0 ở dải 101–150) |
 
 > **Vì sao hai dòng cuối khác nhau:** quota 10/tuần tính cả application bị declined, nên một creator có 10 application nhưng 1 declined chỉ còn 9 application “sống”. Đây là chênh lệch số liệu cần nhớ khi tính tỷ lệ thành công: 122 creator đã dùng hết quota, 104 creator có ≥10 application không declined.
 >
@@ -452,7 +452,7 @@ Năm identity nhanh nhất và chậm nhất (phút, từ lúc bắt đầu sign
 | Chỉ số | Giá trị |
 |---|---:|
 | Wall time | 30/11 14:16 → 03/12 12:20 (≈70 giờ lịch, nhiều phiên, có khoảng nghỉ) |
-| Trong đó run 0051–0100 | 03/12 01:42–05:00 (3h18) cho 50 identity → **15,2 phút/identity wall** ở concurrency 6 |
+| Trong đó run 0051–0100 | 03/12 01:42–05:00 (3h18) cho 50 identity → **15,2 identity xử lý/giờ** ở concurrency 6, trong đó **12,1 identity hoàn tất/giờ** |
 | Recovery 10 identity | 03/12 11:15–12:20 (65 phút) |
 | Application | 1.000 app trải trên 66,2 giờ lịch, chạy theo đợt (xem §6.3) — trung bình 15,1 app/giờ |
 | Token | 150 cho 100 connected → **1,5 token/identity** |
@@ -465,9 +465,9 @@ Năm identity nhanh nhất và chậm nhất (phút, từ lúc bắt đầu sign
 | Token/identity connected | 1,50 | 1,27 | tốt hơn 15% |
 | Chi phí/identity | 3,039 VND | 2,609 VND | tốt hơn ~15% |
 | Tỷ lệ skip | 10/100 (đã phục hồi 10/10) | 7/50 (chưa xử lý) | xấu hơn vì 405 trial + hết stock |
-| Thời gian/identity | ~15,2 phút (wall, run 51–100) | ~31.7 phút (đo từng identity) | chậm hơn ~2×; một phần do 6 lỗi hệ thống phải sửa giữa phiên và hết token giữa dải |
+| Tốc độ hoàn tất (cùng đơn vị) | 12,1 identity/giờ (40/3,3h) | 8,8 identity/giờ (22/2,5h) | dải sau chậm hơn ~27%; một phần do 6 lỗi hệ thống phải sửa giữa phiên và hết token giữa dải |
 
-> **Lưu ý khi so sánh:** hai con số không cùng cách đo. Dải 1–100 là **wall-clock của cả run song song** (50 identity/3h18, tức trung bình 15,2 phút/identity khi 6 chain chạy cùng lúc). Dải 101–150 đo **từng identity** từ lúc bắt đầu signup đến application cuối, nên bao gồm cả thời gian chờ khoá profile, khởi động browser và thời gian identity nằm trong hàng đợi — không so trực tiếp được.
+> **Lưu ý khi so sánh:** hai con số không cùng cách đo. Dải 1–100 là **throughput của cả run song song** (50 identity xử lý trong 3h18, 40 hoàn tất), không phải thời gian của một identity. Dải 101–150 đo **từng identity** từ lúc bắt đầu signup đến application cuối rồi suy ra tốc độ; giá trị đó bao gồm cả thời gian chờ khoá profile, khởi động browser và thời gian identity nằm trong hàng đợi — chỉ so được khi cùng cách đo.
 
 ---
 
