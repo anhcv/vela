@@ -17,16 +17,29 @@ sys.path.insert(0, str(ROOT / "scripts"))
 os.chdir(ROOT)
 
 TOOL = (sys.argv[1] if len(sys.argv) > 1 else "").strip()
-if TOOL not in {"guard", "daily", "keepalive", "sweep"}:
+if TOOL not in {"guard", "daily", "keepalive", "sweep", "digest", "backup"}:
     raise SystemExit(2)
 
 LOG_DIR = ROOT / ".local" / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOG = LOG_DIR / (
     {"guard": "guard-task.log", "daily": "daily-task.log",
-     "keepalive": "keepalive-task.log", "sweep": "sweep-task.log"}[TOOL]
+     "keepalive": "keepalive-task.log", "sweep": "sweep-task.log",
+     "digest": "digest-task.log", "backup": "backup-task.log"}[TOOL]
 )
 ALERT_STATE = LOG_DIR / "task-alert.state"
+
+# Every alert says what the task is for, in words, before it says it failed.
+PURPOSE = {
+    "guard": ("chặn chi tiêu",
+              "đọc chi phí từng campaign và pause campaign nào vượt 80% ngân sách ngày"),
+    "daily": ("thu chi phí + đối soát",
+              "ghi cost/impression/click hôm nay, đối soát đơn và cập nhật Ad Strength"),
+    "keepalive": ("giữ phiên Collabs", "ping từng tài khoản để phiên không hết hạn"),
+    "sweep": ("quét partnership", "đồng bộ trạng thái 10 tài khoản cũ nhất mỗi lượt"),
+    "digest": ("bản tin ads", "tổng hợp số liệu và bất thường rồi gửi Telegram"),
+    "backup": ("sao lưu SQLite", "sao chép database và kiểm tra toàn vẹn"),
+}
 
 stream = open(LOG, "a", encoding="utf-8", buffering=1)
 sys.stdout = stream
@@ -99,6 +112,12 @@ try:
         else:
             sys.argv = ["ap_keepalive.py", "--due", "--json"]
         from ap_keepalive import main
+    elif TOOL == "digest":
+        sys.argv = ["vela_digest.py", "send", "--json"]
+        from vela_digest import main
+    elif TOOL == "backup":
+        sys.argv = ["vela_backup.py", "create", "--json"]
+        from vela_backup import main
     elif TOOL == "sweep":
         # A rolling sweep: ten stalest accounts every half hour, each under its
         # own timeout, skipping whatever cannot log in. Mail catches new collabs;
@@ -114,7 +133,11 @@ except SystemExit as error:
     code = int(error.code or 0)
 except Exception as error:  # noqa: BLE001 - log and alert, never a dialog
     print("task crashed:", type(error).__name__, str(error)[:300], file=sys.stderr)
-    alert(TOOL + " task crashed: " + type(error).__name__)
+    purpose, doing = PURPOSE.get(TOOL, (TOOL, "chạy một bước"))
+    alert("Vela " + purpose + ": lỗi không mong đợi (" + type(error).__name__ + ")\n"
+          + "Nhiệm vụ: " + doing + "\n"
+          + "Chi tiết: " + str(error)[:200] + "\n"
+          + "Xem file " + str(LOG) + ".")
     code = 2
 finally:
     try:
@@ -123,6 +146,16 @@ finally:
         pass
 
 if code:
-    alert(TOOL + " task exited with code " + str(code)
-          + "; see " + LOG.name + ".")
+    purpose, doing = PURPOSE.get(TOOL, (TOOL, "chạy một bước"))
+    last = ""
+    try:
+        lines = [line for line in LOG.read_text(encoding="utf-8", errors="replace"
+                                                ).splitlines() if line.strip()]
+        last = lines[-1][:200] if lines else ""
+    except OSError:
+        last = ""
+    alert("Vela " + purpose + ": dừng với mã " + str(code) + "\n"
+          + "Nhiệm vụ: " + doing + "\n"
+          + ("Dòng log cuối: " + last + "\n" if last else "")
+          + "Xem file " + str(LOG) + " để biết chi tiết.")
 raise SystemExit(code)

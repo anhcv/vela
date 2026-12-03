@@ -27,7 +27,8 @@ from vela.ads import report, store  # noqa: E402
 
 TOOL = "vela_scheduler"
 TASKS = {"guard": "VelaGuard", "daily": "VelaDaily",
-         "keepalive": "VelaKeepalive", "sweep": "VelaSweep"}
+         "keepalive": "VelaKeepalive", "sweep": "VelaSweep",
+         "digest": "VelaDigest", "backup": "VelaBackup"}
 TASK_DIR = ROOT / ".local" / "tasks"
 LOG_DIR = ROOT / ".local" / "logs"
 ENTRY = ROOT / "scripts" / "vela_task.pyw"
@@ -83,6 +84,13 @@ def create_task(name, tool, minutes):
                         "/SC", "MINUTE", "/MO", str(minutes), "/IT", "/F"])
 
 
+def create_daily_task(name, tool, at: str):
+    """One run a day at a local clock time, for reports and backups."""
+    action = '"' + str(pythonw_path()) + '" "' + str(ENTRY) + '" ' + tool
+    return run_command(["schtasks", "/Create", "/TN", name, "/TR", action,
+                        "/SC", "DAILY", "/ST", at, "/IT", "/F"])
+
+
 def install(campaign_id):
     TASK_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -92,7 +100,9 @@ def install(campaign_id):
             "guard": create_task(TASKS["guard"], "guard", 5),
             "daily": create_task(TASKS["daily"], "daily", 30),
             "keepalive": create_task(TASKS["keepalive"], "keepalive", 180),
-            "sweep": create_task(TASKS["sweep"], "sweep", 30)}
+            "sweep": create_task(TASKS["sweep"], "sweep", 30),
+            "digest": create_daily_task(TASKS["digest"], "digest", "07:30"),
+            "backup": create_daily_task(TASKS["backup"], "backup", "03:00")}
 
 
 def query_task(name):

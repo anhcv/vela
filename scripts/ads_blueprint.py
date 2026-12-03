@@ -22,8 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from vela.ads import (blueprint, copyai, creative, econ, keywords, offer,  # noqa: E402
-                      pagefacts, report, store)
+from vela.ads import (assumptions, blueprint, copyai, creative, econ,  # noqa: E402
+                      keywords, offer, pagefacts, report, store)
 
 TOOL = "ads_blueprint"
 IMAGE_DIR = ROOT / ".local" / "ads-images"
@@ -161,22 +161,17 @@ def command_build(args):
         require_commission=args.commission_percent is None)
     keyword_set = keywords.load_set(args.connection, args.keyword_set or args.offer)
     facts, copy, meta, images = prepare(args, item, keyword_set)
-    aov_vnd = args.aov_vnd
-    if args.aov_auto:
-        measured = pagefacts.read_aov(item["link"])
-        if measured.get("aov"):
-            aov_vnd = measured["aov"]
-            print("ads_blueprint: AOV from " + measured["source"] + " = "
-                  + str(aov_vnd) + " VND over " + str(measured["prices"]) + " prices",
-                  file=sys.stderr)
-        else:
-            print("ads_blueprint: no published price; keeping the assumed AOV",
-                  file=sys.stderr)
-    economics = econ.evaluate(item, aov_vnd,
+    measured = pagefacts.read_aov(item["link"]) if args.aov_auto else None
+    choice = assumptions.aov_for(item["offer_id"], explicit=args.aov_vnd,
+                                 measured=measured)
+    if choice["basis"] == "assumed_default":
+        print("ads_blueprint: WARNING no operator AOV and no measured price;"
+              " using 1,000,000 VND. Record one with ads_aov.py set.",
+              file=sys.stderr)
+    economics = econ.evaluate(item, choice["aov_vnd"],
                               commission_percent=args.commission_percent,
                               cvr_floor=args.cvr_floor,
-                              aov_basis="page_median" if aov_vnd != args.aov_vnd
-                              else "assumed")
+                              aov_basis=choice["basis"])
     payload = blueprint.build(
         item, keyword_set, economics, facts=facts, copy=copy, copy_meta=meta,
         images=images, campaign_name_value=args.campaign_name,
@@ -231,8 +226,9 @@ def main():
     parser.add_argument("command", choices=["draft", "build", "show", "validate"])
     parser.add_argument("--offer", help="offer id or partnership id")
     parser.add_argument("--keyword-set", help="keyword set id (default: latest for offer)")
-    parser.add_argument("--aov-vnd", type=int, default=1_000_000,
-                        help="estimated AOV in VND (default: 1,000,000)")
+    parser.add_argument("--aov-vnd", type=int, default=None,
+                        help="AOV in VND; falls back to the operator assumption, then a"
+                             " page median, then 1,000,000")
     parser.add_argument("--aov-auto", action="store_true",
                         help="derive the AOV from the prices the storefront publishes")
     parser.add_argument("--commission-percent", type=float, default=None,

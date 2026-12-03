@@ -106,6 +106,27 @@ def _number(value):
     return value
 
 
+def bid_for(market_low, econ_ceiling, cap, floor=300) -> tuple:
+    """Return (bid, cpc_source, delivery_gap).
+
+    The bid never exceeds what the economics allow, so the campaign can be beaten
+    on price but never overpay: when the ceiling is below the market the bid sits
+    at the ceiling and *delivery* is what suffers, which is a measured risk rather
+    than an unbounded one.
+    """
+    floor = int(floor)
+    if market_low is None:
+        bid = min(int(cap), floor)
+        return bid, "assumed_floor", None
+    target = max(floor, int(market_low))
+    limite = [int(cap)]
+    if econ_ceiling:
+        limite.append(int(econ_ceiling))
+    bid = min([target] + limite)
+    gap = round((int(market_low) - bid) / int(market_low), 3) if market_low else None
+    return bid, "measured_low", gap
+
+
 def tier_state(group: dict, campaign: dict, econ_ceiling) -> tuple:
     """Return (deployable, withhold_reason) from the tier's own numbers."""
     keywords = group.get("keywords") or []
@@ -118,24 +139,18 @@ def tier_state(group: dict, campaign: dict, econ_ceiling) -> tuple:
     bid = _number(group.get("cpc_bid_vnd"))
     if bid is None:
         return False, "cpc_unknown"
-    if (campaign or {}).get("explore"):
-        # Bounded by the budget instead of by a CPC ceiling, but the budget has
-        # to buy enough clicks for the experiment to say anything.
-        if bid > EXPLORE_BID_CAP_VND:
-            return False, "bid_above_explore_cap"
-        budget = _number((campaign or {}).get("budget_amount_vnd")) or 0
-        if bid > 0 and budget / bid < MIN_EXPLORE_DAILY_CLICKS:
-            return False, "budget_too_small_for_cpc"
-        return True, ""
-    cap = _number((campaign or {}).get("brand_bid_cap_vnd"))
-    if cap is None or bid > cap:
-        return False, "cpc_above_cap"
-    reference = _number(group.get("reference_cpc_vnd"))
-    if reference is not None and cap and reference > cap * REFERENCE_TOLERANCE:
-        return False, "cpc_above_cap"
+    if bid < FLOOR_CPC_VND:
+        return False, "bid_below_floor"
+    cap = _number((campaign or {}).get(
+        "brand_bid_cap_vnd")) or EXPLORE_BID_CAP_VND
+    if bid > (EXPLORE_BID_CAP_VND if (campaign or {}).get("explore") else cap):
+        return False, "bid_above_cap"
     ceiling = _number(econ_ceiling)
     if ceiling is not None and bid > ceiling:
         return False, "cpc_above_econ_ceiling"
+    budget = _number((campaign or {}).get("budget_amount_vnd")) or 0
+    if bid > 0 and budget and budget / bid < MIN_EXPLORE_DAILY_CLICKS:
+        return False, "budget_too_small_for_cpc"
     return True, ""
 
 
@@ -400,14 +415,8 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
     prices = [item["top_of_page_cpc_vnd"] for item in keywords
               if item["top_of_page_cpc_vnd"] is not None]
     reference = max(prices) if prices else None
-    if reference is None:
-        bid, source = min(int(floor_cpc_vnd), int(brand_bid_cap_vnd)), "assumed_floor"
-    else:
-        # Bid the market's low end. In exploration the budget bounds the loss, so
-        # the CPC cap is only a safety stop.
-        bid = max(int(floor_cpc_vnd), int(reference))
-        limit = EXPLORE_BID_CAP_VND if explore else int(brand_bid_cap_vnd)
-        bid, source = min(limit, bid), "measured_low"
+    cap = EXPLORE_BID_CAP_VND if explore else int(brand_bid_cap_vnd)
+    bid, source, gap = bid_for(reference, ceiling, cap, floor=floor_cpc_vnd)
     group = {
         "key": AD_GROUP,
         "name": GROUP_TITLE,
@@ -415,6 +424,7 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
         "reference_cpc_vnd": reference,
         "cpc_bid_vnd": bid,
         "cpc_source": source,
+        "delivery_gap": gap,
         "keywords": keywords,
         "rsas": [creative.build_rsa(facts, copy or {}, offer["link"],
                                     brand=offer.get("brand_name", ""))],
@@ -549,6 +559,7 @@ def summary(payload: dict) -> dict:
             "reference_cpc_vnd": group.get("reference_cpc_vnd"),
             "bid_vnd": group.get("cpc_bid_vnd"),
             "cpc_source": group.get("cpc_source"),
+            "delivery_gap": group.get("delivery_gap"),
             "deployable": group.get("deployable"),
             "withhold_reason": group.get("withhold_reason"),
         }

@@ -63,19 +63,22 @@ class BrandBuildTest(unittest.TestCase):
         self.assertEqual(group["cpc_source"], "assumed_floor")
         self.assertIsNone(group["reference_cpc_vnd"])
 
-    def test_a_price_far_above_the_cap_is_withheld(self):
+    def test_a_price_far_above_the_cap_is_clamped_not_underbid(self):
         group = self.build(items=brand_items(price=9_000))["ad_groups"][0]
-        self.assertFalse(group["deployable"])
-        self.assertEqual(group["withhold_reason"], "cpc_above_cap")
+        self.assertTrue(group["deployable"])
         self.assertEqual(group["cpc_bid_vnd"], blueprint.BRAND_BID_CAP_VND)
+        self.assertGreater(group["delivery_gap"], 0)
 
     def test_a_brand_without_demand_is_withheld(self):
         group = self.build(items=brand_items(volume=5))["ad_groups"][0]
         self.assertEqual(group["withhold_reason"], "volume_too_low")
 
-    def test_a_thin_commission_withholds_the_tier(self):
-        group = self.build(commission_percent=1.0)["ad_groups"][0]
-        self.assertEqual(group["withhold_reason"], "cpc_above_econ_ceiling")
+    def test_a_thin_commission_cannot_afford_the_floor(self):
+        # A 1% commission on a 1,000,000 VND order supports 27 VND per click,
+        # which is below any real bid, so the build refuses rather than pretend.
+        with self.assertRaises(blueprint.BlueprintError) as caught:
+            self.build(commission_percent=1.0)
+        self.assertIn(caught.exception.code, ("bid_below_floor", "no_deployable_tier"))
 
     def test_the_economics_carry_their_source(self):
         payload = self.build()
@@ -124,7 +127,7 @@ class BrandGateTest(unittest.TestCase):
     def test_a_bid_above_the_cap_is_caught(self):
         payload = self.tampered()
         payload["ad_groups"][0]["cpc_bid_vnd"] = 5_000
-        self.assertIn("cpc_above_cap", codes(self.seal(payload)))
+        self.assertIn("bid_above_cap", codes(self.seal(payload)))
 
     def test_a_budget_above_the_daily_cap_is_refused(self):
         payload = self.tampered()
@@ -173,6 +176,28 @@ class BrandGateTest(unittest.TestCase):
         self.assertEqual(summary["deployable_tiers"], ["core_brand"])
         self.assertEqual(summary["sitelinks"], 6)
         self.assertEqual(summary["budget_vnd"], blueprint.BUDGET_VND)
+
+
+class BidTest(unittest.TestCase):
+    def test_the_bid_never_exceeds_the_ceiling(self):
+        bid, source, gap = blueprint.bid_for(9_327, 2_025, 20_000)
+        self.assertEqual(bid, 2_025)
+        self.assertEqual(source, "measured_low")
+        self.assertAlmostEqual(gap, 0.783, places=3)
+
+    def test_the_bid_follows_the_market_when_it_is_cheaper(self):
+        bid, _source, gap = blueprint.bid_for(800, 2_025, 20_000)
+        self.assertEqual(bid, 800)
+        self.assertEqual(gap, 0.0)
+
+    def test_a_silent_planner_bids_the_floor(self):
+        bid, source, gap = blueprint.bid_for(None, 2_025, 3_000)
+        self.assertEqual((bid, source, gap), (blueprint.FLOOR_CPC_VND, "assumed_floor",
+                                              None))
+
+    def test_the_ceiling_wins_over_a_bigger_cap(self):
+        bid, _source, _gap = blueprint.bid_for(5_000, 1_215, 20_000)
+        self.assertEqual(bid, 1_215)
 
 
 class BrandEconomicTest(unittest.TestCase):

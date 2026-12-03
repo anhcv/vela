@@ -98,8 +98,25 @@ def main():
                     " last_complete_date=excluded.last_complete_date,"
                     " last_attempt_at=excluded.last_attempt_at, state='complete'",
                     (campaign_id, today, report.timestamp()))
+            strength = ""
+            try:
+                rows = client.search(
+                    customer, "SELECT ad_group_ad.ad_strength FROM ad_group_ad"
+                              " WHERE campaign.id = " + str(campaign_id),
+                    login_customer_id=settings.login_customer_id)
+                values = [str((row.get("adGroupAd") or {}).get("adStrength") or "")
+                          for row in rows]
+                strength = next((value for value in values if value), "")
+                if strength:
+                    connection.execute(
+                        "UPDATE campaign_state SET ad_strength=?, checked_at=?"
+                        " WHERE campaign_id=?", (strength, report.timestamp(),
+                                                 campaign_id))
+            except api.AdsError:
+                strength = ""
             results.append({"campaign_id": campaign_id, "offer_id": offer_id,
-                            "collected": collected, "reconciled": reconciled})
+                            "collected": collected, "reconciled": reconciled,
+                            "ad_strength": strength})
         payload = report.envelope(
             TOOL, ok=1, total=len(results), scope={"customer": customer},
             results=[{"campaigns": results,
