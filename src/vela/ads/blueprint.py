@@ -86,7 +86,14 @@ def campaign_token(brand_name: str) -> str:
         if key in lower:
             return token
     words = [word for word in re.split(r"[^A-Za-z0-9]+", str(brand_name or "")) if word]
-    return ("".join(word[0] for word in words)[:3] or "VLA").upper()
+    initials = "".join(word[0] for word in words)
+    if len(initials) >= 3:
+        return initials[:3].upper()
+    # A single-word brand would otherwise reduce to one letter and two campaigns
+    # could collide; keep the initial and take the word's consonants.
+    main = re.sub(r"[^A-Za-z]", "", words[0] if words else "").upper()
+    extra = "".join(letter for letter in main[1:] if letter not in "AEIOU")
+    return (initials + extra)[:3].upper() or "VLA"
 
 
 def campaign_name(offer: dict) -> str:

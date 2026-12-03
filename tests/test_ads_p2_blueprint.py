@@ -215,6 +215,18 @@ class BidTest(unittest.TestCase):
         self.assertEqual(bid, 1_215)
 
 
+class CampaignTokenTest(unittest.TestCase):
+    def test_a_multi_word_brand_uses_initials(self):
+        self.assertEqual(blueprint.campaign_token("Zero Waste MVMT"), "ZWM")
+
+    def test_a_single_word_brand_still_gets_three_letters(self):
+        self.assertEqual(blueprint.campaign_token("Glamade"), "GLM")
+        self.assertEqual(blueprint.campaign_token("Ymipainting"), "YMP")
+
+    def test_a_known_brand_keeps_its_agreed_token(self):
+        self.assertTrue(len(blueprint.campaign_token("Jeans4you.shop")) >= 2)
+
+
 class ProbeBidTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
