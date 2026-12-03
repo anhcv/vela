@@ -15,7 +15,10 @@ PILOT_MAX_CPC_VND = 500
 HARD_CEILING_CPC_VND = 1000
 DEFAULT_CVRS = (0.002, 0.0028, 0.004, 0.006)
 DEFAULT_CVR_FLOOR = 0.01
-MAX_LOSS_FRACTION = 0.8
+# The learning phase deliberately underwrites more than break-even: the first
+# campaign exists to measure, and the budget - not the CPC - is what bounds the
+# loss.
+MAX_LOSS_FRACTION = 0.9
 
 
 class BidRejected(ValueError):
@@ -63,7 +66,8 @@ def tier_ceiling_vnd(commission_per_order_vnd, *, cvr_floor=DEFAULT_CVR_FLOOR,
 def evaluate(offer: dict, aov_vnd, cvrs=None,
              pilot_cpc_vnd: int = PILOT_MAX_CPC_VND, commission_percent=None,
              commission_source: str = "catalog",
-             cvr_floor: float = DEFAULT_CVR_FLOOR) -> dict:
+             cvr_floor: float = DEFAULT_CVR_FLOOR,
+             aov_basis: str = "estimated") -> dict:
     try:
         aov = float(aov_vnd)
     except (TypeError, ValueError):
@@ -130,7 +134,7 @@ def evaluate(offer: dict, aov_vnd, cvrs=None,
         "currency": offer.get("currency", ""),
         "commission_rate": rate,
         "commission_source": source,
-        "aov": {"vnd": int(aov), "basis": "estimated",
+        "aov": {"vnd": int(aov), "basis": aov_basis,
                 "note": "no live AOV yet; update after the first order"},
         "commission_per_order_vnd": commission_per_order,
         "pilot_cpc_vnd": int(pilot_cpc_vnd),

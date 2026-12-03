@@ -45,7 +45,10 @@ def next_action(reason: str) -> str:
         "keyword_count_out_of_range": "keep 3-15 brand keywords",
         "broad_match_not_allowed": "use EXACT or PHRASE only",
         "duplicate_keyword": "remove duplicate keywords",
-        "brand_bid_cap_invalid": "keep the brand bid cap at or below 3,000 VND",
+        "brand_bid_cap_invalid": "keep the brand bid cap at or below 3,000 VND (20,000 with --explore)",
+        "bid_above_explore_cap": "an exploration bid cannot exceed 20,000 VND",
+        "explore_budget_too_high": "exploration is capped at 100,000 VND per day",
+        "budget_too_small_for_cpc": "raise the daily budget or skip this brand: too few clicks to learn",
         "bid_below_floor": "a brand bid must stay above the floor",
         "budget_above_cap": "keep the budget at or below the approved daily cap",
         "too_many_keywords": "a brand set holds at most 15 keywords",
@@ -158,15 +161,28 @@ def command_build(args):
         require_commission=args.commission_percent is None)
     keyword_set = keywords.load_set(args.connection, args.keyword_set or args.offer)
     facts, copy, meta, images = prepare(args, item, keyword_set)
-    economics = econ.evaluate(item, args.aov_vnd,
+    aov_vnd = args.aov_vnd
+    if args.aov_auto:
+        measured = pagefacts.read_aov(item["link"])
+        if measured.get("aov"):
+            aov_vnd = measured["aov"]
+            print("ads_blueprint: AOV from " + measured["source"] + " = "
+                  + str(aov_vnd) + " VND over " + str(measured["prices"]) + " prices",
+                  file=sys.stderr)
+        else:
+            print("ads_blueprint: no published price; keeping the assumed AOV",
+                  file=sys.stderr)
+    economics = econ.evaluate(item, aov_vnd,
                               commission_percent=args.commission_percent,
-                              cvr_floor=args.cvr_floor)
+                              cvr_floor=args.cvr_floor,
+                              aov_basis="page_median" if aov_vnd != args.aov_vnd
+                              else "assumed")
     payload = blueprint.build(
         item, keyword_set, economics, facts=facts, copy=copy, copy_meta=meta,
         images=images, campaign_name_value=args.campaign_name,
         start_date=args.start_date, end_date=args.end_date,
         budget_vnd=args.budget_vnd, brand_bid_cap_vnd=args.bid_cap,
-        floor_cpc_vnd=args.floor_cpc)
+        floor_cpc_vnd=args.floor_cpc, explore=args.explore)
     stored = blueprint.store_blueprint(args.connection, payload)
     summary = blueprint.summary(payload)
     result = {
@@ -217,6 +233,8 @@ def main():
     parser.add_argument("--keyword-set", help="keyword set id (default: latest for offer)")
     parser.add_argument("--aov-vnd", type=int, default=1_000_000,
                         help="estimated AOV in VND (default: 1,000,000)")
+    parser.add_argument("--aov-auto", action="store_true",
+                        help="derive the AOV from the prices the storefront publishes")
     parser.add_argument("--commission-percent", type=float, default=None,
                         help="operator-supplied commission percent when terms are unclear")
     parser.add_argument("--start-date", help="YYYY-MM-DD (default: today, account timezone)")
@@ -227,6 +245,8 @@ def main():
                         help="brand bid cap in VND (approved: 3,000)")
     parser.add_argument("--floor-cpc", type=int, default=blueprint.FLOOR_CPC_VND,
                         help="bid used when the planner has no estimate")
+    parser.add_argument("--explore", action="store_true",
+                        help="learning campaign: bid the market, bound the loss with the budget")
     parser.add_argument("--cvr-floor", type=float, default=blueprint.BRAND_CVR_FLOOR,
                         help="conversion rate the brand tier is underwritten at")
     parser.add_argument("--provider", choices=list(copyai.PROVIDERS))

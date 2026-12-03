@@ -183,14 +183,14 @@ class LaunchTests(unittest.TestCase):
         envelope = self.conn.execute("SELECT * FROM envelopes").fetchone()
         self.assertEqual(approval["daily_cap_native"], 1_000_000)
         self.assertEqual(approval["bid_cap_native"], 500)
-        self.assertEqual(approval["bid_cap_brand"], 3_000)
+        self.assertEqual(approval["bid_cap_brand"], launch.BID_CAP_BRAND_VND)
         self.assertEqual(approval["total_cap_vnd"], 20_000_000)
         self.assertEqual(envelope["total_cap_vnd"], 20_000_000)
 
     def test_prepare_rejects_caps_outside_the_envelope(self):
         for kwargs in ({"daily_cap_vnd": 1_000_001}, {"bid_cap_vnd": 501},
                        {"total_cap_vnd": 20_000_001},
-                       {"bid_cap_brand_vnd": 3_001}):
+                       {"bid_cap_brand_vnd": launch.BID_CAP_BRAND_VND + 1}):
             with self.assertRaises(launch.LaunchError):
                 launch.prepare(self.conn, "10553191", self.today.isoformat(),
                                self.end.isoformat(), customer_id=CUSTOMER, **kwargs)

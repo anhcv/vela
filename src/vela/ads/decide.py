@@ -6,6 +6,10 @@ import sqlite3
 
 from . import actions
 
+# The stop rule waits for enough clicks to mean something: at a 2% conversion
+# rate, one order in a hundred clicks is still luck rather than proof.
+STOP_AFTER_CLICKS = 200
+
 
 def evaluate(conn: sqlite3.Connection, offer_id: str, start: str, end: str) -> dict:
     binding = conn.execute(
@@ -31,10 +35,15 @@ def evaluate(conn: sqlite3.Connection, offer_id: str, start: str, end: str) -> d
         proposal, reason = "hold", "no_spend"
     else:
         roas = round(earned / spend, 4)
-        if roas < 1:
-            proposal, reason = "pause", "roas_below_1"
+        clicks = int(item.get("clicks") or 0)
+        if clicks >= STOP_AFTER_CLICKS and orders == 0:
+            proposal, reason = "pause", "no_orders_after_" + str(STOP_AFTER_CLICKS) + "_clicks"
+        elif clicks >= STOP_AFTER_CLICKS and roas < 1:
+            proposal, reason = "pause", "roas_below_1_after_" + str(STOP_AFTER_CLICKS) + "_clicks"
         elif roas >= 2 and orders >= 5:
             proposal, reason = "scale", "roas_at_least_2_and_orders_at_least_5"
+        elif clicks < STOP_AFTER_CLICKS:
+            proposal, reason = "hold", "learning"
         else:
             proposal, reason = "hold", "within_band"
     roas = round(earned / spend, 4) if spend > 0 else None

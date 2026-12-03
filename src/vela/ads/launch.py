@@ -21,7 +21,9 @@ BUDGET_VND = 450_000
 PAUSE_AT_VND = 800_000
 TOTAL_CAP_VND = 20_000_000
 BID_CAP_VND = 500
-BID_CAP_BRAND_VND = 3_000
+# Exploration campaigns bid the market and let the daily budget bound the loss,
+# so the approval may record a higher brand ceiling than the 3,000 default.
+BID_CAP_BRAND_VND = 20_000
 TRANCHE_DAYS = 7
 MICROS = 1_000_000
 

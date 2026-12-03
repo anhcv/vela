@@ -35,6 +35,13 @@ DAILY_CAP_VND = 1_000_000
 TOTAL_CAP_VND = 20_000_000
 BID_CAP_VND = 500
 BRAND_BID_CAP_VND = 3_000
+# An exploration campaign is bounded by its budget, not by a CPC ceiling: the
+# worst case is the daily budget times the tranche. These two numbers are the
+# only hard limits left.
+EXPLORE_BID_CAP_VND = 20_000
+EXPLORE_DAILY_CAP_VND = 100_000
+# A campaign that buys fewer than this many clicks a day cannot be learned from.
+MIN_EXPLORE_DAILY_CLICKS = 3
 FLOOR_CPC_VND = 300
 HARD_CEILING_VND = 1000
 TRANCHE_DAYS = 7
@@ -109,9 +116,18 @@ def tier_state(group: dict, campaign: dict, econ_ceiling) -> tuple:
     if int(group.get("monthly_volume") or 0) < MIN_BRAND_VOLUME:
         return False, "volume_too_low"
     bid = _number(group.get("cpc_bid_vnd"))
-    cap = _number((campaign or {}).get("brand_bid_cap_vnd"))
     if bid is None:
         return False, "cpc_unknown"
+    if (campaign or {}).get("explore"):
+        # Bounded by the budget instead of by a CPC ceiling, but the budget has
+        # to buy enough clicks for the experiment to say anything.
+        if bid > EXPLORE_BID_CAP_VND:
+            return False, "bid_above_explore_cap"
+        budget = _number((campaign or {}).get("budget_amount_vnd")) or 0
+        if bid > 0 and budget / bid < MIN_EXPLORE_DAILY_CLICKS:
+            return False, "budget_too_small_for_cpc"
+        return True, ""
+    cap = _number((campaign or {}).get("brand_bid_cap_vnd"))
     if cap is None or bid > cap:
         return False, "cpc_above_cap"
     reference = _number(group.get("reference_cpc_vnd"))
@@ -148,10 +164,16 @@ def _campaign_errors(campaign) -> list:
         add("budget_missing", "budget_amount_vnd is missing or not numeric.")
     elif daily is not None and budget > daily:
         add("budget_above_cap", "budget_amount_vnd must not exceed daily_cap_vnd.")
+    explore = bool(campaign.get("explore"))
     cap = _number(campaign.get("brand_bid_cap_vnd"))
-    if cap is None or not 0 < cap <= BRAND_BID_CAP_VND:
+    cap_limit = EXPLORE_BID_CAP_VND if explore else BRAND_BID_CAP_VND
+    if cap is None or not 0 < cap <= cap_limit:
         add("brand_bid_cap_invalid",
-            "brand_bid_cap_vnd must be between 1 and " + str(BRAND_BID_CAP_VND) + " VND.")
+            "brand_bid_cap_vnd must be between 1 and " + str(cap_limit) + " VND.")
+    if explore and (budget is None or budget > EXPLORE_DAILY_CAP_VND):
+        add("explore_budget_too_high",
+            "An exploration campaign must stay at or below "
+            + str(EXPLORE_DAILY_CAP_VND) + " VND per day.")
     if _number(campaign.get("max_cpc_bid_vnd")) is None:
         add("bid_missing", "max_cpc_bid_vnd is missing or not numeric.")
     start = _iso_date(campaign.get("start_date"))
@@ -356,7 +378,7 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
           campaign_name_value: str | None = None, start_date: str | None = None,
           end_date: str | None = None, budget_vnd: int = BUDGET_VND,
           brand_bid_cap_vnd: int = BRAND_BID_CAP_VND,
-          floor_cpc_vnd: int = FLOOR_CPC_VND) -> dict:
+          floor_cpc_vnd: int = FLOOR_CPC_VND, explore: bool = False) -> dict:
     keyword_payload = keyword_set.get("payload") or {}
     items = keyword_payload.get("items") or []
     if not items:
@@ -381,9 +403,11 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
     if reference is None:
         bid, source = min(int(floor_cpc_vnd), int(brand_bid_cap_vnd)), "assumed_floor"
     else:
-        # One bid for the group: never below the floor, never above the cap.
+        # Bid the market's low end. In exploration the budget bounds the loss, so
+        # the CPC cap is only a safety stop.
         bid = max(int(floor_cpc_vnd), int(reference))
-        bid, source = min(int(brand_bid_cap_vnd), bid), "measured_low"
+        limit = EXPLORE_BID_CAP_VND if explore else int(brand_bid_cap_vnd)
+        bid, source = min(limit, bid), "measured_low"
     group = {
         "key": AD_GROUP,
         "name": GROUP_TITLE,
@@ -411,6 +435,7 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
         "display_network": False,
         "status": "PAUSED",
         "tranche_days": TRANCHE_DAYS,
+        "explore": bool(explore),
     }
     group["deployable"], group["withhold_reason"] = tier_state(group, campaign, ceiling)
     meta = copy_meta or {}

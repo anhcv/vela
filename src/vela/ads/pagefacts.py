@@ -328,5 +328,58 @@ def read(link: str, *, brand: str = "", keywords=None, fetch=None,
     return facts
 
 
+PRICE = re.compile(r'"price"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?', re.IGNORECASE)
+PRICE_META = re.compile(r'(?:og:price:amount|itemprop="price")[^>]*content="([0-9.]+)"',
+                        re.IGNORECASE)
+
+
+def _prices_from_json(text) -> list:
+    data = _json(text)
+    rows = (data or {}).get("products") if isinstance(data, dict) else None
+    prices = []
+    for row in rows or []:
+        for variant in (row or {}).get("variants") or []:
+            try:
+                prices.append(float(variant.get("price")))
+            except (TypeError, ValueError):
+                continue
+    return prices
+
+
+def read_aov(link: str, *, fetch=None, fetch_bytes=None, timeout: float = DEFAULT_TIMEOUT,
+             max_bytes: int = DEFAULT_MAX_BYTES, now=None) -> dict:
+    """Estimate the order value from the prices the storefront publishes.
+
+    A brand store usually sells one thing, so the median product price is a
+    defensible starting AOV; it is labelled as measured from the page, never as a
+    real average order value, which only the first orders can tell.
+    """
+    domain = domain_of(link)
+    fetch = fetch or _http_fetch
+    prices, source = [], "none"
+    status, text = fetch("https://" + domain + "/products.json?limit=50", timeout,
+                         max_bytes)
+    if status == 200:
+        prices = _prices_from_json(text)
+        if prices:
+            source = "products_json"
+    if not prices:
+        status, html = fetch("https://" + domain + "/", timeout, max_bytes)
+        if status == 200 and html:
+            prices = [float(value) for value in PRICE.findall(html)]
+            prices += [float(value) for value in PRICE_META.findall(html)]
+            prices = [value for value in prices if value > 0]
+            if prices:
+                source = "page_html"
+    prices = sorted(value for value in prices if value > 0)[:200]
+    if not prices:
+        return {"aov": None, "prices": 0, "source": "none"}
+    middle = len(prices) // 2
+    median = (prices[middle] if len(prices) % 2
+              else (prices[middle - 1] + prices[middle]) / 2)
+    return {"aov": int(round(median)), "prices": len(prices), "source": source,
+            "min": int(prices[0]), "max": int(prices[-1])}
+
+
 def is_empty(facts) -> bool:
     return not facts or facts.get("facts_source") in (None, "", "keywords", "none")

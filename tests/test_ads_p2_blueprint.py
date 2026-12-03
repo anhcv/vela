@@ -186,7 +186,7 @@ class BrandEconomicTest(unittest.TestCase):
                 "brand_name": "B", "currency": "USD", "commission_rate": 0.15}
         result = econ.evaluate(item, 1_000_000, cvr_floor=0.03)
         self.assertEqual(result["commission_per_order_vnd"], 150_000)
-        self.assertEqual(result["max_deployable_cpc_vnd"], 3_600)
+        self.assertEqual(result["max_deployable_cpc_vnd"], 4_050)
 
     def test_an_operator_percentage_overrides_the_catalog(self):
         item = {"offer_id": "o", "partnership_id": "p", "version_id": "v",

@@ -195,13 +195,13 @@ class DecideTests(unittest.TestCase):
             " experiment, effective_from) VALUES(?,?,?,?,?)",
             (CUSTOMER, CAMPAIGN, "offer-10553191-v1", "pilot", "2026-12-01T00:00:00Z"))
 
-    def performance(self, spend, earned, coverage="complete", orders=2):
+    def performance(self, spend, earned, coverage="complete", orders=2, clicks=0):
         self.conn.execute(
             "INSERT INTO offer_performance(offer_id, period_start, period_end,"
             " spend_vnd, clicks, orders, earned, pending, settled, cash, coverage,"
             " maturity, traffic_scope) VALUES('offer-10553191','2026-12-01',"
-            "'2026-12-01',?,0,?,?,0,0,0,?,'pending','organic_only')",
-            (spend, orders, earned, coverage))
+            "'2026-12-01',?,?,?,?,0,0,0,?,'pending','organic_only')",
+            (spend, clicks, orders, earned, coverage))
 
     def test_no_spend_holds(self):
         self.performance(0, 2550)
@@ -210,12 +210,19 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(result["proposal"], "hold")
         self.assertEqual(result["reason"], "no_spend")
 
+    def test_a_young_loss_keeps_learning(self):
+        self.performance(1000, 500, clicks=40)
+        result = decide.evaluate(self.conn, "offer-10553191", "2026-12-01",
+                                 "2026-12-01")
+        self.assertEqual(result["proposal"], "hold")
+        self.assertEqual(result["reason"], "learning")
+
     def test_loss_proposes_pause_without_mutating(self):
-        self.performance(1000, 500)
+        self.performance(1000, 500, clicks=250)
         result = decide.evaluate(self.conn, "offer-10553191", "2026-12-01",
                                  "2026-12-01")
         self.assertEqual(result["proposal"], "pause")
-        self.assertEqual(result["reason"], "roas_below_1")
+        self.assertEqual(result["reason"], "roas_below_1_after_200_clicks")
         proposed = decide.propose(self.conn, "offer-10553191", "2026-12-01",
                                   "2026-12-01")
         self.assertIn("action_id", proposed)
