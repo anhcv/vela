@@ -22,7 +22,7 @@ Mentor xác nhận Cloudflare hay chặn ở **bước đăng nhập lại**, v�
 
 **Lỗi phụ đã sửa:** `--due` được tài liệu dùng khắp nơi nhưng **chưa từng tồn tại** trong CLI `ap_keepalive`; chạy theo `brand-apply.md` sẽ lỗi `unrecognized arguments`. Đã thêm cờ `--due` (mặc định).
 
-Test **491/491 xanh** (17 test mới cho probe/budget/breaker/preflight). Không đổi dữ liệu thật ngoài `session_keepalive`.
+Test **491/491 xanh** (19 test mới cho probe/budget/breaker/preflight). Không đổi dữ liệu thật ngoài `session_keepalive`. Báo cáo đầy đủ (mục đích, cách tiếp cận, hạn chế, điểm cần review): [session-guard](reports/2026-12-03-session-guard.md).
 
 ## Collab mới đi qua hộp thư (03/12/2026 10:45)
 
