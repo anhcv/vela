@@ -25,6 +25,7 @@ Tra [tên agent Nox và Iris (Vela)](../AGENTS.md#tên-agent) và [hướng dẫ
 | [ads-credentials-setup.md](ads-credentials-setup.md) | Cấp quyền Google Ads API: Cloud project, OAuth client, refresh token, xác minh child account | Đổi project, access level, hoặc cách lấy token |
 | [ads-economics.md](ads-economics.md) | Kinh tế học affiliate ads: AOV, CVR, CPC, ROAS, ba cổng, chiến lược bid/budget cho nhiều offer | Cần hiểu vì sao một offer lãi/lỗ hoặc đặt trần bid |
 | [scheduled-jobs.md](scheduled-jobs.md) | Tác vụ định kỳ: bốn task Windows, một schedule harness, nhịp và cách kiểm tra | Quyết định chạy tự động cái gì |
+| [2026-12-03-parallel-sessions-plan.md](2026-12-03-parallel-sessions-plan.md) | Đề xuất chống giẫm chân giữa các phiên song song: claim khu vực, hash guard, staging guard, runtime lease | Chờ Ari duyệt trước khi cài; áp dụng cho 2 lỗi critical + Ari #1 |
 | [ads-operations.md](ads-operations.md) | Vận hành Ads hằng ngày: đọc số, đổi bid ba bước, ngưỡng dừng, việc khẩn cấp | Mỗi ngày làm gì, khi nào đổi bid |
 | [experiments/2026-12-03-floor-bid-probe.md](experiments/2026-12-03-floor-bid-probe.md) | Thí nghiệm bid sàn: ước lượng cao có phải cạnh tranh thật, cách đọc kết quả | Cần biết vì sao có campaign bid 300 |
 | [mentor-system-overview.md](mentor-system-overview.md) | Hệ thống của mentor: kiến trúc, vòng đời account, nhánh Ads, điểm hay/dở | Cần đối chiếu thiết kế với mentor |
