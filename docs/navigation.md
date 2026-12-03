@@ -28,6 +28,7 @@ Tra [tên agent Nox và Iris (Vela)](../AGENTS.md#tên-agent) và [hướng dẫ
 | [2026-12-03-parallel-sessions-plan.md](2026-12-03-parallel-sessions-plan.md) | Đề xuất chống giẫm chân giữa các phiên song song: claim khu vực, hash guard, staging guard, runtime lease | Chờ Ari duyệt trước khi cài; áp dụng cho 2 lỗi critical + Ari #1 |
 | [ads-operations.md](ads-operations.md) | Vận hành Ads hằng ngày: đọc số, đổi bid ba bước, ngưỡng dừng, việc khẩn cấp | Mỗi ngày làm gì, khi nào đổi bid |
 | [experiments/2026-12-03-floor-bid-probe.md](experiments/2026-12-03-floor-bid-probe.md) | Thí nghiệm bid sàn: ước lượng cao có phải cạnh tranh thật, cách đọc kết quả | Cần biết vì sao có campaign bid 300 |
+| [reports/2026-12-03-sweep-all-offers.md](reports/2026-12-03-sweep-all-offers.md) | Vét toàn bộ 100 identity: 13/13 offer đã duyệt, 4 chờ link, 7 account bị chặn | Kiểm tra có sót offer nào không |
 | [mentor-system-overview.md](mentor-system-overview.md) | Hệ thống của mentor: kiến trúc, vòng đời account, nhánh Ads, điểm hay/dở | Cần đối chiếu thiết kế với mentor |
 | [2026-12-01-vela-ads-implementation-plan-review.md](2026-12-01-vela-ads-implementation-plan-review.md) | Review độc lập kế hoạch Ads: launch approval, dữ liệu affiliate, trần chi, phục hồi | Có review mới hoặc cần đối chiếu quyết định |
 | [2026-12-02-vela-ads-lean-plan.md](2026-12-02-vela-ads-lean-plan.md) | Kế hoạch tinh chỉnh Ads theo phương pháp mentor: đối chiếu, thiết kế đích, R0–R5 | Chuẩn bị campaign, chỉnh bộ máy Ads |
