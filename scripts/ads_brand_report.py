@@ -107,6 +107,8 @@ def render(data: dict, notes: str) -> str:
              "| CVR sàn | " + str(economics.get("cvr_floor", "—")) + " | quy ước brand |",
              "| Trần kinh tế | " + _money(economics.get("max_deployable_cpc_vnd"))
              + " VND | AOV × R × CVR × 0,9 |",
+             "| CVR cần tại bid | " + str(economics.get("required_cvr_at_bid_percent")
+                                        or "—") + "% | bid ÷ commission mỗi đơn |",
              ""]
     if group:
         lines += ["## 3. Keyword brand", "",

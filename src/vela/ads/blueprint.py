@@ -448,6 +448,16 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
         "explore": bool(explore),
     }
     group["deployable"], group["withhold_reason"] = tier_state(group, campaign, ceiling)
+    commission = economics.get("commission_per_order_vnd")
+    if commission and bid:
+        # The bid is now known, so the economics can state the conversion rate it
+        # needs. Everything downstream - report, digest, decide - reads this.
+        payload_required = econ.required_cvr(bid, commission)
+        economics = dict(economics)
+        economics["bid_vnd"] = int(bid)
+        economics["required_cvr_at_bid"] = payload_required
+        economics["required_cvr_at_bid_percent"] = (
+            round(payload_required * 100, 3) if payload_required is not None else None)
     meta = copy_meta or {}
     payload = {
         "schema_version": SCHEMA_VERSION,
@@ -477,6 +487,9 @@ def build(offer: dict, keyword_set: dict, economics: dict, *, facts: dict,
             "aov_vnd": (economics.get("aov") or {}).get("vnd"),
             "aov_basis": (economics.get("aov") or {}).get("basis", ""),
             "break_even_cvr_percent": economics.get("break_even_cvr_percent"),
+            "bid_vnd": economics.get("bid_vnd", bid),
+            "required_cvr_at_bid_percent": economics.get(
+                "required_cvr_at_bid_percent"),
             "max_deployable_cpc_vnd": ceiling,
             "cvr_floor": economics.get("cvr_floor"),
         },

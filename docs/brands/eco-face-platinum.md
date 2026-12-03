@@ -21,6 +21,7 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10578328` s
 | Hoa hồng dùng tính | 10.0% | catalog |
 | CVR sàn | 0.03 | quy ước brand |
 | Trần kinh tế | 13.716 VND | AOV × R × CVR × 0,9 |
+| CVR cần tại bid | —% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 

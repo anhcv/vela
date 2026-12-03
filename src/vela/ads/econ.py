@@ -63,6 +63,22 @@ def tier_ceiling_vnd(commission_per_order_vnd, *, cvr_floor=DEFAULT_CVR_FLOOR,
     return int(round(commission * floor * loss))
 
 
+def required_cvr(bid_vnd, commission_per_order_vnd) -> float | None:
+    """The conversion rate that turns this bid into break-even.
+
+    One number answers "can this bid ever pay for itself": if the shop converts
+    less often than this, every click loses money.
+    """
+    try:
+        bid = float(bid_vnd)
+        commission = float(commission_per_order_vnd)
+    except (TypeError, ValueError):
+        return None
+    if commission <= 0 or bid < 0:
+        return None
+    return round(bid / commission, 6)
+
+
 def evaluate(offer: dict, aov_vnd, cvrs=None,
              pilot_cpc_vnd: int = PILOT_MAX_CPC_VND, commission_percent=None,
              commission_source: str = "catalog",
@@ -145,6 +161,8 @@ def evaluate(offer: dict, aov_vnd, cvrs=None,
         "max_deployable_cpc_vnd": tier_ceiling_vnd(commission_per_order,
                                                    cvr_floor=cvr_floor),
         "cvr_floor": float(cvr_floor),
+        "required_cvr_at_pilot_cpc_percent": round(
+            required_cvr(PILOT_MAX_CPC_VND, commission_per_order) * 100, 3),
         "scenarios": scenarios,
         "read": ("At the 500 VND pilot bid the risk is delivery, not margin: "
                  "ordinary US CPCs are far above the break-even CPC."),

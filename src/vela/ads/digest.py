@@ -148,6 +148,16 @@ def compose(conn: sqlite3.Connection, guard_state: dict | None = None,
                 + str(spend.get("clicks", 0)) + " click · "
                 + str(item.get("orders", 0)) + " đơn · chi "
                 + _money(spend.get("vnd")))
+            required = economics.get("required_cvr_at_bid_percent")
+            if required is None:
+                commission = economics.get("commission_per_order_vnd")
+                bid = (item.get("group") or {}).get("cpc_bid_vnd") or (
+                    (item.get("state") or {}).get("bid_micros") or 0) / 1_000_000
+                if commission and bid:
+                    required = round(float(bid) / float(commission) * 100, 2)
+            if required is not None:
+                lines.append("   CVR cần để hoà: " + str(required) + "%"
+                             + (" — trên mức 3% của brand" if required > 3 else ""))
             if economics.get("aov_basis") == "assumed_default":
                 lines.append("   AOV đang là giả định 1.000.000 đ — ghi số thật bằng"
                              " ads_aov.py để trần kinh tế có cơ sở.")

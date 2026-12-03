@@ -99,6 +99,27 @@ quyết định bid thì dùng break_even_cpc vì nó ra thẳng đơn vị VND/
 
 ---
 
+## 2b. "CVR cần" — con số quyết định của mỗi offer
+
+```
+CVR_cần = bid ÷ commission_per_order
+```
+
+Nghĩa là: nếu shop chỉ chốt được ít đơn hơn tỷ lệ này, mỗi click lỗ. Đây là số
+duy nhất cần nhìn khi quyết định một offer có nên chạy ở mức bid đó hay không.
+
+| Offer | Commission/đơn | Bid | **CVR cần** |
+|---|---:|---:|---:|
+| Jeans4you | 152.375 | 300 | **0,3%** |
+| Art-O-Rama | 150.000 | 3.006 | **2,0%** |
+| Phone Loops | 186.690 | 5.041 | **2,7%** |
+| ECO FACE | 508.000 | 13.716 | **2,7%** |
+
+**Bất biến của engine:** bid không bao giờ vượt `commission × 3% × 0,9`, nên
+`CVR_cần` **luôn ≤ 2,7%** — thấp hơn mức 3% của brand. Đó không phải may mắn mà là
+hệ quả của cách chặn bid. Khi một offer có `CVR_cần` > 3% nghĩa là bid đã vượt
+trần kinh tế, tức engine đang sai chứ không phải offer xấu.
+
 ## 3. Vì sao Vela còn nhân thêm 0,9
 
 Công thức trên là hoà vốn **lý thuyết**. Chạy thật thì CVR chưa biết, AOV là ước

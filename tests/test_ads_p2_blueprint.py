@@ -178,6 +178,21 @@ class BrandGateTest(unittest.TestCase):
         self.assertEqual(summary["budget_vnd"], blueprint.BUDGET_VND)
 
 
+class RequiredCvrTest(unittest.TestCase):
+    def test_the_bid_divided_by_commission_is_the_required_cvr(self):
+        self.assertEqual(econ.required_cvr(5_041, 186_690), round(5041 / 186690, 6))
+
+    def test_a_clamped_bid_never_needs_more_than_the_brand_floor(self):
+        # The ceiling is commission × 3% × 0,9, so bidding at it needs 2.7%.
+        commission = 186_690
+        ceiling = econ.tier_ceiling_vnd(commission, cvr_floor=0.03)
+        # Rounding to whole VND can push the ratio a hair over 2.7%.
+        self.assertLessEqual(econ.required_cvr(ceiling, commission), 0.0271)
+
+    def test_a_missing_commission_has_no_answer(self):
+        self.assertIsNone(econ.required_cvr(1_000, 0))
+
+
 class BidTest(unittest.TestCase):
     def test_the_bid_never_exceeds_the_ceiling(self):
         bid, source, gap = blueprint.bid_for(9_327, 2_025, 20_000)

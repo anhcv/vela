@@ -21,6 +21,7 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10577587` s
 | Hoa hồng dùng tính | 15.0% | catalog |
 | CVR sàn | 0.03 | quy ước brand |
 | Trần kinh tế | 5.041 VND | AOV × R × CVR × 0,9 |
+| CVR cần tại bid | 2.7% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 
@@ -40,8 +41,8 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10577587` s
 
 | | |
 |---|---|
-| Blueprint | `bp-offer-10577587-v07` v7 |
-| Tên | VL-PL-US-SRCH-BRAND-V06 |
+| Blueprint | `bp-offer-10577587-v08` v8 |
+| Tên | VL-PL-US-SRCH-BRAND-V07 |
 | Campaign id | `24589418312` |
 | Ngân sách/ngày | 50.000 VND |
 | Lứa | 2026-12-03 → 2026-12-09 |
