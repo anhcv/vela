@@ -86,10 +86,16 @@ def active_count():
 
 
 def ensure_capacity(max_active=None, attempts=3, wait_seconds=20):
-    """Release one finished profile when the ledger is full; return slots freed."""
+    """Release finished profiles when the ledger is full; return slots freed.
+
+    ``release_one`` only stops an identity that is finished end to end, so a
+    full ledger usually has nothing to release while a batch is still running.
+    Waiting a minute per start then just idles every worker, so stop after the
+    first fruitless pass instead of sleeping through all three.
+    """
     max_active = configured_max_active() if max_active is None else max_active
     freed = []
-    for _ in range(attempts):
+    for attempt in range(attempts):
         if active_count() < max_active:
             return freed
         try:
@@ -104,5 +110,7 @@ def ensure_capacity(max_active=None, attempts=3, wait_seconds=20):
             released = []
         freed.extend(released)
         if not released:
-            time.sleep(wait_seconds)
+            # Nothing is finished yet: a second full pass cannot free a slot.
+            break
+        time.sleep(min(wait_seconds, 5))
     return freed

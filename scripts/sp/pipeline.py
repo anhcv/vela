@@ -211,8 +211,10 @@ def _attempt(db, identity_id, seconds, stop_on_error, dry_run, quiet, events, re
             return value, None, time.monotonic() - started
         except Blocked as error:
             if error.reason in TRANSIENT_REASONS and attempt < retry_transient:
+                # A busy profile-start lock clears when the worker ahead finishes;
+                # a short sleep just collides again, so give the queue room.
                 _emit(events, identity_id, "run", "retry", error.reason, quiet=quiet)
-                time.sleep(5)
+                time.sleep(30)
                 continue
             try:
                 payload = status(db, identity_id)

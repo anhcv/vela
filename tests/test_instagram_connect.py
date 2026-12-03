@@ -227,6 +227,15 @@ class PurchaseTests(unittest.TestCase):
             clonefbig_client.buy_token("key", opener=opener)
         self.assertTrue(caught.exception.ambiguous)
 
+    def test_no_balance_is_retryable_and_releases_the_guard(self):
+        """HTTP 402 proves no token was issued, so a top-up can buy again."""
+        payload = b'{"status":"error","msg":"Insufficient balance, please top up."}'
+        opener = FakeOpener(error=HTTPError("https://x", 402, "Payment Required", {}, io.BytesIO(payload)))
+        with self.assertRaises(clonefbig_client.PurchaseFailed) as caught:
+            clonefbig_client.buy_token("key", opener=opener)
+        self.assertFalse(caught.exception.ambiguous)
+        self.assertTrue(caught.exception.retryable)
+
     def test_success_without_data_is_ambiguous_and_saves_nothing(self):
         opener = FakeOpener(FakeResponse(b'{"status":"success","trans_id":"T2","data":[]}'))
         with self.assertRaises(clonefbig_client.PurchaseFailed) as caught:

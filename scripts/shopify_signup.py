@@ -93,7 +93,7 @@ def signup_url(url):
     )
 
 
-def fill_alias(page, alias, allow_url=signup_url, timeout_ms=15000, previous_alias=None):
+def fill_alias(page, alias, allow_url=signup_url, timeout_ms=30000, previous_alias=None):
     if not allow_url(page.url):
         raise CheckFailed("The selected page is outside the allowed signup entry.")
     fields = page.locator("input[type=email]:visible")
@@ -143,11 +143,28 @@ def decline_marketing(page):
     return mandatory or any(not item.evaluate("(element) => !!element.closest('label')") for item in bundled.all() if item.is_visible())
 
 
+def bring_entry_front(page):
+    """Make the entry tab the active one.
+
+    Chrome reports a background tab as ``document.visibilityState=hidden`` and
+    never runs requestAnimationFrame there, so Playwright's "element is stable"
+    check waits forever and a simple click times out. A profile reused after the
+    Instagram stage keeps Instagram in front, which turned every retry into
+    ``email_state``/click timeout on 0103-0107.
+    """
+    try:
+        page.bring_to_front()
+        page.wait_for_timeout(400)
+    except Exception:  # noqa: BLE001 - a closed tab surfaces as the usual error
+        pass
+
+
 def get_signup_page(browser):
     pages = [page for context in browser.contexts for page in context.pages]
     tabs = [page for page in pages if signup_url(page.url)]
     if len(tabs) == 1:
         settle_entry_page(tabs[0])
+        bring_entry_front(tabs[0])
         return tabs[0]
     if len(tabs) > 1:
         raise CheckFailed("Several Shopify signup tabs are open. Leave one entry tab for this attempt.")
@@ -177,7 +194,10 @@ def start_profile(config, profile_id, attempts=3):
     opener = build_opener(ProxyHandler({}), NoRedirect())
     mutex = profile_start_mutex()
     try:
-        mutex.acquire(timeout=120)
+        # Several chains can queue on this lock at once; one start plus a stop
+        # from profile_queue can take a minute, so wait long enough for the
+        # whole queue instead of failing the identity on contention.
+        mutex.acquire(timeout=900)
     except Exception:
         raise CheckFailed("Another worker is starting a GPM profile; retry this identity shortly.") from None
     try:
@@ -262,7 +282,15 @@ def fill_in_gpm(config, profile_id, alias, previous_alias=None):
             fill_alias(page, alias, previous_alias=previous_alias)
             return decline_marketing(page)
         except TimeoutError:
-            raise CheckFailed("Shopify signup or its email field did not become ready in time. No signup was submitted.") from None
+            # A cold entry page on a busy proxy can take longer than one wait.
+            # Retry once from a fresh navigation before calling it a state issue.
+            try:
+                page.goto(SIGNUP, wait_until="domcontentloaded", timeout=40000)
+                settle_entry_page(page)
+                fill_alias(page, alias, previous_alias=previous_alias, timeout_ms=30000)
+                return decline_marketing(page)
+            except (TimeoutError, Error):
+                raise CheckFailed("Shopify signup or its email field did not become ready in time. No signup was submitted.") from None
         except Error:
             raise CheckFailed("Playwright attached, but the signup page closed, changed or could not load.") from None
 
@@ -485,6 +513,7 @@ def trial_entry_page(browser, fresh=False):
     entries = [page for page in pages if signup_url(page.url)]
     if len(entries) == 1 and not fresh:
         settle_entry_page(entries[0])
+        bring_entry_front(entries[0])
         return entries[0]
     if len(entries) > 1:
         raise CheckFailed("Several Shopify signup tabs are open. Leave one entry tab for this attempt.")
@@ -500,10 +529,11 @@ def trial_entry_page(browser, fresh=False):
     if fresh or not signup_url(page.url):
         # The old tab may be a 405/check page or hold a consumed form token;
         # a retry starts from a fresh entry form rather than reusing it.
-        page.goto(SIGNUP, wait_until="domcontentloaded", timeout=25000)
+        page.goto(SIGNUP, wait_until="domcontentloaded", timeout=40000)
         settle_entry_page(page)
     else:
         settle_entry_page(page)
+    bring_entry_front(page)
     return page
 
 

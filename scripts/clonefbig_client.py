@@ -119,7 +119,10 @@ def buy_token(api_key, product_id=PRODUCT_ID, amount=1, opener=None, timeout=60)
         detail = f": {message}" if message else ""
         raise PurchaseFailed(
             f"Clonefbig rejected the purchase (HTTP {error.code}){detail}.",
-            retryable=error.code >= 500 or error.code == 429,
+            # Any explicit HTTP status proves the API answered and no token was
+            # issued: 402 (no balance), 429 (pacing) and 5xx are all retryable
+            # later. Only a transport failure leaves the order state unknown.
+            retryable=error.code >= 400,
         ) from None
     except (URLError, OSError, TimeoutError) as error:
         code = getattr(getattr(error, "reason", None), "winerror", None) or getattr(error, "errno", None)

@@ -14,6 +14,7 @@ stops before a parallel apply when a browser session has not been minted yet.
 import argparse
 import json
 import os
+from contextlib import closing
 from pathlib import Path
 import subprocess
 import sys
@@ -25,9 +26,13 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from ap import config as ap_config  # noqa: E402
 from ap import state as ap_state  # noqa: E402
+from sp.state import connect_db as connect_identity_db  # noqa: E402
+from sp.state import parse_identities  # noqa: E402
+from sp.state import status as sp_status  # noqa: E402
 from vela import applystore  # noqa: E402
 
 STAGES = ("onboard", "instagram", "apply")
+IG_CONNECTED = {"waitlist_ineligible", "collabs_connected", "guidelines_done"}
 
 
 def run_tool(args, env=None):
@@ -91,6 +96,36 @@ def apply_eligible(identity_ids):
     return eligible
 
 
+def onboarded_identities(identity_ids):
+    """Only identities that reached the Collabs social screen may continue.
+
+    A chain that keeps a failed onboarding in the plan would buy an Instagram
+    token for an account that cannot connect it yet. The stage stops here and
+    the next run picks the identity up from its own checkpoint.
+    """
+    ready = []
+    with closing(connect_identity_db()) as db:
+        for identity_id in identity_ids:
+            try:
+                if sp_status(db, identity_id)["collabs"] == "waiting_social":
+                    ready.append(identity_id)
+            except Exception:  # noqa: BLE001 - a missing row must not stop the list
+                continue
+    return ready
+
+
+def ig_connected_identities(identity_ids):
+    ready = []
+    with closing(connect_identity_db()) as db:
+        for identity_id in identity_ids:
+            row = db.execute(
+                "SELECT stage FROM instagram_run WHERE identity_id = ?", (identity_id,)
+            ).fetchone()
+            if row is not None and row["stage"] in IG_CONNECTED:
+                ready.append(identity_id)
+    return ready
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--identities", required=True, help="e.g. 21-40")
@@ -116,10 +151,15 @@ def main():
                 "--workers", str(args.workers), "--json", "--seconds", "90",
             ])
         elif stage == "instagram":
-            result = run_tool([
-                "scripts/ig_run.py", "--identities", args.identities,
-                "--workers", str(args.workers), "--json",
-            ])
+            targets = onboarded_identities(parse_identities(args.identities))
+            if targets:
+                result = run_tool([
+                    "scripts/ig_run.py", "--identities", ",".join(str(item) for item in targets),
+                    "--workers", str(args.workers), "--json",
+                ])
+            else:
+                result = {"exit": 0, "cmd": "ig_run (skipped: no identity at waiting_social)",
+                          "seconds": 0.0, "stdout": "", "stderr": ""}
         else:
             result = run_apply(args)
         summary["stages"][stage] = stage_summary(result)
@@ -149,6 +189,8 @@ def run_apply(args):
     if sync["exit"] != 0:
         return sync
     identity_ids = apply_eligible(ap_state.parse_identities(args.identities))
+    connected = set(ig_connected_identities(identity_ids))
+    identity_ids = [identity_id for identity_id in identity_ids if identity_id in connected]
     if not identity_ids:
         return {"exit": 0, "skipped": "no eligible creator with remaining quota"}
     # Plan mode must not open a profile: minting a session starts a browser.
@@ -176,7 +218,7 @@ def run_apply(args):
         "--workers", str(args.workers), "--max-applications", "0",
         "--survey-per-account", "12", "--min-gap", "12", "--json",
     ]
-    profile_cmd = ["scripts/ap_profile.py", "--identities", args.identities, "--json"]
+    profile_cmd = ["scripts/ap_profile.py", "--identities", target, "--json"]
     if not args.commit:
         profile_plan = run_tool(profile_cmd)
         plan = run_tool(common)

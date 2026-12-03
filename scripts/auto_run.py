@@ -47,7 +47,26 @@ def identity_ready(identity_id):
         return False
 
 
-def run_one(identity_id, timeout, log_dir, dry_run=False):
+def run_one(identity_id, timeout, log_dir, dry_run=False, attempts=2):
+    record = None
+    for attempt in range(attempts):
+        record = _run_once(identity_id, timeout, dry_run)
+        # A timeout is a stuck profile: skip it and keep the batch moving. A
+        # plain failure is worth one retry after the queue drains.
+        if record["outcome"] == "done" or record["reason"] == "timeout":
+            break
+        if attempt + 1 < attempts:
+            time.sleep(45)
+    record["attempts"] = attempt + 1
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    (log_dir / f"{stamp}-{identity_id:04d}.json").write_text(
+        json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    return record
+
+
+def _run_once(identity_id, timeout, dry_run=False):
     started = time.monotonic()
     command = [
         sys.executable, str(ROOT / "scripts" / "chain_run.py"),
@@ -89,7 +108,7 @@ def run_one(identity_id, timeout, log_dir, dry_run=False):
         outcome, reason = "failed", "incomplete"
     else:
         outcome, reason = "failed", f"exit_{process.returncode}"
-    record = {
+    return {
         "identity_id": identity_id,
         "outcome": outcome,
         "reason": reason,
@@ -100,12 +119,6 @@ def run_one(identity_id, timeout, log_dir, dry_run=False):
         "chain": payload,
         "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
-    log_dir.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%dT%H%M%S")
-    (log_dir / f"{stamp}-{identity_id:04d}.json").write_text(
-        json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8"
-    )
-    return record
 
 
 def main():
