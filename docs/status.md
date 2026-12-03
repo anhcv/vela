@@ -2,6 +2,13 @@
 
 Cập nhật 02/12/2026 10:10. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
+## Tài liệu và lịch chạy (03/12/2026 11:00)
+
+- [ads-economics.md](ads-economics.md) — tài liệu học: AOV × R × CVR, break-even CPC, ROAS, ba cổng, chiến lược bid/budget cho nhiều offer, cách kiểm tra một offer trong 3 phút.
+- [scheduled-jobs.md](scheduled-jobs.md) — rà soát tác vụ định kỳ, nhịp, chi phí và lỗ hổng scheduler.
+- Đã tạo schedule trong harness: **`schedule-70b28c54`** — `collab_mail.py run --commit --ads` mỗi 15 phút, session riêng (`new_once`), bắt đầu 03/12 11:00.
+- **Scheduler hiện giả định đúng một campaign** (`active_campaign`); đang có 2 campaign nên `vela_scheduler install` sẽ từ chối. Cần một task guard cho mỗi campaign (hoặc sửa guard nhận `--all-bindings`).
+
 ## Collab mới đi qua hộp thư (03/12/2026 10:45)
 
 `ap_sync --all` không theo kịp vì mỗi lượt chạy tuần tự 90 identity và **dừng hẳn** khi gặp một phiên cần login. Đã sửa hai lớp:
