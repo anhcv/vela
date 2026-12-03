@@ -8,12 +8,12 @@ Báo cáo đầy đủ (timeline, hiệu quả, lỗi đã sửa, danh sách cò
 
 | Hạng mục | Kết quả |
 |---|---|
-| Collabs account `waiting_social` | **43/50** (86%) |
+| Collabs account `waiting_social` | **44/50** (88%) |
 | Instagram connected | **22/50** — 22 connected đều đủ **10/10 application (220 app)** |
 | Token mua trong phiên | 28 (22 sống + 6 retire) ≈ **57.400 VND** |
-| Blocker | **Clonefbig HTTP 402 "Insufficient balance"** từ 20:47 — đơn thành công cuối 20:47:06 |
-| Còn chờ | **21 identity đã `waiting_social`, chỉ cần 21 token (~43.050 VND)** → +210 app; **7 identity** còn kẹt onboarding (nhóm `trial_unconfirmed`: 0117, 0123, 0140; `account_pending`: 0121, 0149; `needs_human`: 0124; 0135) |
-| Chạy tiếp | `auto_run --identities 120,125,129,130,131,132,133,134,136-139,141-148,150` sau khi nạp tiền |
+| Blocker | **Clonefbig hết hàng và hết số dư:** 20:47 bắt đầu `HTTP 402 Insufficient balance`; 21:56 kiểm lại cả product 16 và 3591 đều trả `HTTP 400 "Số lượng còn lại trong hệ thống không đủ"` (hết stock). Không mua được token mới. |
+| Còn chờ | **22 identity đã `waiting_social`, chỉ cần 22 token (~45.100 VND)** → +220 app; **6 identity** còn kẹt onboarding (0117, 0123, 0124, 0135, 0140, 0149) — 0123/0140/0149 đã `sp_restart` về `ready_to_fill`, 0124/0135 đã có email chờ verify |
+| Chạy tiếp | Nạp tiền + có stock → `auto_run --identities 120,121,125,129,130,131,132,133,134,136-139,141-148,150` |
 
 **Sáu lỗi hệ thống đã sửa trong phiên** (chi tiết + test ở báo cáo): khoá start profile 120s→900s; tab signup ẩn làm click timeout (`bring_entry_front`); `ensure_capacity` ngủ 60s mỗi lần mở browser; `chain_run` chạy IG khi onboarding chưa xong (bỏ qua stage theo checkpoint); HTTP 402 làm kẹt guard `token_pending` (nay 4xx là retryable); **482 chrome mồ côi (40,7GB)** sau các lần kill job — đã dọn, còn 21,5GB RAM.
 
