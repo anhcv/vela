@@ -3,11 +3,21 @@
 Reads the creator's partnership list, maps each partnership to a catalog brand by
 Shopify store ID or exact name, then records submitted/approved/declined states.
 Approved partnerships get the affiliate link and code when the offer exposes it.
+
+One identity can block the whole run: minting a session opens a browser and waits
+for a login that may never come. So each identity runs under its own timeout, the
+run stops starting new work when its time budget is spent, and `--due-hours`
+keeps a pass short by syncing only the accounts whose catalog rows are stale. A
+run that stops early therefore loses nothing: the next one resumes where it
+stopped.
 """
 
 import argparse
 import json
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,34 +36,96 @@ def sync_one(db, identity_id):
     return runner.sync_account(db, client, identity, creator, commit=True)
 
 
+def _parse_stamp(value):
+    try:
+        return datetime.strptime(str(value)[:19], "%Y-%m-%dT%H:%M:%S").replace(
+            tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def due_identities(db, hours):
+    """Identities whose catalog rows are older than the window, stalest first."""
+    rows = db.execute(
+        "SELECT c.identity_id AS identity_id, max(p.synced_at) AS last_sync"
+        " FROM creators c LEFT JOIN partnerships p ON p.creator_id = c.id"
+        " GROUP BY c.identity_id").fetchall()
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    due, fresh, unknown = [], [], []
+    for row in rows:
+        identity_id = int(row["identity_id"])
+        stamp = _parse_stamp(row["last_sync"])
+        if stamp is None:
+            unknown.append(identity_id)
+        elif stamp < cutoff:
+            due.append((stamp, identity_id))
+        else:
+            fresh.append(identity_id)
+    due.sort()
+    return [identity_id for _stamp, identity_id in due] + sorted(unknown), sorted(fresh)
+
+
+def _sync_in_thread(identity_id):
+    """Open the catalog inside the worker: SQLite connections are thread-bound."""
+    with state.open_catalog() as db:
+        return sync_one(db, identity_id)
+
+
+def sync_with_timeout(identity_id, timeout_seconds):
+    """Run one identity in a worker and give up on it after the timeout."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(_sync_in_thread, identity_id)
+        try:
+            return future.result(timeout=timeout_seconds), ""
+        except FutureTimeout:
+            return None, "timeout"
+        except (ApError, ApiError) as error:
+            return None, getattr(error, "reason", "unexpected")
+        except Exception as error:  # noqa: BLE001 - one identity must not stop the run
+            return None, type(error).__name__
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--identities", default="", help="comma list or range, e.g. 2-5,11")
     parser.add_argument("--identity", type=int, action="append", default=[])
-    parser.add_argument("--all", action="store_true", help="every synced creator")
+    parser.add_argument("--all", action="store_true",
+                        help="every synced creator, ignoring --due-hours")
+    parser.add_argument("--due-hours", type=float, default=3.0,
+                        help="only sync accounts whose catalog rows are older than this")
+    parser.add_argument("--budget-seconds", type=float, default=900.0,
+                        help="stop starting new identities after this long")
+    parser.add_argument("--timeout-seconds", type=float, default=120.0,
+                        help="give up on one identity after this long")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     state.load_env()
-    summary = {"accounts": {}, "blocked": []}
+    summary = {"accounts": {}, "blocked": [], "timed_out": [], "not_attempted": [],
+               "fresh": 0, "seconds": 0.0}
+    started = time.monotonic()
     try:
         with state.open_catalog() as db:
             if args.identity:
                 identities = sorted(set(args.identity))
             elif args.identities:
                 identities = state.parse_identities(args.identities)
-            elif args.all:
-                identities = state.identity_ids_only(db)
             else:
                 identities = state.identity_ids_only(db)
+                if not args.all:
+                    due, fresh = due_identities(db, args.due_hours)
+                    identities = [item for item in identities if item in set(due)]
+                    summary["fresh"] = len(fresh)
         for identity_id in identities:
-            try:
-                with state.open_catalog() as db:
-                    summary["accounts"][str(identity_id)] = sync_one(db, identity_id)
-                state.clear_incident(identity_id)
-            except (ApError, ApiError) as error:
-                reason = getattr(error, "reason", "unexpected")
-                summary["accounts"][str(identity_id)] = {"error": str(error), "reason": reason}
+            if time.monotonic() - started > args.budget_seconds:
+                summary["not_attempted"] = [
+                    item for item in identities[identities.index(identity_id):]]
+                break
+            account, reason = sync_with_timeout(identity_id, args.timeout_seconds)
+            if reason:
+                summary["accounts"][str(identity_id)] = {"error": reason, "reason": reason}
                 summary["blocked"].append(identity_id)
+                if reason == "timeout":
+                    summary["timed_out"].append(identity_id)
                 try:
                     with state.open_catalog() as db:
                         creator = state.creator_for(db, identity_id)
@@ -61,7 +133,11 @@ def main():
                                    "quota": applystore.quota(db, identity_id)}
                 except Exception:
                     payload = {}
-                state.write_incident(identity_id, "sync", reason, error, payload)
+                state.write_incident(identity_id, "sync", reason,
+                                     RuntimeError(reason), payload)
+                continue
+            summary["accounts"][str(identity_id)] = account
+            state.clear_incident(identity_id)
     except ApError as error:
         summary["error"] = str(error)
         if args.json:
@@ -69,6 +145,7 @@ def main():
         else:
             print(str(error), file=sys.stderr)
         return 1
+    summary["seconds"] = round(time.monotonic() - started, 1)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
@@ -81,6 +158,10 @@ def main():
                   f"matched={account['matched']} approved={account['approved']} "
                   f"inactive={account.get('inactive', 0)} links={account['links']} "
                   f"quota={quota['remaining']}/{quota['limit']}")
+    print(f"ads_sync: {len(summary['accounts']) - len(summary['blocked'])} synced, "
+          f"{len(summary['blocked'])} blocked, {len(summary['not_attempted'])} not"
+          f" attempted, {summary['fresh']} fresh in {summary['seconds']}s",
+          file=sys.stderr)
     return 2 if summary["blocked"] else 0
 
 
