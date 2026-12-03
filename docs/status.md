@@ -8,12 +8,12 @@ Báo cáo đầy đủ (timeline, hiệu quả, lỗi đã sửa, danh sách cò
 
 | Hạng mục | Kết quả |
 |---|---|
-| Collabs account `waiting_social` | **42/50** (84%) |
+| Collabs account `waiting_social` | **43/50** (86%) |
 | Instagram connected | **22/50** — 22 connected đều đủ **10/10 application (220 app)** |
 | Token mua trong phiên | 28 (22 sống + 6 retire) ≈ **57.400 VND** |
 | Blocker | **Clonefbig HTTP 402 "Insufficient balance"** từ 20:47 — đơn thành công cuối 20:47:06 |
-| Còn chờ | **20 identity đã `waiting_social`, chỉ cần 20 token (~41.000 VND)** → +200 app; **8 identity** còn kẹt onboarding (nhóm `trial_unconfirmed`: 0117, 0123, 0135, 0140; `account_pending`: 0121; `needs_human`/`collabs_state`: 0124, 0133; 0149 chưa chạy sạch) |
-| Chạy tiếp | `auto_run --identities 120,125,129,130,131,132,134,136-139,141-148,150` sau khi nạp tiền |
+| Còn chờ | **21 identity đã `waiting_social`, chỉ cần 21 token (~43.050 VND)** → +210 app; **7 identity** còn kẹt onboarding (nhóm `trial_unconfirmed`: 0117, 0123, 0140; `account_pending`: 0121, 0149; `needs_human`: 0124; 0135) |
+| Chạy tiếp | `auto_run --identities 120,125,129,130,131,132,133,134,136-139,141-148,150` sau khi nạp tiền |
 
 **Sáu lỗi hệ thống đã sửa trong phiên** (chi tiết + test ở báo cáo): khoá start profile 120s→900s; tab signup ẩn làm click timeout (`bring_entry_front`); `ensure_capacity` ngủ 60s mỗi lần mở browser; `chain_run` chạy IG khi onboarding chưa xong (bỏ qua stage theo checkpoint); HTTP 402 làm kẹt guard `token_pending` (nay 4xx là retryable); **482 chrome mồ côi (40,7GB)** sau các lần kill job — đã dọn, còn 21,5GB RAM.
 
