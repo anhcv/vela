@@ -1,6 +1,21 @@
 # Vela · Trạng thái hiện tại
 
-Cập nhật 03/12/2026 13:20. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
+Cập nhật 03/12/2026 22:05. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
+
+## Run 0101–0150 (03/12/2026 22:00) — dừng vì Clonefbig hết số dư
+
+Báo cáo đầy đủ (timeline, hiệu quả, lỗi đã sửa, danh sách còn lại): [run 101–150](reports/2026-12-03-101-150-run.md).
+
+| Hạng mục | Kết quả |
+|---|---|
+| Collabs account `waiting_social` | **42/50** (84%) |
+| Instagram connected | **22/50** — 22 connected đều đủ **10/10 application (220 app)** |
+| Token mua trong phiên | 28 (22 sống + 6 retire) ≈ **57.400 VND** |
+| Blocker | **Clonefbig HTTP 402 "Insufficient balance"** từ 20:47 — đơn thành công cuối 20:47:06 |
+| Còn chờ | **20 identity đã `waiting_social`, chỉ cần 20 token (~41.000 VND)** → +200 app; **8 identity** còn kẹt onboarding (nhóm `trial_unconfirmed`: 0117, 0123, 0135, 0140; `account_pending`: 0121; `needs_human`/`collabs_state`: 0124, 0133; 0149 chưa chạy sạch) |
+| Chạy tiếp | `auto_run --identities 120,125,129,130,131,132,134,136-139,141-148,150` sau khi nạp tiền |
+
+**Sáu lỗi hệ thống đã sửa trong phiên** (chi tiết + test ở báo cáo): khoá start profile 120s→900s; tab signup ẩn làm click timeout (`bring_entry_front`); `ensure_capacity` ngủ 60s mỗi lần mở browser; `chain_run` chạy IG khi onboarding chưa xong (bỏ qua stage theo checkpoint); HTTP 402 làm kẹt guard `token_pending` (nay 4xx là retryable); **482 chrome mồ côi (40,7GB)** sau các lần kill job — đã dọn, còn 21,5GB RAM.
 
 ## Ads vận hành theo lịch (03/12/2026 14:00)
 
