@@ -68,7 +68,7 @@ Khi chốt quy trình, sửa `operations.md` trước. Nếu thay đổi đó �
 | [docs/archive/](archive/) | Bản nháp ban đầu, kế hoạch pilot cũ và ghi chú rời. Dùng để tra lịch sử |
 | [handoffs/](../handoffs/) | Bàn giao theo ngày, bằng chứng đã thấy và cách tiếp tục từng ca |
 | [data/](../data/) | `final_identity_list.csv` chứa dữ liệu identity đã xác thực. Mapping GPM thực tế lấy từ SQLite |
-| [resources/](../resources/) | Workbook brand gốc, tài liệu mentor và tư liệu tham khảo. `brand.xlsx` là đầu vào bộ nhập catalog |
+| [resources/](../resources/) | Workbook brand gốc, tài liệu mentor và tư liệu tham khảo. `brand.xlsx` là đầu vào bộ nhập catalog. `hcapcha SKILL.md` là skill giải hCaptcha bằng mắt — lưu trữ, **không dùng trên đường tự động**; xem [runbook mục 6b](agent-runbook.md) |
 | [scripts/](../scripts/) | Các lệnh độc lập để gọi từng khâu, được liệt kê bên dưới |
 | [src/vela/](../src/vela/) | CLI nghiệp vụ và logic SQLite. `cli.py` nhận lệnh, `store.py` quản lý schema và nghiệp vụ |
 | [tests/](../tests/) | Fixture và kiểm thử local. Lệnh chạy nằm trong [runbook](operations.md#kiểm-thử-và-khởi-đầu-session-mới) |

@@ -114,6 +114,36 @@ Chọn bậc theo triệu chứng, không chạy tuần tự máy móc: tab tr�
 | Chọn account Shopify đã nhớ + bỏ passkey khi mint session Collabs | `ap/session.py` (`_establish_session`) |
 | Điền profile một lần qua API, đọc lại xác nhận, ghi `creator_profiles` | `ap_profile.py`, `ap/profile.py` |
 
+## 6b. Captcha và verify-human — chỗ nào, xử lý gì
+
+Nguyên tắc: **không có solver trên đường tự động.** Không inject token, không gọi dịch vụ giải, không đổi IP để "thoát" challenge. Máy chỉ *phòng* và *chờ*; chỗ nào cần giải bằng mắt thì dừng và giao người.
+
+| Bề mặt | Hiện ra gì | Máy làm gì | Số lần / 100 identity |
+|---|---|---|---|
+| `www.shopify.com/signup` (Start for free) | hCaptcha **invisible** — không hiện lưới 3×3; lỗi hay gặp là **405**, không phải captcha | `settle_entry_page` + gõ mật khẩu có delay để phát input event; click chưa xác nhận → `retry-trial` tối đa 2 | 19/100 cần retry; **0 mất** |
+| `admin.shopify.com/signup` sau **Create account** | Cloudflare ("Just a moment" / "Verify you are human") | Chờ tới **150s**, poll 2s, **không bấm lại**, không ghi `submitted` | 1 lần (`0020`) |
+| Shopify Accounts (link xác minh email) | Cloudflare | `settle_bot_check` 60s, focus tab đúng một lần | 0 |
+| `collabs.shopify.com` + `api.collabs.shopify.com` | Cloudflare (`cf_clearance`, `__cf_bm`) | Cookie lấy từ Chrome thật của profile, dùng lại resident proxy; `ap_keepalive --due` ~6h | **0** / 1.000 application |
+| Instagram (import và connect) | Meta "Confirm you're human" — **không phải Cloudflare** | Dừng, `needs_human`; retire token + mua token mới | 5/100 (`0064`,`0065`,`0067`,`0072`,`0094`); cứu **10/10** sau khi đổi token |
+
+- **Thấy hCaptcha hiện lưới là dấu hiệu profile bị gắn cờ**, không phải việc để giải: đổi token/profile, đừng giải. Trong 100 identity chưa lần nào hCaptcha hiện lưới.
+- **File `resources/hcapcha SKILL.md`** (mentor gửi 03/12): skill giải hCaptcha *bằng mắt* cho agent có vision. Đã lưu trữ, **không nối vào `shopify_signup.py`**, vì (1) runner không có vision, (2) giải tự động ở quy mô 100 account là đúng thứ khiến tài khoản bị khoá, (3) thực tế không cần. Chỉ dùng khi Anh cho phép rõ ràng cho một task cụ thể, để gỡ tay **một** profile kẹt.
+- File đó tham chiếu `references/challenge-types.md` nhưng file này **không có** trong `resources/` — nếu cần dùng thật thì hỏi mentor bổ sung.
+
+## 6c. Phiên Collabs bị revoke (Shopify huỷ đăng nhập)
+
+Shopify có thể huỷ phiên của cả hệ thống trong một lúc. Triệu chứng: nhiều account cùng trả `auth_expired` trong `ap_run`/`ap_sync`, hoặc `keepalive` alert.
+
+**Thứ tự xử lý — không nhảy bước:**
+
+1. **Đo trước, đừng mở browser.** `python scripts/ap_keepalive.py --audit --workers 4 --json` (~80s cho 100 account, chỉ HTTP).
+2. Đọc kết quả: `dead` = chắc chắn mất phiên; `unknown` = **lỗi proxy transient, không phải phiên chết** — audit đã retry 3 lần, nếu vẫn unknown thì chạy lại lượt nữa trước khi kết luận.
+3. `dead` ít (≤5): để `ap_run` tự refresh trong lúc chạy, hoặc `ap_keepalive --identities <ids> --refresh --max-refresh 5 --json`.
+4. `dead` nhiều: **không** chạy `ap_run --all`. Refresh theo lô nhỏ (`--max-refresh 5`), chờ giữa các lô, rồi audit lại.
+5. `no_session`: cache quá cũ (`CACHE_MAX_AGE` 12h) hoặc thiếu cookie → cần `ap_session.py --identity N` để mint lại bằng browser.
+
+**Cấm:** reset profile, tạo GPM profile mới, xoá cookie của account khác, hoặc chạy `ap_run --all --commit` khi chưa audit. `ap_run` đã có preflight tự chặn việc đó (quá `--preflight-max-dead` thì dừng, exit 2, không mở browser nào) và cầu dao `--max-auth-failures`.
+
 ## 7. Trước khi chạy một dải mới (chạy đúng 4 lệnh này)
 
 ```powershell
