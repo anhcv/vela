@@ -104,6 +104,22 @@ python scripts/aff_offers.py export
 The engine needs only a link to take a new offer through
 `research → import → build → stage → enable`.
 
+## 5b. Follow-up the next morning (03/12 10:30)
+
+- **Ad Strength arrived: EXCELLENT on both live campaigns.** The V03 generation
+  (keywords missing from headlines) reads POOR and GOOD; the old generic read
+  POOR/AVERAGE. The copy shape is what moved the score.
+- Both ads are **APPROVED**, both campaigns **SERVING**, and every keyword is
+  **ELIGIBLE** except two that Google marks "rarely served" (`jeans4you lt`,
+  `jeans4you reviews`).
+- **Impressions are still 0** after roughly eight hours. Brand volume is 370 and
+  30 searches a month, and report rows lag, so this is not yet evidence — but it
+  is the first number that matters and it must be read again after 24 hours.
+- A fourth offer arrived: **ECO FACE PLATINUM** (identity 0084, 10%). It built
+  and was **withheld at `cpc_above_cap`**: the measured low top-of-page bid is
+  14,396 VND against a 3,000 VND brand cap and a 2,400 VND economics ceiling, on
+  30 searches a month. Paying that would need a 14% conversion rate.
+
 ## 6. What to watch
 
 1. `ad_group_ad.ad_strength` on both new ads — expected to settle within hours.

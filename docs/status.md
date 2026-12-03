@@ -2,6 +2,14 @@
 
 Cập nhật 02/12/2026 10:10. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
+## Google Ads · brand-only, kết quả đo (03/12/2026 10:30)
+
+- **Ad Strength đã về: cả hai campaign brand đạt EXCELLENT** (`24583108551`, `24594220042`) — mục tiêu của mentor đạt được; bản V03 thiếu keyword chỉ đạt POOR/GOOD, bản generic cũ POOR/AVERAGE.
+- Ads **APPROVED**, campaign **SERVING**, keyword **ELIGIBLE**; **0 impression** tính tới 22:20 NY 02/12 (ad mới chạy ~8 giờ, metric còn trễ). Đo lại sau 24 giờ.
+- **ECO FACE PLATINUM** (link mới, identity 0084, 10%): đã research/import/build — **bị giữ ở `cpc_above_cap`**: giá tham chiếu 14.396 VND, trần brand 3.000, trần kinh tế 2.400. Brand có 30 lượt/tháng và có đối thủ trả 14k → không đáng chạy ở trần hiện tại.
+- Taylor Mafia vẫn `volume_too_low` (0 lượt/tháng). Vậy **4 offer có link: 2 đang chạy, 2 bị cổng chặn có lý do**.
+- `ap_sync --all` chạy lại 10:20, catalog đã có 4 link; các identity 0051–0100 do phiên kia sync.
+
 ## Google Ads · brand-only schema 3 (03/12/2026 02:35)
 
 Hai campaign brand **đang ENABLED**, dựng theo hướng dẫn mentor 02/12 (chỉ kw brand, 3 kw chính domain/domain rút gọn/tên brand, ≤15 kw, kw nằm trong headline). Báo cáo: [brand ads run](reports/2026-12-03-brand-ads-run.md).
