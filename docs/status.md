@@ -2,6 +2,15 @@
 
 Cập nhật 03/12/2026 13:20. Đây là nơi bàn giao mốc hiện hành. Ghi bằng chứng và bước còn chờ vào file này sau mỗi phiên có thay đổi vận hành. Báo cáo đầy đủ: [2026-12-01-system-status](reports/2026-12-01-system-status.md).
 
+## Ads vận hành theo lịch (03/12/2026 14:00)
+
+- **Bốn task Windows đã cài**: `VelaGuard` 5 phút (`--all-bindings`), `VelaDaily` 30 phút (mỗi campaign một watermark), `VelaKeepalive` 3 giờ, **`VelaSweep` 30 phút** (`ap_sync --batch 10 --timeout-seconds 45`, quarantine 3 lần lỗi/24h). Đo: 10 tài khoản = 94 giây.
+- **Harness**: `schedule-70b28c54` 15 phút — mail → đúng identity → build campaign (không tự enable).
+- **Chính sách kinh tế đổi**: trần kinh tế dùng **0,9** thay 0,8; `--explore` cho campaign "Học" — bid theo giá thị trường, lỗ bị chặn bởi **budget** chứ không bởi CPC, kèm 3 chốt: bid ≤ 20.000, budget/ngày ≤ 100.000, và budget phải mua được **≥ 3 click/ngày**. Ngưỡng dừng: **200 click**.
+- **Phone Loops đang chạy** (`24595503985`, `VL-PL-US-SRCH-BRAND-V03`) ở chế độ explore: bid 9.327 VND, 50.000/ngày, 7 ngày.
+- **Report mỗi brand**: `python scripts/ads_brand_report.py write --offer <id>` → `docs/brands/<brand>.md`, phần Ghi chú được giữ nguyên.
+- **AOV**: `pagefacts.read_aov` đọc giá công bố của storefront (products.json hoặc meta price); Shopify thường trả 429 nên khi không có giá thì dùng giả định và ghi rõ nguồn.
+
 ## Tài liệu và lịch chạy (03/12/2026 11:00)
 
 - [ads-economics.md](ads-economics.md) — tài liệu học: AOV × R × CVR, break-even CPC, ROAS, ba cổng, chiến lược bid/budget cho nhiều offer, cách kiểm tra một offer trong 3 phút.
