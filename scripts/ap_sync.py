@@ -65,6 +65,36 @@ def due_identities(db, hours):
     return [identity_id for _stamp, identity_id in due] + sorted(unknown), sorted(fresh)
 
 
+QUARANTINE_PATH = Path(__file__).resolve().parents[1] / ".local" / "state" / "sync-quarantine.json"
+QUARANTINE_AFTER = 3
+QUARANTINE_HOURS = 24
+
+
+def load_quarantine() -> dict:
+    if QUARANTINE_PATH.is_file():
+        try:
+            return json.loads(QUARANTINE_PATH.read_text(encoding="utf-8"))
+        except ValueError:
+            return {}
+    return {}
+
+
+def save_quarantine(data: dict) -> None:
+    QUARANTINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    QUARANTINE_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=1),
+                               encoding="utf-8")
+
+
+def quarantined(identity_id, data) -> bool:
+    entry = data.get(str(identity_id)) or {}
+    if int(entry.get("failures") or 0) < QUARANTINE_AFTER:
+        return False
+    stamp = _parse_stamp(entry.get("last"))
+    if stamp is None:
+        return False
+    return (datetime.now(timezone.utc) - stamp) < timedelta(hours=QUARANTINE_HOURS)
+
+
 def sync_direct(identity_id):
     """Sync one identity in this process (the --single worker)."""
     with state.open_catalog() as db:
@@ -114,6 +144,8 @@ def main():
                         help="stop starting new identities after this long")
     parser.add_argument("--timeout-seconds", type=float, default=120.0,
                         help="give up on one identity after this long")
+    parser.add_argument("--batch", type=int, default=0,
+                        help="sync only the N stalest due identities, skipping quarantined ones")
     parser.add_argument("--single", action="store_true",
                         help="sync one identity in this process (used by the sweep)")
     parser.add_argument("--json", action="store_true")
@@ -147,6 +179,11 @@ def main():
                     due, fresh = due_identities(db, args.due_hours)
                     identities = [item for item in identities if item in set(due)]
                     summary["fresh"] = len(fresh)
+        quarantine = load_quarantine()
+        if args.batch:
+            allowed = [item for item in identities if not quarantined(item, quarantine)]
+            summary["quarantined"] = len(identities) - len(allowed)
+            identities = allowed[:args.batch]
         for identity_id in identities:
             if time.monotonic() - started > args.budget_seconds:
                 summary["not_attempted"] = [
@@ -154,6 +191,11 @@ def main():
                 break
             account, reason = sync_with_timeout(identity_id, args.timeout_seconds)
             if reason:
+                record = quarantine.get(str(identity_id)) or {}
+                quarantine[str(identity_id)] = {
+                    "failures": int(record.get("failures") or 0) + 1,
+                    "last": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "reason": reason}
                 summary["accounts"][str(identity_id)] = {"error": reason, "reason": reason}
                 summary["blocked"].append(identity_id)
                 if reason == "timeout":
@@ -169,6 +211,7 @@ def main():
                                      RuntimeError(reason), payload)
                 continue
             summary["accounts"][str(identity_id)] = account
+            quarantine.pop(str(identity_id), None)
             state.clear_incident(identity_id)
     except ApError as error:
         summary["error"] = str(error)
@@ -177,6 +220,7 @@ def main():
         else:
             print(str(error), file=sys.stderr)
         return 1
+    save_quarantine(quarantine)
     summary["seconds"] = round(time.monotonic() - started, 1)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))

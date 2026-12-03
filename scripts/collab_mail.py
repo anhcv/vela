@@ -277,6 +277,11 @@ def campaign(args) -> list:
         deployable = '"core_brand"' in out and '"deployable_tiers": [\n' in out
         results.append({"offer": offer, "steps": steps, "built": code == 0,
                         "deployable": deployable})
+        if code == 0:
+            # Every offer gets a report file, whether or not it can run: the
+            # assumptions and the reason it was withheld are the record.
+            run(["scripts/ads_brand_report.py", "write", "--offer", offer["offer_id"]],
+                timeout=120)
         if code != 0 or not deployable or not args.commit:
             continue
         blueprint_id = ""
