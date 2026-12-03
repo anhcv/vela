@@ -5,6 +5,9 @@ Cập nhật 03/12/2026 22:05. Đây là nơi bàn giao mốc hiện hành. Ghi 
 ## Run 0101–0150 (03/12/2026 22:00) — dừng vì Clonefbig hết số dư
 
 Báo cáo đầy đủ (timeline, hiệu quả, lỗi đã sửa, danh sách còn lại): [run 101–150](reports/2026-12-03-101-150-run.md).
+**Bản tổng hợp toàn bộ 150 identity** (số liệu, token/chi phí, application, timeline 30/11–04/12, lỗi theo ngày, độ tin cậy dữ liệu — dùng cho phân tích): [tổng hợp 150 identity](reports/2026-12-04-vela-150-identities-consolidated.md).
+
+**Lưu ý đối soát:** 3 identity 0054/0063/0097 không còn row `collabs_run` và còn stage Shopify cũ, nhưng đã IG connected + 10 application — checkpoint trễ, không phải lỗi nghiệp vụ. Đếm “đã onboarding” phải đối chiếu creator + application + IG, không chỉ row checkpoint.
 
 | Hạng mục | Kết quả |
 |---|---|
