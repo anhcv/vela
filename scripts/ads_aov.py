@@ -43,6 +43,28 @@ def summarise_prices(prices, currency: str = "USD") -> dict:
             "max": int(round(values[-1] * rate))}
 
 
+def measure_with_retry(link: str, identity_id: int, attempts=3) -> dict:
+    """Try a few profiles before giving up.
+
+    A GPM profile can close under the page (the proxy recycles, or another worker
+    grabs the slot), which surfaces as TargetClosedError. One retry on a different
+    identity is usually enough, and it is cheaper than asking a person to look.
+    """
+    last = {"aov": None, "prices": 0, "source": "browser", "detail": "no attempt"}
+    for offset in range(max(1, attempts)):
+        try:
+            result = measure_through_browser(link, identity_id + offset)
+        except Exception as error:  # noqa: BLE001 - a closed page must not crash the run
+            last = {"aov": None, "prices": 0, "source": "browser",
+                    "detail": (type(error).__name__ + ": " + str(error)[:80]
+                               + " on identity " + str(identity_id + offset))}
+            continue
+        if result.get("aov"):
+            return result
+        last = result
+    return last
+
+
 def measure_through_browser(link: str, identity_id: int, profile_id=None) -> dict:
     """Open the store in a real browser and read its own product catalogue.
 
@@ -50,10 +72,6 @@ def measure_through_browser(link: str, identity_id: int, profile_id=None) -> dic
     from this machine, but the store's own page can fetch its catalogue with the
     session and user agent the shop expects.
     """
-    import json as jsonlib
-    import re
-    from collections import Counter
-
     sys.path.insert(0, str(ROOT / "scripts"))
     from check_connections import load_config
     from ig import browser as browser_helper
@@ -64,6 +82,24 @@ def measure_through_browser(link: str, identity_id: int, profile_id=None) -> dic
             profile_id = state.identity(identity_id)["profile_id"]
     config = load_config()
     url = str(link)
+    # The runtime stops any profile it considers finished. Without this lease a
+    # background sweep would reclaim the browser mid-read and the page would
+    # close under us - which is exactly the TargetClosedError we saw.
+    from runtime_pool import LockBusy, ProfileLease
+
+    try:
+        lease = ProfileLease(profile_id).acquire(timeout=60)
+    except LockBusy as error:
+        raise RuntimeError("profile_busy: " + str(error)[:80]) from None
+    try:
+        return _read_catalogue(browser_helper, config, profile_id, url)
+    finally:
+        lease.release()
+
+
+def _read_catalogue(browser_helper, config, profile_id, url) -> dict:
+    import json as jsonlib
+
     with browser_helper.profile_browser(config, profile_id) as browser:
         context = browser.contexts[0]
         page = context.new_page()
@@ -113,8 +149,9 @@ def main() -> int:
             connection = store.connect(Path(args.db) if args.db else store.DEFAULT_PATH,
                                        init=True)
             item = offer.load_offer(connection, args.offer, require_commission=False)
-            measured = measure_through_browser(item["link"], args.identity,
-                                               args.profile)
+            measured = (measure_through_browser(item["link"], args.identity,
+                                               args.profile) if args.profile
+                        else measure_with_retry(item["link"], args.identity))
             if not measured.get("aov"):
                 raise assumptions.AssumptionError(
                     "measure_failed",

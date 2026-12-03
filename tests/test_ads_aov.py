@@ -31,6 +31,83 @@ class SummariseTest(unittest.TestCase):
         self.assertEqual(ads_aov.summarise_prices([0, -5, 20], "USD")["prices"], 1)
 
 
+class RetryTest(unittest.TestCase):
+    def test_a_closed_page_is_retried_on_the_next_profile(self):
+        calls = []
+
+        def fake(link, identity_id, profile_id=None):
+            calls.append(identity_id)
+            if len(calls) == 1:
+                raise RuntimeError("TargetClosedError")
+            return {"aov": 1_200_000, "prices": 10, "source": "browser"}
+
+        original = ads_aov.measure_through_browser
+        ads_aov.measure_through_browser = fake
+        self.addCleanup(lambda: setattr(ads_aov, "measure_through_browser", original))
+        result = ads_aov.measure_with_retry("https://example.test", 1, attempts=3)
+        self.assertEqual(result["aov"], 1_200_000)
+        self.assertEqual(calls, [1, 2])
+
+    def test_every_attempt_failing_returns_the_last_reason(self):
+        def always(link, identity_id, profile_id=None):
+            raise RuntimeError("TargetClosedError")
+
+        original = ads_aov.measure_through_browser
+        ads_aov.measure_through_browser = always
+        self.addCleanup(lambda: setattr(ads_aov, "measure_through_browser", original))
+        result = ads_aov.measure_with_retry("https://example.test", 1, attempts=2)
+        self.assertIsNone(result["aov"])
+        self.assertIn("TargetClosedError", result["detail"])
+
+
+class LeaseTest(unittest.TestCase):
+    def test_a_busy_profile_is_reported_not_crashed(self):
+        import runtime_pool
+
+        class Busy:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def acquire(self, timeout=0):
+                raise runtime_pool.LockBusy("held")
+
+        original = runtime_pool.ProfileLease
+        runtime_pool.ProfileLease = Busy
+        self.addCleanup(lambda: setattr(runtime_pool, "ProfileLease", original))
+        with self.assertRaises(RuntimeError) as caught:
+            ads_aov.measure_through_browser("https://example.test", 1, profile_id="p1")
+        self.assertIn("profile_busy", str(caught.exception))
+
+    def test_the_lease_is_released_after_a_failed_read(self):
+        import runtime_pool
+
+        released = []
+
+        class Lease:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def acquire(self, timeout=0):
+                return self
+
+            def release(self):
+                released.append(True)
+
+        original_lease = runtime_pool.ProfileLease
+        original_read = ads_aov._read_catalogue
+        runtime_pool.ProfileLease = Lease
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("page closed")
+
+        ads_aov._read_catalogue = boom
+        self.addCleanup(lambda: setattr(runtime_pool, "ProfileLease", original_lease))
+        self.addCleanup(lambda: setattr(ads_aov, "_read_catalogue", original_read))
+        with self.assertRaises(RuntimeError):
+            ads_aov.measure_through_browser("https://example.test", 1, profile_id="p1")
+        self.assertEqual(released, [True])
+
+
 class AssumptionTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

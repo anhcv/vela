@@ -11,17 +11,17 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10578198` s
 | Trạng thái | open |
 | Link | https://lacemade.com/NEHAALI62717 |
 | Hoa hồng catalog | — |
-| Commission/đơn | 226.060 VND |
+| Commission/đơn | 100.000 VND |
 
 ## 2. Giả định
 
 | Giả định | Giá trị | Nguồn |
 |---|---|---|
-| AOV | 2.260.600 VND | operator |
-| Hoa hồng dùng tính | 10.0% | operator |
+| AOV | 1.000.000 VND | cli |
+| Hoa hồng dùng tính | 10.0% | catalog |
 | CVR sàn | 0.03 | quy ước brand |
-| Trần kinh tế | 6.104 VND | AOV × R × CVR × 0,9 |
-| CVR cần tại bid | 0.133% | bid ÷ commission mỗi đơn |
+| Trần kinh tế | 2.700 VND | AOV × R × CVR × 0,9 |
+| CVR cần tại bid | 2.7% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 
@@ -40,20 +40,20 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10578198` s
 | shops like lacemade | PHRASE | 70 | 18.323 |
 
 - Tổng lượt/tháng: **42.750**
-- Bid: **300 VND** (probe)
+- Bid: **2.700 VND** (measured_low)
 - Deployable: **True**
 
 ## 4. Campaign
 
 | | |
 |---|---|
-| Blueprint | `bp-offer-10578198-v02` v2 |
-| Tên | VL-LM-US-SRCH-BRAND-PROBE |
-| Campaign id | `24585627282` |
+| Blueprint | `bp-offer-10578198-v03` v3 |
+| Tên | VL-L-US-SRCH-BRAND-V03 |
+| Campaign id | `—` |
 | Ngân sách/ngày | 50.000 VND |
 | Lứa | 2026-12-03 → 2026-12-09 |
-| Explore | True |
-| Trạng thái hiện tại | ENABLED |
+| Explore | False |
+| Trạng thái hiện tại | — |
 | Copy | ai · model deepseek-chat · facts keywords |
 
 Headline đang dùng:
