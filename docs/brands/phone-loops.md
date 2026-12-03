@@ -11,17 +11,17 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10577587` s
 | Trạng thái | open |
 | Link | https://phoneloops.com/AMITALI37007 |
 | Hoa hồng catalog | — |
-| Commission/đơn | 186.690 VND |
+| Commission/đơn | 45.720 VND |
 
 ## 2. Giả định
 
 | Giả định | Giá trị | Nguồn |
 |---|---|---|
-| AOV | 1.244.600 VND | operator |
+| AOV | 304.800 VND | operator |
 | Hoa hồng dùng tính | 15.0% | catalog |
 | CVR sàn | 0.03 | quy ước brand |
-| Trần kinh tế | 5.041 VND | AOV × R × CVR × 0,9 |
-| CVR cần tại bid | 2.7% | bid ÷ commission mỗi đơn |
+| Trần kinh tế | 1.234 VND | AOV × R × CVR × 0,9 |
+| CVR cần tại bid | 2.699% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 
@@ -34,20 +34,20 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10577587` s
 | phoneloops.com | EXACT | 0 | — |
 
 - Tổng lượt/tháng: **2.020**
-- Bid: **5.041 VND** (measured_low)
+- Bid: **1.234 VND** (measured_low)
 - Deployable: **True**
 
 ## 4. Campaign
 
 | | |
 |---|---|
-| Blueprint | `bp-offer-10577587-v08` v8 |
+| Blueprint | `bp-offer-10577587-v09` v9 |
 | Tên | VL-PL-US-SRCH-BRAND-V07 |
-| Campaign id | `24589418312` |
+| Campaign id | `24591764567` |
 | Ngân sách/ngày | 50.000 VND |
 | Lứa | 2026-12-03 → 2026-12-09 |
-| Explore | True |
-| Trạng thái hiện tại | PAUSED |
+| Explore | False |
+| Trạng thái hiện tại | ENABLED |
 | Copy | ai · model deepseek-chat · facts headings |
 
 Headline đang dùng:

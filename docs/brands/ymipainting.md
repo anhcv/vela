@@ -11,17 +11,17 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10582843` s
 | Trạng thái | open |
 | Link | https://ymipainting.com/NEHPVNIV285 |
 | Hoa hồng catalog | — |
-| Commission/đơn | 1.454.912 VND |
+| Commission/đơn | 147.320 VND |
 
 ## 2. Giả định
 
 | Giả định | Giá trị | Nguồn |
 |---|---|---|
-| AOV | 29.098.240 VND | operator |
+| AOV | 2.946.400 VND | operator |
 | Hoa hồng dùng tính | 5.0% | catalog |
 | CVR sàn | 0.03 | quy ước brand |
-| Trần kinh tế | 39.283 VND | AOV × R × CVR × 0,9 |
-| CVR cần tại bid | 0.89% | bid ÷ commission mỗi đơn |
+| Trần kinh tế | 3.978 VND | AOV × R × CVR × 0,9 |
+| CVR cần tại bid | 2.7% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 
@@ -32,20 +32,20 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10582843` s
 | ymipainting.com | EXACT | 0 | — |
 
 - Tổng lượt/tháng: **20**
-- Bid: **12.949 VND** (measured_low)
+- Bid: **3.978 VND** (measured_low)
 - Deployable: **True**
 
 ## 4. Campaign
 
 | | |
 |---|---|
-| Blueprint | `bp-offer-10582843-v03` v3 |
-| Tên | VL-Y-US-SRCH-BRAND-V03 |
-| Campaign id | `24591301166` |
+| Blueprint | `bp-offer-10582843-v04` v4 |
+| Tên | VL-Y-US-SRCH-BRAND-V04 |
+| Campaign id | `24591766937` |
 | Ngân sách/ngày | 50.000 VND |
 | Lứa | 2026-12-03 → 2026-12-09 |
 | Explore | True |
-| Trạng thái hiện tại | PAUSED |
+| Trạng thái hiện tại | ENABLED |
 | Copy | ai · model deepseek-chat · facts headings |
 
 Headline đang dùng:

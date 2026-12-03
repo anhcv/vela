@@ -11,17 +11,17 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10578305` s
 | Trạng thái | open |
 | Link | https://glamadenails.com/NEHAXRAZEVEDOP0BM |
 | Hoa hồng catalog | — |
-| Commission/đơn | 75.164 VND |
+| Commission/đơn | 54.844 VND |
 
 ## 2. Giả định
 
 | Giả định | Giá trị | Nguồn |
 |---|---|---|
-| AOV | 939.546 VND | operator |
+| AOV | 685.546 VND | operator |
 | Hoa hồng dùng tính | 8.0% | catalog |
 | CVR sàn | 0.03 | quy ước brand |
-| Trần kinh tế | 2.029 VND | AOV × R × CVR × 0,9 |
-| CVR cần tại bid | 2.699% | bid ÷ commission mỗi đơn |
+| Trần kinh tế | 1.481 VND | AOV × R × CVR × 0,9 |
+| CVR cần tại bid | 2.7% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 
@@ -32,20 +32,20 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10578305` s
 | glamadenails.com | EXACT | 0 | — |
 
 - Tổng lượt/tháng: **250**
-- Bid: **2.029 VND** (measured_low)
+- Bid: **1.481 VND** (measured_low)
 - Deployable: **True**
 
 ## 4. Campaign
 
 | | |
 |---|---|
-| Blueprint | `bp-offer-10578305-v02` v2 |
-| Tên | VL-G-US-SRCH-BRAND-V03 |
-| Campaign id | `24586374942` |
+| Blueprint | `bp-offer-10578305-v03` v3 |
+| Tên | VL-G-US-SRCH-BRAND-V04 |
+| Campaign id | `24597959464` |
 | Ngân sách/ngày | 50.000 VND |
 | Lứa | 2026-12-03 → 2026-12-09 |
-| Explore | True |
-| Trạng thái hiện tại | PAUSED |
+| Explore | False |
+| Trạng thái hiện tại | ENABLED |
 | Copy | ai · model deepseek-chat · facts headings |
 
 Headline đang dùng:
