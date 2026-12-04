@@ -11,48 +11,48 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10578198` s
 | Trạng thái | open |
 | Link | https://lacemade.com/NEHAALI62717 |
 | Hoa hồng catalog | — |
-| Commission/đơn | 100.000 VND |
+| Commission/đơn | 200.660 VND |
 
 ## 2. Giả định
 
 | Giả định | Giá trị | Nguồn |
 |---|---|---|
-| AOV | 1.000.000 VND | cli |
-| Hoa hồng dùng tính | 10.0% | catalog |
+| AOV | 2.006.600 VND | operator |
+| Hoa hồng dùng tính | 10.0% | operator |
 | CVR sàn | 0.03 | quy ước brand |
-| Trần kinh tế | 2.700 VND | AOV × R × CVR × 0,9 |
+| Trần kinh tế | 5.418 VND | AOV × R × CVR × 0,9 |
 | CVR cần tại bid | 2.7% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 
 | Keyword | Match | Lượt/tháng | CPC tham chiếu |
 |---|---|---:|---:|
-| lacemade | EXACT | 33.100 | 52.507 |
+| lacemade | EXACT | 33.100 | 52.719 |
 | lacemade aurora dress | PHRASE | 30 | — |
-| lacemade com | PHRASE | 90 | 26.408 |
-| lacemade corset | PHRASE | 390 | 20.618 |
-| lacemade dress | EXACT | 4.400 | 26.188 |
-| lacemade dresses | PHRASE | 4.400 | 26.188 |
-| lacemade reddit | PHRASE | 260 | 30.676 |
+| lacemade com | PHRASE | 90 | 26.514 |
+| lacemade corset | PHRASE | 390 | 20.701 |
+| lacemade dress | EXACT | 4.400 | 26.294 |
+| lacemade dresses | PHRASE | 4.400 | 26.294 |
+| lacemade reddit | PHRASE | 260 | 30.799 |
 | lacemade shanghai | PHRASE | 10 | — |
 | lacemade shanghai corset | PHRASE | 0 | — |
 | lacemade.com | EXACT | 0 | — |
-| shops like lacemade | PHRASE | 70 | 18.323 |
+| shops like lacemade | PHRASE | 70 | 18.397 |
 
 - Tổng lượt/tháng: **42.750**
-- Bid: **2.700 VND** (measured_low)
+- Bid: **5.418 VND** (measured_low)
 - Deployable: **True**
 
 ## 4. Campaign
 
 | | |
 |---|---|
-| Blueprint | `bp-offer-10578198-v03` v3 |
-| Tên | VL-L-US-SRCH-BRAND-V03 |
+| Blueprint | `bp-offer-10578198-v05` v5 |
+| Tên | VL-LM-US-SRCH-BRAND-V08 |
 | Campaign id | `—` |
 | Ngân sách/ngày | 50.000 VND |
 | Lứa | 2026-12-03 → 2026-12-09 |
-| Explore | False |
+| Explore | True |
 | Trạng thái hiện tại | — |
 | Copy | ai · model deepseek-chat · facts keywords |
 

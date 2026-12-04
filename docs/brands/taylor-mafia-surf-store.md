@@ -11,17 +11,17 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10553084` s
 | Trạng thái | open |
 | Link | https://taylormafiasurfstore.com/BADGER31281616 |
 | Hoa hồng catalog | — |
-| Commission/đơn | 150.000 VND |
+| Commission/đơn | 163.906 VND |
 
 ## 2. Giả định
 
 | Giả định | Giá trị | Nguồn |
 |---|---|---|
-| AOV | 1.000.000 VND | cli |
+| AOV | 1.092.708 VND | operator |
 | Hoa hồng dùng tính | 15.0% | catalog |
 | CVR sàn | 0.03 | quy ước brand |
-| Trần kinh tế | 4.050 VND | AOV × R × CVR × 0,9 |
-| CVR cần tại bid | 0.2% | bid ÷ commission mỗi đơn |
+| Trần kinh tế | 4.425 VND | AOV × R × CVR × 0,9 |
+| CVR cần tại bid | 0.183% | bid ÷ commission mỗi đơn |
 
 ## 3. Keyword brand
 
@@ -39,12 +39,12 @@ File này do `python scripts/ads_brand_report.py write --offer offer-10553084` s
 
 | | |
 |---|---|
-| Blueprint | `bp-offer-10553084-v05` v5 |
-| Tên | VL-TMS-US-SRCH-BRAND-V03 |
+| Blueprint | `bp-offer-10553084-v07` v7 |
+| Tên | VL-TM-US-SRCH-BRAND-V08 |
 | Campaign id | `—` |
 | Ngân sách/ngày | 50.000 VND |
 | Lứa | 2026-12-03 → 2026-12-09 |
-| Explore | False |
+| Explore | True |
 | Trạng thái hiện tại | — |
 | Copy | ai · model deepseek-chat · facts headings |
 
