@@ -101,8 +101,10 @@ def install(campaign_id):
             "daily": create_task(TASKS["daily"], "daily", 30),
             "keepalive": create_task(TASKS["keepalive"], "keepalive", 180),
             "sweep": create_task(TASKS["sweep"], "sweep", 30),
-            "digest": create_daily_task(TASKS["digest"], "digest", "07:30"),
-            "backup": create_daily_task(TASKS["backup"], "backup", "03:00")}
+            # Frequent, self-gating tasks beat a single daily slot: a missed
+            # start (asleep, locked) otherwise costs the whole day.
+            "digest": create_task(TASKS["digest"], "digest", 30),
+            "backup": create_task(TASKS["backup"], "backup", 60)}
 
 
 def query_task(name):

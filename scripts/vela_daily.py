@@ -83,6 +83,14 @@ def main():
                 try:
                     reconciled = reconcile.run(connection, offer_id, today, today,
                                                commit=True)
+                except reconcile.ReconcileError as error:
+                    # A binding released between the query and the reconcile must
+                    # not stop the other campaigns for the rest of the day.
+                    reconciled = {"error": getattr(error, "reason", "reconcile_error"),
+                                  "message": str(error)[:200]}
+                    print("vela_daily: reconcile skipped for " + offer_id + ": "
+                          + str(getattr(error, "reason", "reconcile_error")),
+                          file=sys.stderr)
                 except offer.OfferError as error:
                     # An offer whose terms cannot be priced must not stop the
                     # metrics for every other campaign.

@@ -113,9 +113,25 @@ try:
             sys.argv = ["ap_keepalive.py", "--due", "--json"]
         from ap_keepalive import main
     elif TOOL == "digest":
-        sys.argv = ["vela_digest.py", "send", "--json"]
+        # The task runs often and the script decides: one message a day, only
+        # after 07:00, so a missed slot cannot cost the whole day.
+        import datetime as _dt
+        now = _dt.datetime.now()
+        if now.hour < 7:
+            print("digest: before 07:00, nothing to send", file=sys.stderr)
+            raise SystemExit(0)
+        sys.argv = ["vela_digest.py", "send", "--once-per-day", "--json"]
         from vela_digest import main
     elif TOOL == "backup":
+        # One backup a day is enough; a frequent task that checks is more
+        # reliable than a daily task the machine may be asleep for.
+        import time as _time
+        folder = ROOT / ".local" / "backups"
+        newest = max((p.stat().st_mtime for p in folder.glob("*.sqlite3")),
+                     default=0) if folder.is_dir() else 0
+        if _time.time() - newest < 20 * 3600:
+            print("backup: a fresh copy already exists", file=sys.stderr)
+            raise SystemExit(0)
         sys.argv = ["vela_backup.py", "create", "--json"]
         from vela_backup import main
     elif TOOL == "sweep":
